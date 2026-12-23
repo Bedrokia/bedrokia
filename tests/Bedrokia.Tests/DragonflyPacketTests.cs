@@ -198,6 +198,7 @@ public class DragonflyPacketTests
         Assert.Equal(PacketId.Emote, reader.VarUInt32());
         Assert.Equal(42ul, reader.VarUInt64());
         Assert.Equal("wave-guid", reader.String());
+        Assert.Equal((0u, "", ""), (reader.VarUInt32(), reader.String(), reader.String())); // length, xuid, platform id
         Assert.Equal((byte)1, reader.Byte());
     }
 }

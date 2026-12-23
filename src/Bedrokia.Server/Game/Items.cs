@@ -252,7 +252,7 @@ public static class Items
         w.ByteArray(data.ToArray());
     }
 
-    private static byte[] Resource(string name)
+    internal static byte[] Resource(string name)
     {
         using var stream = typeof(Items).Assembly.GetManifestResourceStream(name)
                            ?? throw new InvalidOperationException($"{name} resource is missing.");

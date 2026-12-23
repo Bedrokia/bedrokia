@@ -10,7 +10,7 @@
 
 **Serveur Minecraft: Bedrock Edition écrit en C# / .NET 10**
 
-Bedrock 26.60 (protocole 2225) · NetherNet / WebRTC · Plugins en C# sans compilation · Apache-2.0
+Bedrock 26.70 (protocole 2259) · NetherNet / WebRTC · Plugins en C# sans compilation · Apache-2.0
 
 🇬🇧 [English](README.md) · 🇫🇷 **Français**
 
@@ -35,7 +35,7 @@ Bedrock 26.60 (protocole 2225) · NetherNet / WebRTC · Plugins en C# sans compi
 
 | Domaine | Détails |
 |---|---|
-| **Connexion** | Bedrock 26.60 à 26.62, NetherNet (WebRTC) sur un seul port (TCP + UDP) pour tous les joueurs, authentification Xbox Live, chiffrement |
+| **Connexion** | Bedrock 26.70 à 26.71, NetherNet (WebRTC) sur un seul port (TCP + UDP) pour tous les joueurs, authentification Xbox Live, chiffrement |
 | **Monde** | Génération vanilla (biomes, relief, arbres, minerais), monde plat ou vide, sauvegarde, import de mondes Bedrock (`.mcworld` / LevelDB) |
 | **Blocs** | Pose orientée (escaliers, bûches, portes, lits…), coffres, coffre de l'Ender, tonneaux, fours / hauts fourneaux / fumoirs, portes, trappes, leviers, boutons, lits (réapparition, nuit sautée), murets connectés, gravité (sable, gravier), eau et lave qui coulent, cultures, arbres, TNT et explosions |
 | **Joueurs** | Inventaire complet, artisanat (toutes les recettes vanilla), enchantements, expérience, faim, dégâts, chute, mort, armure, objets lâchés et ramassés |

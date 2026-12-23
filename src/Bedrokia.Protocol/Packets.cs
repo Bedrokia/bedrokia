@@ -102,8 +102,8 @@ public static class PacketId
 public static class ProtocolInfo
 {
     /// <summary>Not validated against a real client yet.</summary>
-    public const int Version = 2225;
-    public const string GameVersion = "1.26.60";
+    public const int Version = 2259;
+    public const string GameVersion = "1.26.70"; // 1.26.71 keeps protocol 2259
 }
 
 public static class PlayStatus
@@ -161,6 +161,7 @@ public static class Packets
         .UInt16(compressionThreshold)
         .UInt16(0) // flate
         .Bool(false).Byte(0).Float32(0) // client throttling off
+        .Byte(0) // SCTP recovery profile: default (1.26.70, required)
         .ToArray();
 
     public static byte[] PlayStatus(int status) => Begin(PacketId.PlayStatus).Int32BE(status).ToArray();
@@ -174,6 +175,7 @@ public static class Packets
         .UInt16(port)
         .Bool(false) // reload the world: false keeps the loading screen short
         .Bool(false) // no gathering join info (optional)
+        .Bool(false) // no loading screen options (1.26.70, optional)
         .ToArray();
 
     public static byte[] Disconnect(int reason, string message) => Begin(PacketId.Disconnect)
@@ -194,7 +196,7 @@ public static class Packets
         .VarUInt32(0) // packs
         .String(ProtocolInfo.GameVersion)
         .UInt32(0) // experiments
-        .Bool(false).Bool(false)
+        .Bool(false).Byte(0) // experiments toggled, editor packs (1.26.70: bit flags)
         .ToArray();
 
     public static byte[] JigsawStructureData() => Begin(PacketId.JigsawStructureData)
@@ -206,7 +208,34 @@ public static class Packets
             .EndCompound().ToArray())
         .ToArray();
 
-    public static byte[] VoxelShapes() => Begin(PacketId.VoxelShapes).VarUInt32(0).VarUInt32(0).UInt16(0).ToArray();
+    /// <summary>
+    /// VoxelShapes with the vanilla shapes (Dragonfly's voxel_shapes.nbt, MIT): since 1.26.70 the blocks that refer to a
+    /// shape lose their collision without it. Layout from gophertunnel (MIT) protocol/voxel.go.
+    /// </summary>
+    public static byte[] VoxelShapes(OrderedDictionary<string, object> data)
+    {
+        static List<object> List(OrderedDictionary<string, object> from, string key) => ((NbtList)from[key]).Values;
+        var shapes = List(data, "shapes");
+        var w = Begin(PacketId.VoxelShapes).VarUInt32((uint)shapes.Count);
+        foreach (OrderedDictionary<string, object> shape in shapes)
+        {
+            var cells = (OrderedDictionary<string, object>)shape["cells"];
+            w.Byte((byte)cells["x_size"]).Byte((byte)cells["y_size"]).Byte((byte)cells["z_size"])
+                .ByteArray(List(cells, "storage").Select(cell => (byte)cell).ToArray());
+            foreach (var axis in new[] { "x_coordinates", "y_coordinates", "z_coordinates" })
+            {
+                var coordinates = List(shape, axis);
+                w.VarUInt32((uint)coordinates.Count);
+                foreach (float coordinate in coordinates)
+                    w.Float32(coordinate);
+            }
+        }
+        var names = List(data, "name_map");
+        w.VarUInt32((uint)names.Count);
+        foreach (OrderedDictionary<string, object> name in names)
+            w.String((string)name["name"]).UInt16((ushort)(short)name["id"]);
+        return w.UInt16((ushort)(short)data["custom_shape_count"]).ToArray();
+    }
 
     public static byte[] ChunkRadiusUpdated(int radius) => Begin(PacketId.ChunkRadiusUpdated).VarInt32(radius).ToArray();
 
@@ -309,7 +338,7 @@ public static class Packets
         // An empty text is a malformed packet for the client, which disconnects (an empty line in a plugin's help).
         writer.String(message.Length == 0 ? "§r" : message);
         if (type == TextType.Popup)
-            writer.VarUInt32(0); // no parameters
+            writer.VarUInt32(0).Bool(false); // no parameters, not queued (1.26.70)
         return writer
             .String("") // xuid
             .String("") // platform chat id
@@ -417,6 +446,7 @@ public static class Packets
     public static byte[] Emote(ulong runtimeId, string emoteId, byte flags) => Begin(PacketId.Emote)
         .VarUInt64(runtimeId)
         .String(emoteId)
+        .VarUInt32(0).String("").String("") // length in ticks, xuid, platform id
         .Byte(flags)
         .ToArray();
 
@@ -465,16 +495,12 @@ public static class Packets
     /// <param name="bossEntityId">The unique ID of the boss entity.</param>
     /// <param name="title">Title displayed above the health bar.</param>
     /// <param name="healthPercent">Current health ratio (0.0f to 1.0f).</param>
-    /// <param name="darkenSky">Whether the sky should darken while the boss is active.</param>
+    /// <param name="darkenSky">Unused: the packet no longer carries it.</param>
     public static byte[] BossEventShow(long bossEntityId, string title, float healthPercent, bool darkenSky = false) =>
         Begin(PacketId.BossEvent)
             .VarInt64(bossEntityId)
-            .VarUInt32(0) // BossEventShow
-            .String(title)
-            .Float32(healthPercent)
-            .Int16(darkenSky ? (short)1 : (short)0)
-            .VarUInt32(0) // color
-            .VarUInt32(0) // overlay
+            .Byte(0).String(title).String("").Float32(healthPercent) // event, title, filtered title, health
+            .Byte(0).Byte(0) // colour, overlay
             .ToArray();
 
     /// <summary>
@@ -485,7 +511,7 @@ public static class Packets
     public static byte[] BossEventHide(long bossEntityId) =>
         Begin(PacketId.BossEvent)
             .VarInt64(bossEntityId)
-            .VarUInt32(2) // BossEventHide
+            .Byte(2).String("").String("").Float32(0).Byte(0).Byte(0) // every event carries every field
             .ToArray();
 
     /// <summary>
@@ -497,8 +523,7 @@ public static class Packets
     public static byte[] BossEventHealth(long bossEntityId, float healthPercent) =>
         Begin(PacketId.BossEvent)
             .VarInt64(bossEntityId)
-            .VarUInt32(4) // BossEventHealthPercentage
-            .Float32(healthPercent)
+            .Byte(4).String("").String("").Float32(healthPercent).Byte(0).Byte(0)
             .ToArray();
 
     /// <summary>
@@ -510,8 +535,7 @@ public static class Packets
     public static byte[] BossEventTitle(long bossEntityId, string title) =>
         Begin(PacketId.BossEvent)
             .VarInt64(bossEntityId)
-            .VarUInt32(5) // BossEventTitle
-            .String(title)
+            .Byte(5).String(title).String("").Float32(0).Byte(0).Byte(0)
             .ToArray();
 }
 

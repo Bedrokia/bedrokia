@@ -96,6 +96,27 @@ public class BlockSystemsTests
 public class WallAndPluginTests
 {
     [Fact]
+    public void Redstone_wire_and_fire_connect_to_their_neighbours()
+    {
+        var wire = Blocks.ByName("redstone_wire")!;
+        string Sides(params (int, int, int, BlockType)[] around)
+        {
+            var s = Walls.Shape(wire, (x, y, z) => around.FirstOrDefault(a => (a.Item1, a.Item2, a.Item3) == (x, y, z)).Item4 ?? Blocks.Air, 0, 0, 0).States;
+            return $"{s["redstone_north"]} {s["redstone_east"]} {s["redstone_south"]} {s["redstone_west"]}";
+        }
+        Assert.Equal("side side side side", Sides()); // alone: a cross
+        Assert.Equal("none side none side", Sides((1, 0, 0, wire))); // one link: a line
+        Assert.Equal("side side none none", Sides((1, 0, 0, wire), (0, 0, -1, Blocks.ByName("lever")!)));
+        Assert.Equal("none up none side", Sides((1, 0, 0, Blocks.Stone), (1, 1, 0, wire))); // climbs
+        Assert.Equal("side side side side", Sides((1, 0, 0, Blocks.Stone), (1, 1, 0, wire), (0, 1, 0, Blocks.Stone))); // cut by the block above
+
+        var fire = Blocks.ByName("fire")!;
+        var clinging = Walls.Shape(fire, (x, _, _) => x == 1 ? Blocks.OakPlanks : Blocks.Air, 0, 0, 0);
+        Assert.Equal((byte)1, clinging.States["minecraft:connection_east"]);
+        Assert.Same(fire, Walls.Shape(fire, (_, _, _) => Blocks.OakPlanks, 0, 0, 0)); // standing on the planks
+    }
+
+    [Fact]
     public void Walls_connect_to_their_neighbours()
     {
         var wall = Blocks.ByName("cobblestone_wall")!;

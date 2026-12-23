@@ -93,6 +93,7 @@ minecraft:brick_double_slab	1	0	0
 minecraft:brick_slab	1	0	0
 minecraft:brick_stairs	1	0	0
 minecraft:brick_wall	1	0	0
+minecraft:brittle_ice	1	1	0
 minecraft:brown_candle	1	0	0
 minecraft:brown_candle_cake	1	0	0
 minecraft:brown_carpet	1	0	0
@@ -108,6 +109,9 @@ minecraft:bush	0	0	0
 minecraft:cactus	1	0	0
 minecraft:cactus_flower	0	0	0
 minecraft:cake	1	0	0
+minecraft:calcite_slab	1	0	0
+minecraft:calcite_stairs	1	0	0
+minecraft:calcite_wall	1	0	0
 minecraft:calibrated_sculk_sensor	1	0	1
 minecraft:camera	1	0	0
 minecraft:campfire	1	0	15
@@ -489,6 +493,8 @@ minecraft:horn_coral	0	1	0
 minecraft:horn_coral_fan	0	1	0
 minecraft:horn_coral_wall_fan	0	1	0
 minecraft:ice	1	1	0
+minecraft:ice_crystal	1	0	4
+minecraft:icicle	1	0	0
 minecraft:info_update	1	0	0
 minecraft:info_update2	1	0	0
 minecraft:invisible_bedrock	1	0	0
@@ -642,6 +648,9 @@ minecraft:oxidized_cut_copper_slab	1	0	0
 minecraft:oxidized_cut_copper_stairs	1	0	0
 minecraft:oxidized_double_cut_copper_slab	1	0	0
 minecraft:oxidized_lightning_rod	1	0	0
+minecraft:packed_ice_brick_slab	1	0	0
+minecraft:packed_ice_brick_stairs	1	0	0
+minecraft:packed_ice_brick_wall	1	0	0
 minecraft:pale_hanging_moss	0	0	0
 minecraft:pale_moss_carpet	1	0	0
 minecraft:pale_oak_button	0	0	0
@@ -690,6 +699,12 @@ minecraft:polished_blackstone_pressure_plate	0	0	0
 minecraft:polished_blackstone_slab	1	0	0
 minecraft:polished_blackstone_stairs	1	0	0
 minecraft:polished_blackstone_wall	1	0	0
+minecraft:polished_calcite_brick_slab	1	0	0
+minecraft:polished_calcite_brick_stairs	1	0	0
+minecraft:polished_calcite_brick_wall	1	0	0
+minecraft:polished_calcite_slab	1	0	0
+minecraft:polished_calcite_stairs	1	0	0
+minecraft:polished_calcite_wall	1	0	0
 minecraft:polished_cinnabar_double_slab	1	0	0
 minecraft:polished_cinnabar_slab	1	0	0
 minecraft:polished_cinnabar_stairs	1	0	0
@@ -796,6 +811,9 @@ minecraft:smooth_sandstone_stairs	1	0	0
 minecraft:smooth_stone_double_slab	1	0	0
 minecraft:smooth_stone_slab	1	0	0
 minecraft:sniffer_egg	1	0	0
+minecraft:snow_brick_slab	1	0	0
+minecraft:snow_brick_stairs	1	0	0
+minecraft:snow_brick_wall	1	0	0
 minecraft:snow_layer	0	0	0
 minecraft:soul_campfire	1	0	10
 minecraft:soul_fire	0	0	10

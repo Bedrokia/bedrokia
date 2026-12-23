@@ -76,6 +76,39 @@ public class ProtocolTests
     }
 
     [Fact]
+    public void Packets_have_the_fields_added_in_1_26_70()
+    {
+        // The client refuses NetworkSettings without its SCTP recovery profile, and any packet cut short.
+        Assert.Equal(new byte[] { 0x8F, 0x01, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, Packets.NetworkSettings(256));
+        Assert.Equal(new byte[] { 85, 1, (byte)'a', 0xBC, 0x4A, 0, 0, 0 }, Packets.Transfer("a", 19132));
+        Assert.Equal(new byte[] { 9, 0, 2, 3, 1, (byte)'a', 0, 0, 0, 0, 0 }, Packets.Text(TextType.Popup, "a"));
+
+        // Boss bars and emotes: every field, whatever the event (gophertunnel boss_event.go, emote.go).
+        Assert.Equal(new byte[] { 74, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0 }, Packets.BossEventHide(1));
+        Assert.Equal(new byte[] { 0x8A, 0x01, 1, 1, (byte)'e', 0, 0, 0, 2 }, Packets.Emote(1, "e", 2));
+
+        var shapes = new BedrockReader(Blocks.VoxelShapesPacket);
+        Assert.Equal(PacketId.VoxelShapes, shapes.VarUInt32());
+        var shapeCount = shapes.VarUInt32();
+        Assert.True(shapeCount > 200);
+        for (var i = 0; i < shapeCount; i++)
+        {
+            var cells = shapes.Byte() * shapes.Byte() * shapes.Byte();
+            Assert.Equal((cells + 7) / 8, shapes.ByteArray().Length); // one bit a cell
+            for (var axis = 0; axis < 3; axis++)
+                shapes.Bytes((int)shapes.VarUInt32() * 4);
+        }
+        var names = shapes.VarUInt32();
+        for (var i = 0; i < names; i++)
+        {
+            Assert.StartsWith("minecraft:", shapes.String());
+            Assert.InRange(shapes.Byte() | shapes.Byte() << 8, 0, (int)shapeCount - 1);
+        }
+        shapes.Bytes(2); // custom shapes
+        Assert.Equal(0, shapes.Remaining);
+    }
+
+    [Fact]
     public void Block_hashes_are_stable_and_unique()
     {
         // FNV-1a of {name: "minecraft:air", states: {}}; grass, dirt and bedrock rendered correctly on a real 26.52 client.

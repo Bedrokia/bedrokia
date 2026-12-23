@@ -15,13 +15,67 @@ namespace Bedrokia.Server.Game;
 
 /// <summary>
 /// Wall connections, which Bedrock leaves to the server (fences, panes and bars are drawn by the client):
-/// "wall_connection_type_*" none/short/tall and "wall_post_bit", as in Dragonfly's (MIT) block/wall.go.
+/// "wall_connection_type_*" none/short/tall and "wall_post_bit", as in Dragonfly's (MIT) block/wall.go. Since 1.26.70
+/// redstone wire and fire too (redstone_wire.go, fire.go).
 /// </summary>
 public static class Walls
 {
     private static readonly (string Side, int Dx, int Dz)[] Sides = [("north", 0, -1), ("east", 1, 0), ("south", 0, 1), ("west", -1, 0)];
 
     public static bool IsWall(BlockType? block) => block is not null && block.States.ContainsKey("wall_post_bit");
+
+    /// <summary>The block at (x, y, z) shaped after its neighbours: a wall, redstone wire or fire; any other as it is.</summary>
+    public static BlockType Shape(BlockType block, Func<int, int, int, BlockType?> get, int x, int y, int z) =>
+        IsWall(block) ? Connect(block, get, x, y, z)
+        : block.Name == "minecraft:redstone_wire" ? ConnectWire(block, get, x, y, z)
+        : block.Name == "minecraft:fire" ? ConnectFire(block, get, x, y, z)
+        : block;
+
+    // Wire runs to wire (one block up or down too) and redstone components; alone it is a cross, with one link a line.
+    private static BlockType ConnectWire(BlockType wire, Func<int, int, int, BlockType?> get, int x, int y, int z)
+    {
+        static bool IsWire(BlockType? block) => block?.Name == "minecraft:redstone_wire";
+        var up = new bool[4];
+        var linked = new bool[4];
+        var openAbove = !BlockPhysics.IsSolid(get(x, y + 1, z));
+        for (var i = 0; i < 4; i++)
+        {
+            var (_, dx, dz) = Sides[i];
+            var side = get(x + dx, y, z + dz);
+            var solid = BlockPhysics.IsSolid(side);
+            up[i] = solid && openAbove && IsWire(get(x + dx, y + 1, z + dz));
+            linked[i] = up[i] || IsWire(side) || IsRedstone(side, dx != 0) || !solid && IsWire(get(x + dx, y - 1, z + dz));
+        }
+        var count = linked.Count(l => l);
+        var states = new OrderedDictionary<string, object>(wire.States);
+        for (var i = 0; i < 4; i++)
+            states["redstone_" + Sides[i].Side] = up[i] ? "up" : count == 0 || linked[i] || count == 1 && linked[(i + 2) % 4] ? "side" : "none";
+        return Blocks.ByKey(new BlockType(0, wire.Name, states).Key) ?? wire;
+    }
+
+    private static bool IsRedstone(BlockType? block, bool eastWest)
+    {
+        if (block is null || block.IsAir)
+            return false;
+        var name = block.Name.Split(':')[^1];
+        if (name.EndsWith("_repeater")) // front and back only
+            return block.States["minecraft:cardinal_direction"] is "east" or "west" == eastWest;
+        return name is "redstone_torch" or "unlit_redstone_torch" or "redstone_block" or "lever" or "observer" or "trapped_chest"
+                   or "tripwire_hook" or "target" or "jukebox" or "lectern" or "detector_rail"
+               || name.EndsWith("_comparator") || name.EndsWith("_button") || name.EndsWith("_pressure_plate") || name.StartsWith("daylight_detector");
+    }
+
+    // Fire standing on something burns there; else it clings to the blocks that burn around it.
+    private static BlockType ConnectFire(BlockType fire, Func<int, int, int, BlockType?> get, int x, int y, int z)
+    {
+        var below = get(x, y - 1, z);
+        var standing = BlockPhysics.IsSolid(below) || BedrokiaServer.Burns(below);
+        byte On(BlockType? block) => (byte)(!standing && BedrokiaServer.Burns(block) ? 1 : 0);
+        var states = new OrderedDictionary<string, object>(fire.States) { ["minecraft:connection_up"] = On(get(x, y + 1, z)) };
+        foreach (var (side, dx, dz) in Sides)
+            states["minecraft:connection_" + side] = On(get(x + dx, y, z + dz));
+        return Blocks.ByKey(new BlockType(0, fire.Name, states).Key) ?? fire;
+    }
 
     /// <summary>The wall at (x, y, z) shaped after its neighbours.</summary>
     public static BlockType Connect(BlockType wall, Func<int, int, int, BlockType?> get, int x, int y, int z)

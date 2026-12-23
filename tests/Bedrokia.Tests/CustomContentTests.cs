@@ -17,6 +17,7 @@ using Bedrokia.Server.Game.Custom.Items;
 
 namespace Bedrokia.Tests;
 
+[Collection("Custom registries")] // both fill the same static registries
 public class CustomContentTests
 {
     [Fact]

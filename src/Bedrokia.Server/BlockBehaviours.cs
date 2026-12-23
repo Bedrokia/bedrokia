@@ -204,7 +204,7 @@ public sealed partial class BedrokiaServer
         return (0, 0);
     }
 
-    private static bool Burns(BlockType? block) => Flammability(block).Flammability > 0;
+    internal static bool Burns(BlockType? block) => Flammability(block).Flammability > 0;
 
     internal void ScheduleFire(World world, int x, int y, int z)
     {

@@ -77,17 +77,24 @@ public sealed partial class BedrokiaServer
         }
     }
 
-    /// <summary>A block changed at (x, y, z): walls there and around reshape their connections.</summary>
+    // The block, its neighbours, and one up or down beside it (redstone wire climbs).
+    private static readonly (int X, int Y, int Z)[] Reshaped =
+    [
+        (0, 0, 0), (1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1), (0, -1, 0), (0, 1, 0),
+        (1, 1, 0), (-1, 1, 0), (0, 1, 1), (0, 1, -1), (1, -1, 0), (-1, -1, 0), (0, -1, 1), (0, -1, -1),
+    ];
+
+    /// <summary>A block changed at (x, y, z): walls, redstone wire and fire there and around reshape their connections.</summary>
     public void UpdateShapes(int x, int y, int z, World? world = null)
     {
         world ??= World;
-        foreach (var (dx, dy, dz) in new[] { (0, 0, 0), (1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1), (0, -1, 0) })
+        foreach (var (dx, dy, dz) in Reshaped)
         {
             int wx = x + dx, wy = y + dy, wz = z + dz;
-            if (world.GetBlock(wx, wy, wz) is not { } wall || !Walls.IsWall(wall))
+            if (world.GetBlock(wx, wy, wz) is not { } block)
                 continue;
-            var shaped = Walls.Connect(wall, world.GetBlock, wx, wy, wz);
-            if (shaped != wall && world.SetBlock(wx, wy, wz, shaped))
+            var shaped = Walls.Shape(block, world.GetBlock, wx, wy, wz);
+            if (shaped != block && world.SetBlock(wx, wy, wz, shaped))
                 BroadcastIn(world, Packets.UpdateBlock(wx, wy, wz, shaped.NetworkId));
         }
     }

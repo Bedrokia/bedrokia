@@ -29,6 +29,17 @@ public class VanillaDataTests
     }
 
     [Fact]
+    public void Data_is_1_26_70_and_older_saved_states_still_load()
+    {
+        var wire = Blocks.ByKeyOrClosest("minecraft:redstone_wire[redstone_signal=5]")!; // saved before 1.26.70
+        Assert.Equal("minecraft:redstone_wire", wire.Name);
+        Assert.Equal(5, wire.States["redstone_signal"]);
+        Assert.NotNull(Blocks.ByName("packed_ice_bricks"));
+        Assert.NotNull(Items.ByName("packed_ice_bricks"));
+        Assert.Contains(VanillaBiomes.All, b => b is { Id: 196, Name: "ice_caves" });
+    }
+
+    [Fact]
     public void All_vanilla_items_and_creative_inventory_are_loaded()
     {
         Assert.True(Items.Count > 1_000, $"only {Items.Count} items");
@@ -98,7 +109,7 @@ public class SurvivalRulesTests
     [Fact]
     public void Vanilla_recipes_are_loaded()
     {
-        Assert.True(Recipes.Count > 1_000, $"only {Recipes.Count} recipes");
+        Assert.True(Recipes.Count > 4_500, $"only {Recipes.Count} recipes");
         Assert.Equal(Recipes.CraftingDataId, new BedrockReader(Recipes.CraftingDataPacket).VarUInt32());
     }
 

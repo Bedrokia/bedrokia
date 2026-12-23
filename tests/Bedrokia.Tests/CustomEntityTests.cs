@@ -27,6 +27,7 @@ namespace Bedrokia.Tests;
 /// component groups, properties, and live runtime behavior.
 /// Source: Bedrock Edition custom actors specification and Dragonfly (MIT).
 /// </summary>
+[Collection("Custom registries")] // both fill the same static registries
 public sealed class CustomEntityTests
 {
     private sealed class FakeTransport : IGameTransport

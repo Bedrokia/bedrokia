@@ -408,6 +408,9 @@ public sealed partial class BedrockConnection
             return;
         reader.VarUInt64(); // claimed runtime id: ignored, a player can only emote as itself
         var emoteId = reader.String();
+        reader.VarUInt32(); // length in ticks
+        reader.String(); // xuid
+        reader.String(); // platform id
         var flags = reader.Remaining > 0 ? reader.Byte() : (byte)0;
         // Dragonfly session/handler_emote.go: one emote per second, so a client cannot flood every other player.
         if (emoteId.Length > 64 || _server.CurrentTick - _lastEmoteTick < BedrokiaServer.TicksPerSecond)
@@ -698,7 +701,7 @@ public sealed partial class BedrockConnection
                 }
                 Send(
                     Packets.JigsawStructureData(),
-                    Packets.VoxelShapes(),
+                    Blocks.VoxelShapesPacket,
                     Packets.StartGame(new Packets.StartGameData(
                         EntityId, (int)GameMode,
                         Position.X, Position.Y, Position.Z,

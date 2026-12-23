@@ -19,7 +19,7 @@ public sealed record VanillaBiome(int Id, string Name, float Temperature, float 
 
 public static class VanillaBiomes
 {
-    /// <summary>All 89 vanilla biomes, sorted by id.</summary>
+    /// <summary>All 90 vanilla biomes, sorted by id.</summary>
     public static readonly VanillaBiome[] All =
     [
         new(0, "ocean", 0.5f, 0.5f, -1.0f, 0.1f, unchecked((int)0xA51787D4), ["monster", "ocean", "overworld", "fast_fishing", "high_seas"]),
@@ -32,7 +32,7 @@ public static class VanillaBiomes
         new(7, "river", 0.5f, 0.5f, -0.5f, 0.0f, unchecked((int)0xA50084FF), ["overworld", "spawns_more_frequent_drowned", "spawns_reduced_water_ambient_mobs", "spawns_river_mobs", "river"]),
         new(8, "hell", 2.0f, 0.0f, 0.1f, 0.2f, unchecked((int)0xA5905957), ["nether", "nether_wastes", "spawn_endermen", "spawn_few_piglins", "spawn_ghast", "spawn_magma_cubes", "spawns_nether_mobs", "spawn_zombified_piglin", "spawns_warm_variant_farm_animals"]),
         new(9, "the_end", 0.5f, 0.5f, 0.1f, 0.2f, unchecked((int)0xA562529E), ["the_end", "spawns_cold_variant_farm_animals", "spawns_cold_variant_frogs"]),
-        new(10, "legacy_frozen_ocean", 0.0f, 0.5f, -1.0f, 0.1f, unchecked((int)0xA660B7FF), ["legacy", "frozen", "ocean", "overworld", "spawns_cold_variant_farm_animals", "spawns_polar_bears_on_alternate_blocks", "fast_fishing", "high_seas"]),
+        new(10, "legacy_frozen_ocean", 0.0f, 0.5f, -1.0f, 0.1f, unchecked((int)0xA660B7FF), ["legacy", "frozen", "ocean", "overworld", "spawns_cold_variant_farm_animals", "spawns_cold_variant_frogs", "spawns_polar_bears_on_alternate_blocks", "fast_fishing", "high_seas"]),
         new(11, "frozen_river", 0.0f, 0.5f, -0.5f, 0.0f, unchecked((int)0xA5185390), ["frozen", "overworld", "river", "spawns_cold_variant_farm_animals", "spawns_cold_variant_frogs", "spawns_river_mobs", "spawns_snow_foxes", "spawns_white_rabbits"]),
         new(12, "ice_plains", 0.0f, 0.5f, 0.125f, 0.05f, unchecked((int)0xA514559B), ["frozen", "ice", "ice_plains", "overworld", "spawns_cold_variant_farm_animals", "spawns_cold_variant_frogs", "spawns_snow_foxes", "spawns_white_rabbits"]),
         new(13, "ice_mountains", 0.0f, 0.5f, 0.45f, 0.3f, unchecked((int)0xA51156A7), ["frozen", "ice", "mountain", "overworld", "spawns_cold_variant_farm_animals", "spawns_cold_variant_frogs", "spawns_snow_foxes", "spawns_white_rabbits"]),
@@ -42,7 +42,7 @@ public static class VanillaBiomes
         new(17, "desert_hills", 2.0f, 0.0f, 0.45f, 0.3f, unchecked((int)0xA51A7AA1), ["desert", "hills", "monster", "overworld", "spawns_gold_rabbits", "spawns_warm_variant_farm_animals"]),
         new(18, "forest_hills", 0.7f, 0.8f, 0.45f, 0.3f, unchecked((int)0xA5056BD1), ["animal", "hills", "monster", "overworld", "forest", "bee_habitat"]),
         new(19, "taiga_hills", 0.25f, 0.8f, 0.45f, 0.3f, unchecked((int)0xA5236583), ["animal", "hills", "monster", "overworld", "forest", "taiga", "spawns_cold_variant_farm_animals"]),
-        new(20, "extreme_hills_edge", 0.2f, 0.3f, 0.8f, 0.4f, unchecked((int)0xA5045CD5), ["animal", "edge", "extreme_hills", "monster", "mountain", "overworld", "spawns_cold_variant_farm_animals"]),
+        new(20, "extreme_hills_edge", 0.2f, 0.3f, 0.8f, 0.4f, unchecked((int)0xA5045CD5), ["animal", "edge", "extreme_hills", "monster", "mountain", "overworld", "spawns_cold_variant_farm_animals", "spawns_cold_variant_frogs"]),
         new(21, "jungle", 0.95f, 0.9f, 0.1f, 0.2f, unchecked((int)0xA514A2C5), ["animal", "has_structure_trail_ruins", "jungle", "monster", "overworld", "rare", "spawns_jungle_mobs", "spawns_warm_variant_farm_animals"]),
         new(22, "jungle_hills", 0.95f, 0.9f, 0.45f, 0.3f, unchecked((int)0xA51B9ED8), ["animal", "hills", "jungle", "monster", "overworld", "spawns_jungle_mobs", "spawns_warm_variant_farm_animals"]),
         new(23, "jungle_edge", 0.95f, 0.8f, 0.1f, 0.2f, unchecked((int)0xA50D8AE3), ["animal", "edge", "jungle", "monster", "overworld", "spawns_jungle_mobs", "spawns_warm_variant_farm_animals", "has_structure_abandoned_camp"]),
@@ -52,11 +52,11 @@ public static class VanillaBiomes
         new(27, "birch_forest", 0.6f, 0.6f, 0.1f, 0.2f, unchecked((int)0xA50677CE), ["animal", "birch", "forest", "monster", "overworld", "bee_habitat", "has_structure_abandoned_camp"]),
         new(28, "birch_forest_hills", 0.6f, 0.6f, 0.45f, 0.3f, unchecked((int)0xA50A74C4), ["animal", "birch", "forest", "hills", "monster", "overworld", "bee_habitat"]),
         new(29, "roofed_forest", 0.7f, 0.8f, 0.1f, 0.2f, unchecked((int)0xA53B6CD1), ["animal", "forest", "monster", "no_legacy_worldgen", "overworld", "roofed"]),
-        new(30, "cold_taiga", -0.5f, 0.4f, 0.2f, 0.2f, unchecked((int)0xA5205E83), ["animal", "cold", "forest", "monster", "overworld", "taiga", "has_structure_trail_ruins", "spawns_cold_variant_farm_animals", "has_structure_abandoned_camp"]),
+        new(30, "cold_taiga", -0.5f, 0.4f, 0.2f, 0.2f, unchecked((int)0xA5205E83), ["animal", "cold", "forest", "monster", "overworld", "taiga", "has_structure_trail_ruins", "spawns_cold_variant_farm_animals", "spawns_cold_variant_frogs", "has_structure_abandoned_camp"]),
         new(31, "cold_taiga_hills", -0.5f, 0.4f, 0.45f, 0.3f, unchecked((int)0xA5245B78), ["animal", "cold", "forest", "hills", "monster", "overworld", "taiga", "spawns_cold_variant_farm_animals", "spawns_cold_variant_frogs", "spawns_white_rabbits"]),
         new(32, "mega_taiga", 0.3f, 0.8f, 0.2f, 0.2f, unchecked((int)0xA52D6D77), ["animal", "forest", "mega", "monster", "overworld", "rare", "taiga", "has_structure_trail_ruins", "spawns_cold_variant_farm_animals", "has_structure_abandoned_camp"]),
         new(33, "mega_taiga_hills", 0.3f, 0.8f, 0.45f, 0.3f, unchecked((int)0xA5286378), ["animal", "forest", "hills", "mega", "monster", "overworld", "taiga", "spawns_cold_variant_farm_animals"]),
-        new(34, "extreme_hills_plus_trees", 0.2f, 0.3f, 1.0f, 0.5f, unchecked((int)0xA50E63AB), ["animal", "extreme_hills", "forest", "monster", "mountain", "overworld", "spawns_cold_variant_farm_animals", "has_structure_abandoned_camp"]),
+        new(34, "extreme_hills_plus_trees", 0.2f, 0.3f, 1.0f, 0.5f, unchecked((int)0xA50E63AB), ["animal", "extreme_hills", "forest", "monster", "mountain", "overworld", "spawns_cold_variant_farm_animals", "spawns_cold_variant_frogs", "has_structure_abandoned_camp"]),
         new(35, "savanna", 1.2f, 0.0f, 0.125f, 0.05f, unchecked((int)0xA52C8B9C), ["animal", "monster", "overworld", "savanna", "spawns_savanna_mobs", "spawns_warm_variant_farm_animals", "has_structure_abandoned_camp"]),
         new(36, "savanna_plateau", 1.0f, 0.0f, 1.5f, 0.025f, unchecked((int)0xA52590A8), ["animal", "monster", "overworld", "plateau", "savanna", "spawns_savanna_mobs", "spawns_warm_variant_farm_animals"]),
         new(37, "mesa", 2.0f, 0.0f, 0.1f, 0.2f, unchecked((int)0xA54E7F81), ["animal", "mesa", "monster", "overworld", "spawns_mesa_mobs", "spawns_warm_variant_farm_animals", "surface_mineshaft"]),
@@ -66,8 +66,8 @@ public static class VanillaBiomes
         new(41, "deep_warm_ocean", 0.5f, 0.5f, -1.8f, 0.1f, unchecked((int)0xA502B0E5), ["deep", "monster", "ocean", "overworld", "warm", "spawns_warm_variant_farm_animals", "fast_fishing", "high_seas", "temperate_ocean"]),
         new(42, "lukewarm_ocean", 0.5f, 0.5f, -1.0f, 0.1f, unchecked((int)0xA50D96DB), ["lukewarm", "monster", "ocean", "overworld", "spawns_warm_variant_farm_animals", "fast_fishing", "high_seas", "temperate_ocean"]),
         new(43, "deep_lukewarm_ocean", 0.5f, 0.5f, -1.8f, 0.1f, unchecked((int)0xA50D96DB), ["deep", "lukewarm", "monster", "ocean", "overworld", "spawns_warm_variant_farm_animals", "fast_fishing", "high_seas", "temperate_ocean"]),
-        new(44, "cold_ocean", 0.5f, 0.5f, -1.0f, 0.1f, unchecked((int)0xA52080C9), ["cold", "monster", "ocean", "overworld", "spawns_cold_variant_farm_animals", "fast_fishing", "high_seas"]),
-        new(45, "deep_cold_ocean", 0.5f, 0.5f, -1.8f, 0.1f, unchecked((int)0xA52080C9), ["cold", "deep", "monster", "ocean", "overworld", "spawns_cold_variant_farm_animals", "fast_fishing", "high_seas"]),
+        new(44, "cold_ocean", 0.5f, 0.5f, -1.0f, 0.1f, unchecked((int)0xA52080C9), ["cold", "monster", "ocean", "overworld", "spawns_cold_variant_farm_animals", "spawns_cold_variant_frogs", "fast_fishing", "high_seas"]),
+        new(45, "deep_cold_ocean", 0.5f, 0.5f, -1.8f, 0.1f, unchecked((int)0xA52080C9), ["cold", "deep", "monster", "ocean", "overworld", "spawns_cold_variant_farm_animals", "spawns_cold_variant_frogs", "fast_fishing", "high_seas"]),
         new(46, "frozen_ocean", 0.0f, 0.5f, -1.0f, 0.1f, unchecked((int)0xA52570B5), ["frozen", "monster", "ocean", "overworld", "spawns_polar_bears_on_alternate_blocks", "spawns_cold_variant_farm_animals", "spawns_cold_variant_frogs", "spawns_snow_foxes", "spawns_white_rabbits", "fast_fishing", "high_seas"]),
         new(47, "deep_frozen_ocean", 0.5f, 0.5f, -1.8f, 0.1f, unchecked((int)0xA52570B5), ["deep", "frozen", "monster", "ocean", "overworld", "spawns_cold_variant_farm_animals", "spawns_cold_variant_frogs", "spawns_polar_bears_on_alternate_blocks", "fast_fishing", "high_seas"]),
         new(48, "bamboo_jungle", 0.95f, 0.9f, 0.1f, 0.2f, unchecked((int)0xA514A2C5), ["animal", "bamboo", "jungle", "monster", "overworld", "spawns_jungle_mobs", "spawns_warm_variant_farm_animals", "has_structure_abandoned_camp"]),
@@ -84,7 +84,7 @@ public static class VanillaBiomes
         new(155, "birch_forest_mutated", 0.6f, 0.6f, 0.2f, 0.4f, unchecked((int)0xA50677CE), ["animal", "birch", "forest", "monster", "mutated", "bee_habitat", "overworld_generation", "has_structure_trail_ruins", "has_structure_abandoned_camp"]),
         new(156, "birch_forest_hills_mutated", 0.7f, 0.8f, 0.55f, 0.5f, unchecked((int)0xA50A74C4), ["animal", "birch", "forest", "hills", "monster", "mutated", "overworld_generation"]),
         new(157, "roofed_forest_mutated", 0.7f, 0.8f, 0.2f, 0.4f, unchecked((int)0xA53B6CD1), ["animal", "forest", "monster", "mutated", "roofed", "overworld_generation"]),
-        new(158, "cold_taiga_mutated", -0.5f, 0.4f, 0.3f, 0.4f, unchecked((int)0xA5205E83), ["animal", "cold", "forest", "monster", "mutated", "taiga", "overworld_generation", "spawns_cold_variant_farm_animals"]),
+        new(158, "cold_taiga_mutated", -0.5f, 0.4f, 0.3f, 0.4f, unchecked((int)0xA5205E83), ["animal", "cold", "forest", "monster", "mutated", "taiga", "overworld_generation", "spawns_cold_variant_farm_animals", "spawns_cold_variant_frogs"]),
         new(160, "redwood_taiga_mutated", 0.25f, 0.8f, 0.2f, 0.2f, unchecked((int)0xA52D6D77), ["animal", "forest", "mega", "monster", "mutated", "overworld", "taiga", "has_structure_trail_ruins", "spawns_cold_variant_farm_animals", "has_structure_abandoned_camp"]),
         new(161, "redwood_taiga_hills_mutated", 0.3f, 0.8f, 0.55f, 0.5f, unchecked((int)0xA5286378), ["animal", "forest", "hills", "mega", "monster", "mutated", "taiga", "overworld_generation", "spawns_cold_variant_farm_animals"]),
         new(162, "extreme_hills_plus_trees_mutated", 0.2f, 0.3f, 1.0f, 0.5f, unchecked((int)0xA50E63AB), ["animal", "extreme_hills", "forest", "monster", "mutated", "overworld", "spawns_cold_variant_farm_animals"]),
@@ -104,13 +104,14 @@ public static class VanillaBiomes
         new(186, "meadow", 0.3f, 0.8f, 0.1f, 0.2f, unchecked((int)0xA660B7FF), ["mountains", "monster", "overworld", "meadow", "bee_habitat", "has_structure_abandoned_camp"]),
         new(187, "lush_caves", 0.9f, 0.0f, 0.1f, 0.2f, unchecked((int)0xA660B7FF), ["caves", "lush_caves", "overworld", "monster", "spawns_tropical_fish_at_any_height"]),
         new(188, "dripstone_caves", 0.2f, 0.0f, 0.1f, 0.2f, unchecked((int)0xA660B7FF), ["caves", "overworld", "dripstone_caves", "monster"]),
-        new(189, "stony_peaks", 1.0f, 0.3f, 0.1f, 0.2f, unchecked((int)0xA660B7FF), ["mountains", "monster", "overworld", "spawns_cold_variant_farm_animals"]),
+        new(189, "stony_peaks", 1.0f, 0.3f, 0.1f, 0.2f, unchecked((int)0xA660B7FF), ["mountains", "monster", "overworld", "spawns_cold_variant_farm_animals", "spawns_cold_variant_frogs"]),
         new(190, "deep_dark", 0.8f, 0.4f, 0.1f, 0.2f, unchecked((int)0xA660B7FF), ["caves", "deep_dark", "overworld", "spawns_cold_variant_farm_animals", "spawns_cold_variant_frogs"]),
         new(191, "mangrove_swamp", 0.8f, 0.9f, -0.2f, 0.1f, unchecked((int)0xA660B7FF), ["mangrove_swamp", "overworld", "monster", "spawns_slimes_on_surface", "spawns_warm_variant_farm_animals", "spawns_warm_variant_frogs", "slime"]),
         new(192, "cherry_grove", 0.3f, 0.8f, 0.1f, 0.2f, unchecked((int)0xA660B7FF), ["mountains", "monster", "overworld", "cherry_grove", "bee_habitat", "has_structure_abandoned_camp"]),
         new(193, "pale_garden", 0.7f, 0.8f, 0.1f, 0.2f, unchecked((int)0xA660B7FF), ["monster", "overworld", "pale_garden", "has_structure_abandoned_camp"]),
         new(194, "sulfur_caves", 0.8f, 0.4f, 0.1f, 0.2f, unchecked((int)0xA660B7FF), ["caves", "sulfur_caves", "overworld", "monster"]),
         new(195, "dappled_forest", 0.6f, 0.6f, 0.1f, 0.2f, unchecked((int)0xA660B7FF), ["animal", "dappled_forest", "monster", "forest", "overworld", "spawns_cold_variant_farm_animals", "has_structure_abandoned_camp"]),
+        new(196, "ice_caves", 0.0f, 0.0f, 0.1f, 0.2f, unchecked((int)0xA660B7FF), ["caves", "frozen", "hosted_ores", "ice_caves", "intrusive_deposits", "monster", "no_dirt", "no_glow_lichen", "no_granite", "overworld", "spawns_cold_variant_farm_animals", "spawns_cold_variant_frogs"]),
     ];
 
     public static readonly System.Collections.Frozen.FrozenDictionary<int, VanillaBiome> ById = All.ToFrozenDictionary(b => b.Id);

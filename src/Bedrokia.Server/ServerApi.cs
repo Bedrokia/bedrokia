@@ -44,7 +44,8 @@ public sealed partial class BedrokiaServer
 
     internal static byte[] SoundPacket(string name, double x, double y, double z, float volume, float pitch) =>
         new BedrockWriter().VarUInt32(86).String(name).BlockPos((int)(x * 8), (int)(y * 8), (int)(z * 8)) // position in 1/8 blocks
-            .Float32(volume).Float32(pitch).VarInt32(0).Bool(false).Bool(false).Bool(false).ToArray(); // no loop, no handle
+            .Float32(volume).Float32(pitch).VarInt32(0).Bool(false).Bool(false).Bool(false) // no loop, no handle
+            .Bool(false).Bool(false).ToArray(); // no start delay, not attached to an entity (1.26.70)
 
     /// <summary>A lightning bolt (visual and thunder, sets nothing on fire) that hurts mobs and players within 3 blocks.</summary>
     public void StrikeLightning(double x, double y, double z, Game.World? world = null)

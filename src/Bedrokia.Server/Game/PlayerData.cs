@@ -35,7 +35,7 @@ public sealed record PlayerData(float X, float Y, float Z, GameMode GameMode, in
         {
             if (Items.ByName(s.Item) is not { } type)
                 continue; // item removed from the game data
-            var block = s.Block is null ? null : Blocks.ByKey(s.Block);
+            var block = s.Block is null ? null : Blocks.ByKeyOrClosest(s.Block);
             var nbt = s.Nbt is null ? null : Bedrokia.Protocol.Nbt.ReadAll(Convert.FromBase64String(s.Nbt), network: false).FirstOrDefault();
             inventory[s.Slot] = new ItemStack(type, Math.Clamp(s.Count, 1, 255), s.Meta, block?.NetworkId ?? 0, nbt);
         }

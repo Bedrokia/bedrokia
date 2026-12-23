@@ -337,17 +337,17 @@ public class FormsAndDduiTests
 
         // ServerboundDataStore parsing (gophertunnel protocol/data_store.go DataStoreUpdate): string, double, bool values
         var dsWriter = new BedrockWriter();
-        dsWriter.String("StoreA").String("Prop1").String("").VarUInt32(2).String("Val1").UInt32(1).UInt32(1);
+        dsWriter.String("StoreA.Prop1").VarUInt32(2).String("Val1").UInt32(1);
         var dsReader = new BedrockReader(dsWriter.ToArray());
         Assert.Equal(("StoreA", "Prop1", "Val1"), UiPackets.ReadServerboundDataStore(ref dsReader));
         Assert.Equal(0, dsReader.Remaining);
 
-        var doubleWriter = new BedrockWriter().String("S").String("volume").String("").VarUInt32(0)
-            .Int64(BitConverter.DoubleToInt64Bits(0.5)).UInt32(1).UInt32(1);
+        var doubleWriter = new BedrockWriter().String("S.volume").VarUInt32(0)
+            .Int64(BitConverter.DoubleToInt64Bits(0.5)).UInt32(1);
         var doubleReader = new BedrockReader(doubleWriter.ToArray());
         Assert.Equal("0.5", UiPackets.ReadServerboundDataStore(ref doubleReader).Value);
 
-        var boolWriter = new BedrockWriter().String("S").String("on").String("").VarUInt32(1).Bool(true).UInt32(1).UInt32(1);
+        var boolWriter = new BedrockWriter().String("S.on").VarUInt32(1).Bool(true).UInt32(1);
         var boolReader = new BedrockReader(boolWriter.ToArray());
         Assert.Equal("true", UiPackets.ReadServerboundDataStore(ref boolReader).Value);
     }
@@ -372,10 +372,10 @@ public class FormsAndDduiTests
         Assert.Equal(330u, store.VarUInt32());
         Assert.Equal(1u, store.VarUInt32()); // one change
         Assert.Equal(0u, store.VarUInt32()); // update
-        Assert.Equal(("hud", "coins", ""), (store.String(), store.String(), store.String()));
+        Assert.Equal("hud.coins", store.String());
         Assert.Equal(2u, store.VarUInt32()); // string value
         Assert.Equal("12", store.String());
-        store.Bytes(8); // update counters
+        store.Bytes(4); // update counter
         Assert.Equal(0, store.Remaining);
     }
 }

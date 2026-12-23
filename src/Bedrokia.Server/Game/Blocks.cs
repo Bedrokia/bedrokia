@@ -155,6 +155,12 @@ public static class Blocks
     public static BlockType OakPlanks { get; }
     public static BlockType Glass { get; }
 
+    private static byte[]? _voxelShapesPacket;
+
+    /// <summary>VoxelShapes packet: the collision shapes that blocks refer to; sent before StartGame.</summary>
+    public static byte[] VoxelShapesPacket =>
+        _voxelShapesPacket ??= Packets.VoxelShapes(Nbt.ReadAll(Items.Resource("voxel_shapes.nbt"), network: true)[0]);
+
     public static int Count => All.Count;
 
     public static BlockType ById(ushort id) => All[id];

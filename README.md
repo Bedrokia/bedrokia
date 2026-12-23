@@ -10,7 +10,7 @@
 
 **A Minecraft: Bedrock Edition server written in C# / .NET 10**
 
-Bedrock 26.60 (protocol 2225) · NetherNet / WebRTC · C# plugins without a build step · Apache-2.0
+Bedrock 26.70 (protocol 2259) · NetherNet / WebRTC · C# plugins without a build step · Apache-2.0
 
 🇬🇧 **English** · 🇫🇷 [Français](README.fr.md)
 
@@ -35,7 +35,7 @@ pass and the code stays readable, it's cool. 😎
 
 | Area | Details |
 |---|---|
-| **Connection** | Bedrock 26.60 to 26.62, NetherNet (WebRTC) on one port (TCP + UDP) for every player, Xbox Live authentication, encryption |
+| **Connection** | Bedrock 26.70 to 26.71, NetherNet (WebRTC) on one port (TCP + UDP) for every player, Xbox Live authentication, encryption |
 | **World** | Vanilla generation (biomes, terrain, trees, ores), flat or void worlds, saving, Bedrock world import (`.mcworld` / LevelDB) |
 | **Blocks** | Oriented placement (stairs, logs, doors, beds…), chests, ender chests, barrels, furnaces / blast furnaces / smokers, anvils (repair, rename, combine enchantments, falling damage), grindstone (disenchant, XP refund), stonecutter, enchanting table, doors, trapdoors, levers, buttons, beds (respawn, skip the night), connected walls, gravity (sand, gravel, anvils), flowing water and lava, crops, trees, TNT and explosions |
 | **Players** | Full inventory, crafting (every vanilla recipe), enchanting ecosystem (enchanting table, anvil merging/repair, grindstone, mending, unbreaking, combat/protection formulas), experience, hunger, damage, falls, death, armour, dropped and picked-up items |
