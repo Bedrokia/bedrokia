@@ -192,7 +192,7 @@ public sealed partial class BedrockConnection
         {
             if (World.GetBlock(bx, y, z) is { } real)
                 Send(Packets.UpdateBlock(bx, y, z, real.NetworkId));
-            if (World.GetBlockEntity(bx, y, z) is { } entity)
+            if (World.GetBlockEntity(bx, y, z) is { Hidden: false } entity)
                 Send(BlockEntity.DataPacket(bx, y, z, entity));
         }
         menu.OnClose?.Invoke(this);

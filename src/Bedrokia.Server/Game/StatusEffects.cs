@@ -41,6 +41,7 @@ public enum EffectType
     Saturation = 23,
     Levitation = 24,
     FatalPoison = 25,
+    ConduitPower = 26,
     SlowFalling = 27,
     Darkness = 30,
 }

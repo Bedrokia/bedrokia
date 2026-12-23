@@ -29,6 +29,12 @@ public sealed class BlockEntity(string id, int slots)
     /// <summary>Bed colour (0 white .. 15 black, Bedrock dye order).</summary>
     public byte Colour { get; set; } = 14; // red
 
+    /// <summary>
+    /// Kept for the server only: neither Dragonfly nor gophertunnel (MIT) says what the client reads in these, and wrong
+    /// block entity data crashes it.
+    /// </summary>
+    internal bool Hidden => Id is "Crafter" or "ChiseledBookshelf" or "Conduit";
+
     /// <summary>NBT of its own, saved and sent as it is: sign texts, the pattern of a banner, the other half of a double chest.</summary>
     public OrderedDictionary<string, object> Data { get; private init; } = [];
 
@@ -66,6 +72,16 @@ public sealed class BlockEntity(string id, int slots)
             "dispenser" => new BlockEntity("Dispenser", 9),
             "dropper" => new BlockEntity("Dropper", 9),
             "brewing_stand" => new BlockEntity("BrewingStand", 5),
+            "beacon" => new BlockEntity("Beacon", 0) { Data = new() { ["Levels"] = 0 } },
+            "frame" => new BlockEntity("ItemFrame", 0) { Data = new() { ["ItemDropChance"] = 1f, ["ItemRotation"] = (byte)0 } },
+            "glow_frame" => new BlockEntity("GlowItemFrame", 0) { Data = new() { ["ItemDropChance"] = 1f, ["ItemRotation"] = (byte)0 } },
+            "campfire" or "soul_campfire" => new BlockEntity("Campfire", 0), // Data: "Item1" to "Item4", "ItemTime1"... ticks left
+            "jukebox" => new BlockEntity("Jukebox", 0),
+            "lectern" => new BlockEntity("Lectern", 0) { Data = new() { ["hasBook"] = (byte)0, ["page"] = 0 } },
+            "decorated_pot" => new BlockEntity("DecoratedPot", 0) { Data = new() { ["sherds"] = new NbtList(8, [.. BedrokiaServer.PotSherds(null)]) } },
+            "crafter" => new BlockEntity("Crafter", 9),
+            "chiseled_bookshelf" => new BlockEntity("ChiseledBookshelf", 6),
+            "conduit" => new BlockEntity("Conduit", 0),
             "standing_banner" or "wall_banner" => new BlockEntity("Banner", 0),
             // Data: "Rotation" in degrees when on the ground (Dragonfly, MIT, block/skull.go; 255: the block tells the type).
             var n when n.EndsWith("_skull") || n.EndsWith("_head") => new BlockEntity("Skull", 0) { Data = new() { ["SkullType"] = (byte)255, ["Rotation"] = 0f } },
@@ -118,6 +134,7 @@ public sealed class BlockEntity(string id, int slots)
     /// <summary>Whether a player or a hopper may put <paramref name="stack"/> in this slot of a container.</summary>
     public static bool Accepts(string kind, int slot, ItemStack stack) => kind switch
     {
+        "ChiseledBookshelf" => stack.Type.Name is "minecraft:book" or "minecraft:writable_book" or "minecraft:written_book" or "minecraft:enchanted_book",
         "ShulkerBox" => !stack.Type.Name.EndsWith("shulker_box"),
         "BrewingStand" => slot switch
         {

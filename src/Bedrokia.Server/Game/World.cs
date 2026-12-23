@@ -200,6 +200,7 @@ public sealed class World
                 Server?.CloseContainerFor((x, y, z), this);
             var pair = PairOf(entity, y);
             chunk.SetBlockEntity(x & 15, y, z & 15, null);
+            Server?.SpillMachine(this, x, y, z, entity);
             if (pair is { } p && GetBlockEntity(p.X, p.Y, p.Z) is { } half) // the other half of a double chest is alone again
             {
                 half.Data.Remove("pairx");
@@ -268,6 +269,14 @@ public sealed class World
     {
         foreach (var (_, lazy) in _chunks)
             if (lazy.IsValueCreated && lazy.Value.IsCompletedSuccessfully && lazy.Value.Result is { HasHoppers: true } chunk)
+                yield return chunk;
+    }
+
+    /// <summary>The loaded chunks that hold beacons, campfires or conduits.</summary>
+    internal IEnumerable<Chunk> MachineChunks()
+    {
+        foreach (var (_, lazy) in _chunks)
+            if (lazy.IsValueCreated && lazy.Value.IsCompletedSuccessfully && lazy.Value.Result is { Machines.Count: > 0 } chunk)
                 yield return chunk;
     }
 

@@ -26,7 +26,7 @@ public sealed partial class BedrockConnection
     [
         "minecraft:chest", "minecraft:trapped_chest", "minecraft:barrel", "minecraft:ender_chest",
         "minecraft:furnace", "minecraft:lit_furnace", "minecraft:blast_furnace", "minecraft:lit_blast_furnace",
-        "minecraft:smoker", "minecraft:lit_smoker", "minecraft:hopper", "minecraft:dispenser", "minecraft:dropper", "minecraft:brewing_stand",
+        "minecraft:smoker", "minecraft:lit_smoker", "minecraft:hopper", "minecraft:dispenser", "minecraft:dropper", "minecraft:brewing_stand", "minecraft:crafter",
     ];
 
     /// <summary>Opens the container at (x, y, z) if the block is one; returns false otherwise.</summary>
@@ -45,7 +45,7 @@ public sealed partial class BedrockConnection
         if (entity is null)
             return false;
         var contents = entity.Id == "EnderChest" ? Inventory.EnderChest : world.ContainerItems(x, y, z)!;
-        var type = entity.Id switch { "BrewingStand" => (byte)4, "Dispenser" => (byte)6, "Dropper" => (byte)7, "Hopper" => (byte)8, "Furnace" => (byte)2, "BlastFurnace" => (byte)27, "Smoker" => (byte)28, _ => (byte)0 };
+        var type = entity.Id switch { "BrewingStand" => (byte)4, "Dispenser" => (byte)6, "Dropper" => (byte)7, "Crafter" => (byte)36, "Hopper" => (byte)8, "Furnace" => (byte)2, "BlastFurnace" => (byte)27, "Smoker" => (byte)28, _ => (byte)0 };
 
         if (_server.Events.HasContainerOpen)
         {
@@ -202,6 +202,8 @@ public sealed partial class BedrockConnection
         if (open.Kind != "Menu" && World.GetBlockEntity(at.X, at.Y, at.Z) is { } entity)
         {
             World.LoadedChunk(at.X >> 4, at.Z >> 4)!.Dirty = true;
+            if (open.Kind == "Crafter")
+                BedrokiaServer.EnableFilledSlots(entity);
             World.Redstone?.ContainerChanged(at.X, at.Y, at.Z);
             if (Game.World.PairOf(entity, at.Y) is { } pair && World.LoadedChunk(pair.X >> 4, pair.Z >> 4) is { } chunk)
             {
@@ -244,6 +246,8 @@ public sealed partial class BedrockConnection
             ShowLid(at, kind, open: false);
         Inventory.SmithingPos = null;
         Inventory.LoomPos = null;
+        Inventory.BeaconPos = null;
+        Inventory.CartographyPos = null;
         Inventory.CraftingTableOpen = false;
         Inventory.Enchanter = null;
         Inventory.AnvilOpen = false;

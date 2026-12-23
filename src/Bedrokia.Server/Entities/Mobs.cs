@@ -1590,10 +1590,7 @@ public sealed partial class MobManager(BedrokiaServer server)
                 if (!server.Events.OnSheepShear(shearEv)) return true;
             }
             player.WearHeld(1);
-            mob.Sheared = true;
-            Broadcast(mob, mob.DataPacket());
-            if (ItemStack.Of(WoolColour(mob.Colour ?? 0), 1 + _random.Next(3)) is { } wool)
-                server.DropItem(wool, (float)mob.X, (float)mob.Y + 1, (float)mob.Z, world: mob.World);
+            ShearSheep(mob);
             return true;
         }
         var milk = name == "minecraft:bucket" && (mob.Kind == MobKind.Cow || mob.Kind == MobKind.Mooshroom) ? "milk_bucket"
@@ -1761,6 +1758,18 @@ public sealed partial class MobManager(BedrokiaServer server)
     }
 
     // --- Combat ---
+
+    /// <summary>Takes the wool of a sheep (shears, by hand or from a dispenser); false when it has none to give.</summary>
+    internal bool ShearSheep(Mob mob)
+    {
+        if (mob.Kind != MobKind.Sheep || mob.Sheared || mob.Baby)
+            return false;
+        mob.Sheared = true;
+        Broadcast(mob, mob.DataPacket());
+        if (ItemStack.Of(WoolColour(mob.Colour ?? 0), 1 + _random.Next(3)) is { } wool)
+            server.DropItem(wool, (float)mob.X, (float)mob.Y + 1, (float)mob.Z, world: mob.World);
+        return true;
+    }
 
     /// <summary>Applies damage (with knockback away from the attacker); returns false if the mob is invulnerable now.</summary>
     public bool Damage(Mob mob, float amount, (double X, double Z)? from, BedrockConnection? killer = null, int knockback = 0, int looting = 0, DamageSource? source = null)

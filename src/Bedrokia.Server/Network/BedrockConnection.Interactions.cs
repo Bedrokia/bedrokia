@@ -48,6 +48,8 @@ public sealed partial class BedrockConnection
             return true;
         if (TryOpenContainer(block, x, y, z))
             return true;
+        if (UseMachine(block, x, y, z, face))
+            return true;
         // A custom crafting table: the vanilla crafting screen, for its own recipes too.
         if (Game.Custom.Blocks.CustomBlockRegistry.Get(name)?.Components.GetValueOrDefault(Game.Custom.Blocks.BlockComponentIds.CraftingTable) is Game.Custom.Blocks.CraftingTableBlockComponent table)
         {
@@ -155,6 +157,8 @@ public sealed partial class BedrockConnection
         var world = World;
         var survival = GameMode != GameMode.Creative;
         if (UseItemOnSign(item, x, y, z))
+            return true;
+        if (UseItemOnMachine(item, clicked, x, y, z, face))
             return true;
         if (UseSpecialItemOn(item, clicked, x, y, z, face))
             return true;
@@ -364,15 +368,19 @@ public sealed partial class BedrockConnection
     }
 
     // Beds: respawn point, and at night every player in bed skips to the morning.
-    private void UseBed(BlockType bed, int x, int y, int z)
+    private void UseBed(BlockType bed, int x, int y, int z, bool setSpawn = true)
     {
         if (Server?.Events is { HasPlayerBedEnter: true } bedEvs)
         {
             var enterEv = new PlayerBedEnterEvent(this, x, y, z);
             if (!bedEvs.OnPlayerBedEnter(enterEv)) return;
         }
-        BedSpawn = (x, y + 1, z);
-        SendMessage("§7Respawn point set.");
+        if (setSpawn)
+        {
+            BedSpawn = (x, y + 1, z);
+            AnchorSpawn = null;
+            SendMessage("§7Respawn point set.");
+        }
         var time = _server.World.Time % 24000;
         if (time is < 12542 or > 23459)
         {

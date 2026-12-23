@@ -141,6 +141,8 @@ public sealed partial class BedrokiaServer
                     break;
             return;
         }
+        if (PullFromMachine(world, x, y + 1, z, items))
+            return;
         if (Vehicles.ContainerCartAt(world, x, y + 1, z) is { Items: { } carried } cart)
         {
             for (var slot = 0; slot < carried.Size; slot++)
@@ -255,7 +257,13 @@ public sealed partial class BedrokiaServer
     internal bool MoveOne(World world, Inventory source, int slot, ItemStack stack, (int X, int Y, int Z) from, (int X, int Y, int Z) to, bool fromAbove)
     {
         if (world.ContainerItems(to.X, to.Y, to.Z) is not { } target)
-            return false;
+        {
+            if (!InsertInMachine(world, stack.Split(1), from, to, fromAbove))
+                return false;
+            TakeOne(source, slot);
+            ContainerChanged(world, from.X, from.Y, from.Z);
+            return true;
+        }
         var entity = world.GetBlockEntity(to.X, to.Y, to.Z)!;
         var one = stack.Split(1);
         var (first, last) = InsertSlots(entity, one, fromAbove, target.Size);
@@ -264,12 +272,14 @@ public sealed partial class BedrokiaServer
         {
             if (!BlockEntity.Accepts(entity.Id, i, one))
                 continue;
-            if (target[i] is { } there ? entity.Id == "BrewingStand" && i is >= 1 and <= 3 || !there.StacksWith(one) || there.Count >= there.MaxCount : free is not null)
+            if (target[i] is { } there ? entity.Id == "BrewingStand" && i is >= 1 and <= 3 || entity.Id == "ChiseledBookshelf" || !there.StacksWith(one) || there.Count >= there.MaxCount : free is not null)
                 continue;
             free = i;
             if (target[i] is not null)
                 break; // filling a stack comes before an empty slot
         }
+        if (entity.Id == "Crafter")
+            free = CrafterSlot(entity, one);
         if (free is not { } chosen)
             return false;
         if (Events.HasItemTransfer)

@@ -68,7 +68,12 @@ public sealed class Chunk
             _hoppers.Add(key);
         else
             _hoppers.Remove(key);
+        if (entity?.Id is "Beacon" or "Campfire" or "Conduit")
+            _machines.Add(key);
+        else
+            _machines.Remove(key);
         _networkPayload = null;
+        _networkBatch = null; // else who comes later still gets the old text of a sign, the old item of a frame
         Dirty = true;
     }
 
@@ -79,6 +84,10 @@ public sealed class Chunk
     internal IEnumerable<long> Hoppers => _hoppers;
     internal bool HasHoppers => _hoppers.Count > 0;
     private readonly HashSet<long> _hoppers = [];
+
+    /// <summary>Beacons, campfires and conduits of this chunk (see BedrokiaServer.TickMachines).</summary>
+    internal HashSet<long> Machines => _machines;
+    private readonly HashSet<long> _machines = [];
 
     public bool IsWaterlogged(int x, int y, int z) => _water is not null && _water.Contains(BlockPos.Pack(x, y, z));
 
@@ -257,6 +266,8 @@ public sealed class Chunk
         writer.Byte(0); // border blocks
         foreach (var (packedKey, entity) in BlockEntities)
         {
+            if (entity.Hidden)
+                continue;
             var (bx, by, bz) = BlockPos.Unpack(packedKey);
             writer.Bytes(Nbt.Write(entity.NetworkNbt(X * 16 + bx, by, Z * 16 + bz), network: true));
         }

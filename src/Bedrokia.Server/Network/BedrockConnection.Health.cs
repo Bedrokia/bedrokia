@@ -549,7 +549,8 @@ public sealed partial class BedrockConnection
         if (!Dead || state != 2)
             return;
         var (sx, sy, sz) = BedSpawn is { } bed && _server.World?.GetBlock(bed.X, bed.Y - 1, bed.Z)?.Name == "minecraft:bed" ? bed : (_server.World?.Spawn ?? (0, 64, 0));
-        var respawnEvent = new PlayerRespawnEvent(this, (sx + 0.5f, sy + EyeHeight, sz + 0.5f));
+        var anchor = AnchorRespawn();
+        var respawnEvent = new PlayerRespawnEvent(this, anchor is var (ax, ay, az) ? (ax, ay + EyeHeight, az) : (sx + 0.5f, sy + EyeHeight, sz + 0.5f));
         _server.Events.OnPlayerRespawn(respawnEvent);
 
         var (rx, ry, rz) = respawnEvent.RespawnPosition;
@@ -560,7 +561,7 @@ public sealed partial class BedrockConnection
         Saturation = 5;
         _exhaustion = 0;
         SendVitals();
-        ChangeDimension(_server.World!, rx, ry - EyeHeight, rz, respawn: true); // dying in the Nether brings the player back to the overworld
+        ChangeDimension(anchor is null ? _server.World! : _server.Nether, rx, ry - EyeHeight, rz, respawn: true); // dying in the Nether brings the player back to the overworld
         // Others still see the corpse: re-add the player.
         _server.BroadcastInExcept(World, this, Packets.RemoveActor(EntityId));
         if (Info is not null && !Vanished)
@@ -975,6 +976,17 @@ public sealed partial class BedrockConnection
                 _server.Vehicles.Mount(this, vehicle);
             else if (action == 1)
                 _server.Vehicles.Hit(this, vehicle);
+            return;
+        }
+        if (_server.Decorations.Find(target) is { } stand)
+        {
+            if (stand.World != World || TooFar((int)Math.Floor(stand.X), (int)Math.Floor(stand.Y), (int)Math.Floor(stand.Z)) || SpawnProtected((int)Math.Floor(stand.X), (int)Math.Floor(stand.Z))
+                || action is not (0 or 1) || _server.Events.HasPlayerInteractEntity && !_server.Events.OnPlayerInteractEntity(new PlayerInteractEntityEvent(this, target, null)))
+                return;
+            if (action == 0)
+                _server.Decorations.Use(this, stand);
+            else
+                _server.Decorations.Hit(this, stand);
             return;
         }
         if (_server.Mobs.FindKnot(target) is { } knot)
