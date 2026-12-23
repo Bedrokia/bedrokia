@@ -30,7 +30,7 @@ public static class DropRules
     private static readonly FrozenDictionary<string, (string Item, int Min, int Max)> Special = new Dictionary<string, (string Item, int Min, int Max)>
     {
         ["stone"] = ("cobblestone", 1, 1), ["deepslate"] = ("cobbled_deepslate", 1, 1),
-        ["grass_block"] = ("dirt", 1, 1), ["mycelium"] = ("dirt", 1, 1), ["podzol"] = ("dirt", 1, 1), ["dirt_path"] = ("dirt", 1, 1),
+        ["grass_block"] = ("dirt", 1, 1), ["mycelium"] = ("dirt", 1, 1), ["podzol"] = ("dirt", 1, 1),
         ["farmland"] = ("dirt", 1, 1),
         ["coal_ore"] = ("coal", 1, 1), ["deepslate_coal_ore"] = ("coal", 1, 1),
         ["iron_ore"] = ("raw_iron", 1, 1), ["deepslate_iron_ore"] = ("raw_iron", 1, 1),
@@ -179,7 +179,7 @@ public static class DropRules
     // What Silk Touch changes: the blocks that drop something else, or nothing. The others already drop themselves.
     private static readonly FrozenSet<string> NoSilkTouch = new[]
     {
-        "farmland", "dirt_path", "grass_path", "infested_stone", "lit_furnace", "redstone_wire", "fire", "soul_fire", "water", "lava", "flowing_water", "flowing_lava",
+        "farmland", "grass_path", "infested_stone", "lit_furnace", "redstone_wire", "fire", "soul_fire", "water", "lava", "flowing_water", "flowing_lava",
         "budding_amethyst", "mob_spawner", "trial_spawner", "vault", "snow_layer",
     }.ToFrozenSet();
 

@@ -147,7 +147,7 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
 
     private static readonly HashSet<string> NotCubeNames =
     [
-        "glowstone", "bed", "straw_bed", "mob_spawner", "trial_spawner", "vault", "farmland", "grass_path", "dirt_path", "ice", "frosted_ice", "brittle_ice",
+        "glowstone", "bed", "straw_bed", "mob_spawner", "trial_spawner", "vault", "farmland", "grass_path", "ice", "frosted_ice", "brittle_ice",
         "cactus", "cake", "waterlily", "brewing_stand", "cocoa", "beacon", "slime", "honey_block", "border_block", "barrier", "conduit", "lectern", "grindstone",
         "stonecutter_block", "stonecutter", "bell", "composter", "big_dripleaf", "amethyst_cluster", "mangrove_roots", "pitcher_crop", "dried_ghast", "iron_chain",
         "shelf_mushroom", "compound_creator", "material_reducer", "element_constructor", "lab_table", "enchanting_table", "bamboo", "moving_block",
