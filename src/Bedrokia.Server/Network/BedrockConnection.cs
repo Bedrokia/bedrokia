@@ -435,6 +435,11 @@ public sealed partial class BedrockConnection
             _server.Vehicles.Dismount(this);
             return;
         }
+        if (action == InventoryPackets.InteractOpenInventory && Riding is Entities.Vehicle { Items: not null } boat)
+        {
+            OpenCartWindow(boat);
+            return;
+        }
         if (action == InventoryPackets.InteractOpenInventory && !_inventoryOpen)
         {
             _inventoryOpen = true;

@@ -71,6 +71,69 @@ public sealed class ArrowTests
     }
 
     [Fact]
+    public void A_trident_sticks_and_only_its_thrower_takes_it_back_as_it_was()
+    {
+        var (server, player) = Arena();
+        var other = new BedrockConnection(server, new FakeTransport(), 101) { Position = (8.5f, Floor + BedrockConnection.EyeHeight, 8.5f), IsInGame = true };
+        server.AddPlayer(other);
+        player.Yaw = 0;
+        player.Pitch = 60;
+        var item = ItemStack.Of("trident")!.WithDamage(7).WithName("Mine");
+        var trident = server.Projectiles.Fire(player, ProjectileManager.Trident, 4, 8, item, pickup: true);
+        player.Position = (14.5f, Floor + BedrockConnection.EyeHeight, 14.5f);
+        Fly(server, 5);
+        Assert.NotNull(trident.StuckIn);
+        other.Position = (trident.Position.X, Floor + BedrockConnection.EyeHeight, trident.Position.Z);
+        Fly(server, 12);
+        Assert.Contains(trident, server.Projectiles.All);
+        player.Position = other.Position;
+        Fly(server, 12);
+        Assert.Empty(server.Projectiles.All);
+        Assert.Empty(server.World.DroppedItems.All);
+        var back = Assert.Single(player.Inventory.Main.Slots, s => s is not null)!;
+        Assert.Equal(7, back.Damage);
+        Assert.True(back.Nbt!.ContainsKey("display"));
+
+        // Left there, it becomes an item instead of vanishing.
+        player.Position = (2.5f, Floor + BedrockConnection.EyeHeight, 2.5f);
+        server.Projectiles.Fire(player, ProjectileManager.Trident, 4, 8, back, pickup: true);
+        player.Position = other.Position = (14.5f, Floor + BedrockConnection.EyeHeight, 14.5f);
+        Fly(server, 1300);
+        Assert.Equal(7, Assert.Single(server.World.DroppedItems.All).Stack.Damage);
+    }
+
+    [Fact]
+    public void An_arrow_whose_block_goes_while_another_covers_it_stays_somewhere_and_hurts_nobody()
+    {
+        var (server, player) = Arena();
+        server.World.SetBlock(12, Floor + 1, 8, Blocks.Stone);
+        var arrow = server.Projectiles.Spawn(ProjectileManager.Arrow, server.World, new Vector3(8, Floor + 1.5f, 8.5f), new Vector3(2, 0, 0), damage: 6);
+        Fly(server, 20);
+        player.Position = (arrow.Position.X, Floor + BedrockConnection.EyeHeight, arrow.Position.Z);
+        server.World.SetBlock((int)arrow.Position.X, Floor + 1, 8, Blocks.Stone);
+        server.World.SetBlock(12, Floor + 1, 8, Blocks.Air);
+        var health = player.Health;
+        Fly(server, 5);
+        Assert.False(float.IsNaN(arrow.Position.X));
+        Assert.Equal(health, player.Health);
+    }
+
+    [Fact]
+    public void A_drowned_with_a_trident_throws_it()
+    {
+        var (server, player) = Arena();
+        server.World.Time = 18000;
+        var drowned = server.Mobs.Spawn(MobKind.Drowned, 2.5, Floor, 9.5)!;
+        drowned.Trident = true;
+        for (var t = 1; t < 60 && server.Projectiles.All.Count == 0; t++)
+            server.Mobs.Tick(t);
+        var thrown = Assert.Single(server.Projectiles.All);
+        Assert.Equal(ProjectileManager.Trident, thrown.Identifier);
+        Assert.False(thrown.Pickup);
+        Assert.True(thrown.Velocity.Z < -3);
+    }
+
+    [Fact]
     public void A_stray_slows_and_aims_and_a_potion_is_lobbed()
     {
         var (server, player) = Arena();

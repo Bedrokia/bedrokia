@@ -2,6 +2,7 @@ using Bedrokia.Server;
 using Bedrokia.Server.Core;
 using Bedrokia.Server.Entities;
 using Bedrokia.Server.Game;
+using Bedrokia.Server.Network;
 
 namespace Bedrokia.Tests;
 
@@ -107,5 +108,68 @@ public class MinecartTests
         Assert.Equal(2, s.Vehicles.All.Count);
         Ticks(s, 85);
         Assert.Empty(s.Vehicles.All);
+    }
+
+    [Fact]
+    public void A_lit_tnt_minecart_keeps_its_fuse_when_saved()
+    {
+        var s = Arena();
+        var cart = Cart(s, "tnt_minecart", "rail");
+        s.Vehicles.Light(cart, 50);
+        s.Vehicles.Place("tnt_minecart", s.World, 7.5, Y, 5.5, 0);
+        s.Vehicles.Save(s.World);
+        s.Vehicles.Load(s.World);
+        Assert.Equal([50, -1], s.Vehicles.All.Skip(2).Select(v => v.Fuse));
+    }
+
+    [Fact]
+    public void A_chest_boat_keeps_its_items_when_saved_and_spills_them_when_broken()
+    {
+        var s = Arena();
+        var boat = s.Vehicles.Place("oak_chest_boat", s.World, 5.5, Y, 5.5, 0)!;
+        Assert.Equal(27, boat.Items!.Size);
+        boat.Items[26] = ItemStack.Of("diamond", 10);
+        var player = new BedrockConnection(s, new FakeTransport(), 100) { Position = (6.5f, Y + BedrockConnection.EyeHeight, 5.5f), IsInGame = true };
+        s.AddPlayer(player);
+        player.OpenCartWindow(boat);
+        Assert.Same(boat, player.OpenCart);
+        s.Vehicles.Save(s.World);
+        s.Vehicles.Load(s.World);
+        Assert.Equal(10, s.Vehicles.All[^1].Items![26]!.Count);
+
+        for (var hit = 0; hit < 3; hit++, boat.HurtTicks = 0)
+            s.Vehicles.Hit(player, boat);
+        Assert.Null(player.OpenCart);
+        Assert.Contains(s.World.DroppedItems.All, i => i.Stack is { Count: 10, Type.Name: "minecraft:diamond" });
+        Assert.Contains(s.World.DroppedItems.All, i => i.Stack.Type.Name == "minecraft:oak_chest_boat");
+    }
+
+    [Fact]
+    public void A_comparator_reads_the_minecart_on_a_detector_rail()
+    {
+        var s = Arena();
+        var comparator = Blocks.Get("unpowered_comparator", ("minecraft:cardinal_direction", "west"), ("output_lit_bit", (byte)0), ("output_subtract_bit", (byte)0));
+        s.SetBlockAndUpdate(6, Y, 5, comparator);
+        s.SetBlockAndUpdate(7, Y, 5, Blocks.ByName("redstone_wire")!);
+        var cart = Cart(s, "chest_minecart", "detector_rail");
+        Ticks(s, 10);
+        Assert.Equal(0, Wire());
+        for (var slot = 0; slot < 27; slot++)
+            cart.Items![slot] = ItemStack.Of("diamond", 32);
+        Ticks(s, 10);
+        Assert.Equal(8, Wire());
+        cart.X = 12.5;
+        Ticks(s, 40);
+        Assert.Equal(0, Wire());
+
+        int Wire() => Convert.ToInt32(s.World.GetBlock(7, Y, 5)!.States["redstone_signal"]);
+    }
+
+    private sealed class FakeTransport : IGameTransport
+    {
+        public System.Net.IPEndPoint RemoteEndPoint { get; } = new(System.Net.IPAddress.Loopback, 19132);
+        public System.Security.Cryptography.ECDsa? PeerPublicKey => null;
+        public void Send(byte[] batch) { }
+        public void Disconnect(string reason) { }
     }
 }

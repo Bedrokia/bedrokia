@@ -74,7 +74,7 @@ public sealed partial class BedrockConnection
         return true;
     }
 
-    /// <summary>The hopper or chest minecart this player looks into, or null.</summary>
+    /// <summary>The hopper or chest minecart, or chest boat, this player looks into, or null.</summary>
     internal Entities.Vehicle? OpenCart { get; private set; }
 
     internal bool CanReach(Entities.Vehicle cart) => IsInGame && !Dead && World == cart.World

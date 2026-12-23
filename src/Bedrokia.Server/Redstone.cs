@@ -583,7 +583,7 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
     private int? Fill(long key)
     {
         var (x, y, z) = At(key);
-        if (world.GetBlockEntity(x, y, z)?.Items is not { } items)
+        if ((world.GetBlockEntity(x, y, z)?.Items ?? (InfoAt(key).Kind == Kind.Detector ? _carried.GetValueOrDefault(key) : null)) is not { } items)
             return null;
         var full = 0.0;
         foreach (var stack in items.Slots)
@@ -814,6 +814,7 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
 
     private readonly Dictionary<long, long> _pressed = []; // and when each one pops back
     private readonly Dictionary<long, int> _steppedOn = [];
+    private readonly Dictionary<long, Inventory> _carried = []; // detector rails: what the minecart on them carries, until they pop back
 
     // Looks at the blocks entities are in, never at the plates of the world.
     // ponytail: the column under an entity's centre, not its whole box.
@@ -839,7 +840,14 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
             var key = Key((int)Math.Floor(cart.X), (int)Math.Floor(cart.Y + 0.01), (int)Math.Floor(cart.Z));
             var rail = Block(key);
             if (Of(rail).Kind == Kind.Detector)
+            {
                 _steppedOn[key] = 1;
+                var read = _carried.Remove(key);
+                if (cart.Items is { } items)
+                    _carried[key] = items;
+                if (read || cart.Items is not null)
+                    ContainerChanged(Pos(key).X, Pos(key).Y, Pos(key).Z);
+            }
             if (rail?.Name != "minecraft:activator_rail")
             {
                 cart.Activator = null;
@@ -868,6 +876,8 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
                 _pressed.Remove(key);
                 if (block is not null)
                     Hold(key, block, 0);
+                if (_carried.Remove(key))
+                    ContainerChanged(Pos(key).X, Pos(key).Y, Pos(key).Z);
             }
     }
 

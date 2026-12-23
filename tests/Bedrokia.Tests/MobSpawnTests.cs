@@ -25,7 +25,7 @@ public class MobSpawnTests
     [InlineData(18000, Difficulty.Peaceful)]
     public async Task Mobs_spawn_where_and_when_vanilla_allows(long time, Difficulty difficulty)
     {
-        var server = new BedrokiaServer(new ServerConfig { WorldsDirectory = TestWorlds.NewDirectory(), Port = 0, OnlineMode = false,
+        var server = new BedrokiaServer(new ServerConfig { WorldsDirectory = TestWorlds.NewDirectory(), Port = 0, OnlineMode = false, Seed = 42,
             Difficulty = difficulty }, new Logger(LogLevel.Error, null));
         server.InitWorldForTesting();
         var world = server.World;

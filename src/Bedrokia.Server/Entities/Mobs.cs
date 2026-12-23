@@ -217,6 +217,7 @@ public sealed partial class Mob(long entityId, MobKind kind, double x, double y,
 
     /// <summary>Drawing its bow at its target: raised arms for the clients. Its head's pitch (degrees, down is positive).</summary>
     internal bool Aiming;
+    internal bool Trident; // a drowned that throws tridents
     internal float Pitch, LastPitch;
     public float Health { get; set; } = kind.MaxHealth;
     public bool OnGround;
@@ -414,7 +415,7 @@ public sealed partial class MobManager(BedrokiaServer server)
     /// <summary>A mob kept on disk or while its chunk is unloaded.</summary>
     private sealed record SavedMob(string Kind, double X, double Y, double Z, float Yaw, float Health, int? Colour, bool Baby, int Age, bool Sheared,
         string? NameTag = null, int? Variant = null, int? Mark = null, int? Colour2 = null, float MaxHealth = 0,
-        bool Saddled = false, bool Tamed = false, string? Owner = null, bool Sitting = false, int Temper = 0);
+        bool Saddled = false, bool Tamed = false, string? Owner = null, bool Sitting = false, int Temper = 0, bool Trident = false);
 
     public IReadOnlyList<Mob> All => _mobs;
 
@@ -793,6 +794,8 @@ public sealed partial class MobManager(BedrokiaServer server)
                 else if (mob.FuseTicks > 0 && --mob.FuseTicks == 0)
                     Broadcast(mob, mob.DataPacket());
             }
+            else if (ThrowsTrident(mob, target, dist))
+                moving = false;
             else if (dist < 1.2 + mob.Width && mob.AttackCooldown == 0 && Math.Abs(feetY - mob.Y) < 2)
             {
                 mob.AttackCooldown = 20;
@@ -1135,16 +1138,38 @@ public sealed partial class MobManager(BedrokiaServer server)
 
     // --- Ranged attacks ---
 
+    // A drowned with a trident throws it from 3 to 10 blocks, every 1 to 3 seconds (bedrock-samples); closer it hits.
+    private bool ThrowsTrident(Mob mob, BedrockConnection target, double dist)
+    {
+        if (!mob.Trident)
+            return false;
+        var throws = dist is > 3 and < 10 && LineOfSight(mob, target);
+        Aim(mob, target, throws);
+        if (throws && mob.AttackCooldown == 0)
+        {
+            mob.AttackCooldown = 20 + _random.Next(41);
+            ShootArrow(mob, target);
+        }
+        return throws;
+    }
+
     // A real arrow with vanilla's aim (a third of the target's height), arc (+20 % of the distance) and spread (less in hard).
     private void ShootArrow(Mob mob, BedrockConnection target)
     {
+        var trident = mob.Trident; // faster than an arrow: hardly an arc
         var from = new System.Numerics.Vector3((float)mob.X, (float)(mob.Y + mob.Height * 0.85), (float)mob.Z);
         float dx = target.Position.X - from.X, dz = target.Position.Z - from.Z;
         var dy = target.Position.Y - BedrockConnection.EyeHeight + 0.6f - from.Y; // a third of the height: the arc lifts it to the chest
         var horizontal = MathF.Sqrt(dx * dx + dz * dz);
-        var direction = System.Numerics.Vector3.Normalize(new(dx, dy + horizontal * 0.2f, dz));
+        var direction = System.Numerics.Vector3.Normalize(new(dx, dy + horizontal * (trident ? 0.03f : 0.2f), dz));
         var spread = 0.0075f * (16 - 4 * (int)server.Config.Difficulty);
         direction += new System.Numerics.Vector3(Gaussian(), Gaussian(), Gaussian()) * spread;
+        if (trident)
+        {
+            server.Projectiles.Shoot(mob, ProjectileManager.Trident, from + direction * 0.5f, direction * 4, Scaled(8));
+            server.PlaySound("item.trident.throw", mob.X, mob.Y, mob.Z, mob.World);
+            return;
+        }
         // Strays shoot arrows of slowness, the bogged arrows of poison (potion ids).
         var potion = mob.Kind == MobKind.Stray ? (short)18 : mob.Kind == MobKind.Bogged ? (short)25 : (short)0;
         server.Projectiles.Shoot(mob, ProjectileManager.Arrow, from + direction * 0.5f, direction * 1.6f, Scaled(2 + _random.Next(3)), potion);
@@ -1308,6 +1333,12 @@ public sealed partial class MobManager(BedrokiaServer server)
                 }
                 if (dist > 8)
                     HeadTo(mob, target.Position.X, target.Position.Y - 1, target.Position.Z, speed, water: true);
+                return;
+            }
+            if (ThrowsTrident(mob, target, dist))
+            {
+                Look(mob, target.Position.X, target.Position.Z);
+                mob.Vx = mob.Vy = mob.Vz = 0;
                 return;
             }
             HeadTo(mob, target.Position.X, target.Position.Y - 1, target.Position.Z, speed * 1.3, water: !mob.Kind.Amphibious);
@@ -1897,7 +1928,7 @@ public sealed partial class MobManager(BedrokiaServer server)
         _dormant.TryGetValue(world, out var list) ? list : _dormant[world] = [];
 
     private static SavedMob Snapshot(Mob m) => new(m.Kind.Id, m.X, m.Y, m.Z, m.Yaw, m.Health, m.Colour, m.Baby, m.AgeTicks, m.Sheared, m.NameTag,
-        m.Variant, m.MarkVariant, m.Colour2, m.MaxHealth, m.Saddled, m.Tamed, m.Owner, m.Sitting, m.Temper);
+        m.Variant, m.MarkVariant, m.Colour2, m.MaxHealth, m.Saddled, m.Tamed, m.Owner, m.Sitting, m.Temper, m.Trident);
 
     // Out of the simulation: persistent mobs wait on the side (and in entities.json), the others are gone.
     private void Sleep(Mob mob)
@@ -1922,7 +1953,7 @@ public sealed partial class MobManager(BedrokiaServer server)
             {
                 World = world, Yaw = s.Yaw, Health = s.Health, Colour = s.Colour, Baby = s.Baby, AgeTicks = s.Age, Sheared = s.Sheared, NameTag = s.NameTag,
                 Persistent = true, EggTicks = 6000 + _random.Next(6000),
-                Saddled = s.Saddled, Tamed = s.Tamed, Owner = s.Owner, Sitting = s.Sitting, Temper = s.Temper,
+                Saddled = s.Saddled, Tamed = s.Tamed, Owner = s.Owner, Sitting = s.Sitting, Temper = s.Temper, Trident = s.Trident,
                 Variant = s.Variant ?? ByFullId[s.Kind].Variant, MarkVariant = s.Mark, Colour2 = s.Colour2, MaxHealth = s.MaxHealth > 0 ? s.MaxHealth : ByFullId[s.Kind].MaxHealth,
             });
         }
@@ -1939,7 +1970,7 @@ public sealed partial class MobManager(BedrokiaServer server)
         : kind == MobKind.Vex ? IronSword.Value
         : null;
 
-    private static readonly Lazy<ItemStack?> Bow = new(() => ItemStack.Of("bow")), Crossbow = new(() => ItemStack.Of("crossbow")),
+    private static readonly Lazy<ItemStack?> Bow = new(() => ItemStack.Of("bow")), Trident = new(() => ItemStack.Of("trident")), Crossbow = new(() => ItemStack.Of("crossbow")),
         StoneSword = new(() => ItemStack.Of("stone_sword")), GoldenSword = new(() => ItemStack.Of("golden_sword")), GoldenAxe = new(() => ItemStack.Of("golden_axe")),
         IronAxe = new(() => ItemStack.Of("iron_axe")), IronSword = new(() => ItemStack.Of("iron_sword"));
 
@@ -1954,7 +1985,7 @@ public sealed partial class MobManager(BedrokiaServer server)
             {
                 player.Send(mob.AddPacket());
                 ShowBoss(mob, player);
-                if (WeaponOf(mob.Kind) is { } weapon) // what it holds: the bow is what the skeleton draws
+                if ((mob.Trident ? Trident.Value : WeaponOf(mob.Kind)) is { } weapon) // what it holds: the bow is what the skeleton draws
                     player.Send(Network.InventoryPackets.MobEquipment(mob.EntityId, weapon, 0, 0));
                 if (mob.ShownTarget != 0)
                     player.Send(EntityPackets.SetTarget(mob.EntityId, mob.ShownTarget));

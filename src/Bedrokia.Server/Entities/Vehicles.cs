@@ -46,14 +46,14 @@ public sealed class Vehicle(long entityId, string identifier, string item, World
     /// <summary>Only plain boats, chest boats and minecarts carry a player.</summary>
     public bool Rideable => Identifier is "minecraft:boat" or "minecraft:chest_boat" or "minecraft:minecart";
 
-    /// <summary>What a hopper (5 slots) or chest (27) minecart carries, null for the others.</summary>
+    /// <summary>What a hopper minecart (5 slots), a chest minecart or a chest boat (27) carries, null for the others.</summary>
     public Inventory? Items { get; } = identifier switch
     {
-        "minecraft:hopper_minecart" => new Inventory(5), "minecraft:chest_minecart" => new Inventory(27), _ => null,
+        "minecraft:hopper_minecart" => new Inventory(5), "minecraft:chest_minecart" or "minecraft:chest_boat" => new Inventory(27), _ => null,
     };
 
-    // Window types of gophertunnel's container.go (MIT): cart hopper, cart chest.
-    internal byte WindowType => (byte)(Identifier == "minecraft:hopper_minecart" ? 11 : 10);
+    // Window types of gophertunnel's container.go (MIT): cart hopper, chest boat, cart chest.
+    internal byte WindowType => (byte)(Identifier == "minecraft:hopper_minecart" ? 11 : IsBoat ? 34 : 10);
 
     internal int Fuse = -1; // TNT minecart: ticks before it explodes, -1 when not lit
     internal bool Disabled; // hopper minecart stopped by an active activator rail
@@ -83,7 +83,7 @@ public sealed class Vehicle(long entityId, string identifier, string item, World
 /// ride saddled pigs, striders, horses, donkeys, mules and camels (<see cref="MobManager"/>). Saved with the world
 /// (vehicles.json).
 /// </summary>
-/// <remarks>ponytail: one passenger; chest boats have no inventory and command block minecarts run nothing; minecarts do not collide with each other or with mobs.</remarks>
+/// <remarks>ponytail: one passenger; command block minecarts run nothing; minecarts do not collide with each other or with mobs.</remarks>
 public sealed class VehicleManager(BedrokiaServer server)
 {
     private const uint SetActorLinkId = 41;
@@ -283,7 +283,7 @@ public sealed class VehicleManager(BedrokiaServer server)
 
     // --- Hopper, chest and TNT minecarts ---
 
-    /// <summary>The hopper or chest minecart in the block at (x, y, z), or null.</summary>
+    /// <summary>The hopper or chest minecart, or chest boat, in the block at (x, y, z), or null.</summary>
     internal Vehicle? ContainerCartAt(World world, int x, int y, int z)
     {
         foreach (var v in _vehicles)
@@ -585,7 +585,7 @@ public sealed class VehicleManager(BedrokiaServer server)
     // --- Saving ---
 
     private sealed record SavedVehicle(string Identifier, string Item, double X, double Y, double Z, float Yaw, int Variant,
-        List<PlayerData.SavedStack>? Items = null, bool Disabled = false);
+        List<PlayerData.SavedStack>? Items = null, bool Disabled = false, int Fuse = -1);
 
     public void Load(World world)
     {
@@ -596,7 +596,7 @@ public sealed class VehicleManager(BedrokiaServer server)
         {
             foreach (var s in JsonSerializer.Deserialize<List<SavedVehicle>>(File.ReadAllBytes(path)) ?? [])
             {
-                var vehicle = new Vehicle(server.NextEntityId(), s.Identifier, s.Item, world, s.X, s.Y, s.Z) { Yaw = s.Yaw, Variant = s.Variant, Disabled = s.Disabled };
+                var vehicle = new Vehicle(server.NextEntityId(), s.Identifier, s.Item, world, s.X, s.Y, s.Z) { Yaw = s.Yaw, Variant = s.Variant, Disabled = s.Disabled, Fuse = s.Fuse };
                 if (vehicle.Items is { } items && s.Items is not null)
                     PlayerData.Load(items, s.Items);
                 _vehicles.Add(vehicle);
@@ -612,7 +612,7 @@ public sealed class VehicleManager(BedrokiaServer server)
     {
         var path = Path.Combine(world.Folder, "vehicles.json");
         var saved = _vehicles.Where(v => v.World == world).Select(v => new SavedVehicle(v.Identifier, v.Item, v.X, v.Y, v.Z, v.Yaw, v.Variant,
-            v.Items is null ? null : PlayerData.Save(v.Items), v.Disabled)).ToList();
+            v.Items is null ? null : PlayerData.Save(v.Items), v.Disabled, v.Fuse)).ToList();
         if (saved.Count == 0 && !File.Exists(path))
             return;
         File.WriteAllBytes(path + ".tmp", JsonSerializer.SerializeToUtf8Bytes(saved));

@@ -76,6 +76,27 @@ public class SummonAndObserverTests
         Assert.Equal("minecraft:soul_sand", server.World.GetBlock(8, Y, 8)!.Name);
     }
 
+    [Fact]
+    public void A_dispenser_places_the_last_skull_of_a_wither()
+    {
+        var server = Arena();
+        BuildT(server, 1, 0);
+        server.World.SetBlock(9, Y + 2, 8, Blocks.Air);
+        var dispenser = Blocks.Get("dispenser", ("facing_direction", 4), ("triggered_bit", (byte)0));
+        foreach (var (x, y) in new[] { (10, Y + 2), (4, Y) })
+        {
+            server.World.SetBlock(x, y, 8, dispenser);
+            var entity = BlockEntity.For(dispenser)!;
+            entity.Items![0] = ItemStack.Of("wither_skeleton_skull", 1);
+            server.World.SetBlockEntity(x, y, 8, entity);
+            server.OnRedstoneActivated(server.World, x, y, 8, dispenser);
+            Assert.Null(entity.Items[0]);
+        }
+        Assert.Single(server.Mobs.All, m => m.Kind == MobKind.Wither);
+        Assert.True(server.World.GetBlock(9, Y + 2, 8)!.IsAir);
+        Assert.Equal("minecraft:wither_skeleton_skull", server.World.GetBlock(3, Y, 8)!.Name); // alone: only placed
+    }
+
     private static void BuildT(BedrokiaServer server, int dx, int dz)
     {
         server.World.SetBlock(8, Y, 8, Blocks.ByName("soul_sand")!);

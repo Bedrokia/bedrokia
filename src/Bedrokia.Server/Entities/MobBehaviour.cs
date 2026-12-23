@@ -230,6 +230,7 @@ public sealed partial class MobManager
         (other.Yaw, other.Baby, other.AgeTicks, other.NameTag, other.Persistent, other.Cave) =
             (mob.Yaw, mob.Baby, mob.AgeTicks, mob.NameTag, mob.Persistent, mob.Cave);
         other.Health = Math.Max(1, other.MaxHealth * mob.Health / mob.MaxHealth);
+        other.Trident = false; // what drowned was not holding one
         Remove(mob, EntityDespawnReason.Removed);
         return other;
     }

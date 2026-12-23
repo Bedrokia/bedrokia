@@ -400,6 +400,8 @@ public sealed partial class MobManager
             mob.Colour = _random.Next(100) switch { < 5 => 15, < 10 => 7, < 15 => 8, < 18 => 12, 18 => 6, _ => 0 };
         else if (kind == MobKind.Slime || kind == MobKind.MagmaCube)
             SetSize(mob, 1 << _random.Next(3));
+        else if (kind == MobKind.Drowned)
+            mob.Trident = _random.Next(16) == 0; // 25 in 400 (bedrock-samples)
         else if (kind == MobKind.Rabbit)
             mob.Variant = In("desert") ? 4 : In("spawns_white_rabbits") ? _random.Next(100) < 80 ? 1 : 3 : _random.Next(100) switch { < 50 => 0, < 90 => 2, _ => 5 };
         else if (kind == MobKind.Fox)

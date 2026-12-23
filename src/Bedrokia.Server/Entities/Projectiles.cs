@@ -46,7 +46,7 @@ public sealed class Projectile
     /// <summary>Damage done to what it hits (arrows, tridents, small fireballs).</summary>
     public float Damage { get; internal init; }
 
-    /// <summary>The item it is (a thrown trident), dropped or brought back where it lands.</summary>
+    /// <summary>The item it is (a thrown trident), stuck or brought back where it lands.</summary>
     public ItemStack? Item { get; internal init; }
 
     /// <summary>Punch level (extra knockback) and Flame (sets on fire) of the bow that shot it.</summary>
@@ -55,7 +55,7 @@ public sealed class Projectile
     public int PowerLevel { get; internal init; }
     public bool Flame { get; internal init; }
 
-    /// <summary>An arrow that can be picked up where it lands (not from Infinity or creative).</summary>
+    /// <summary>An arrow or trident that can be picked up where it lands (not from Infinity or creative).</summary>
     public bool Pickup { get; internal init; }
 
     /// <summary>The plugin's throwable it is (<see cref="ProjectileManager.RegisterThrowable"/>), or null.</summary>
@@ -66,8 +66,11 @@ public sealed class Projectile
 
     internal int Ticks;
 
-    /// <summary>The block this arrow is stuck in, or null while it flies.</summary>
+    /// <summary>The block this arrow or trident is stuck in, or null while it flies.</summary>
     internal (int X, int Y, int Z)? StuckIn;
+
+    /// <summary>Its block is gone: it only falls, and hurts nobody.</summary>
+    internal bool Loose;
 
     /// <summary>The breeze that sent it back: it does not touch it again.</summary>
     internal Mob? DeflectedBy;
@@ -108,8 +111,8 @@ public sealed record ProjectileHit(Projectile Projectile, Vector3 At, BedrockCon
 /// Projectiles (<see cref="BedrokiaServer.Projectiles"/>): players throw snowballs, eggs, ender pearls and splash
 /// potions with a right click, plugins with <see cref="Launch"/>; skeletons shoot arrows, ghasts fireballs (they explode)
 /// and blazes small fireballs (<see cref="Shoot"/>). Gravity and drag as vanilla: throwables 0.03, arrows 0.05,
-/// fireballs none; drag 0.01 (figures of Mojang's public bedrock-samples). Arrows stay stuck in blocks for a minute.
-/// ponytail: no potion effects on mobs; thrown tridents drop as an item where they land, so that none is lost.
+/// fireballs none; drag 0.01 (figures of Mojang's public bedrock-samples). Arrows and tridents stay stuck in blocks for a minute.
+/// ponytail: no potion effects on mobs; a player's trident drops as an item when it hits someone or after its minute, so that none is lost.
 /// </summary>
 public sealed class ProjectileManager(BedrokiaServer server)
 {
@@ -299,12 +302,14 @@ public sealed class ProjectileManager(BedrokiaServer server)
                 || p.World.LoadedChunk((int)MathF.Floor(p.Position.X) >> 4, (int)MathF.Floor(p.Position.Z) >> 4) is null)
             {
                 Remove(i);
+                if (p.Item is { } lost)
+                    server.DropItem(lost, p.Position.X, p.Position.Y, p.Position.Z, world: p.World);
                 continue;
             }
             if (p.StuckIn is { } block)
             {
                 if (!BlockPhysics.IsSolid(p.World.GetBlock(block.X, block.Y, block.Z)))
-                    p.StuckIn = null; // its block is gone: it falls
+                    (p.StuckIn, p.Loose) = (null, true); // its block is gone: it falls
                 else if (p.Pickup && p.Ticks >= 7 && p.Ticks % 4 == 0 && PickedUp(p))
                     Remove(i);
                 continue;
@@ -330,7 +335,9 @@ public sealed class ProjectileManager(BedrokiaServer server)
                     Deflect(p, hit.Mob);
                     continue;
                 }
-                var sticks = p.Identifier == Arrow && hit.Player is null && hit.Mob is null;
+                // Loyalty brings a trident back to its thrower.
+                var loyal = p.Item is not null && Enchanting.Level(p.Item, "loyalty") > 0 && p.Owner is { IsInGame: true, Dead: false };
+                var sticks = p.Identifier is Arrow or Trident && hit.Player is null && hit.Mob is null && !loyal;
                 if (!sticks)
                     Remove(i);
                 Hitting = true; // endermen dodge what a projectile does, whoever threw it
@@ -338,6 +345,13 @@ public sealed class ProjectileManager(BedrokiaServer server)
                 Hitting = false;
                 if (sticks)
                     Stick(p, hit.At);
+                else if (loyal)
+                    p.Owner!.GiveItem(p.Item!);
+                else if (p.Item is { } trident)
+                {
+                    var landed = hit.At - Vector3.Normalize(p.Velocity) * 0.3f;
+                    server.DropItem(trident, landed.X, landed.Y, landed.Z, world: p.World);
+                }
                 continue;
             }
             p.Position = to;
@@ -350,13 +364,14 @@ public sealed class ProjectileManager(BedrokiaServer server)
         }
     }
 
-    // The arrow stays in the block it hit, shaking for a third of a second, for a minute at most.
+    // The arrow or trident stays in the block it hit, shaking for a third of a second, for a minute at most.
     private void Stick(Projectile p, Vector3 at)
     {
         const byte eventArrowShake = 39; // gophertunnel actor_event.go (MIT)
         var (pitch, yaw) = Angles(p.Velocity);
         p.StuckIn = ((int)MathF.Floor(at.X), (int)MathF.Floor(at.Y), (int)MathF.Floor(at.Z));
-        p.Position = at - Vector3.Normalize(p.Velocity) * 0.25f; // just out of the block
+        if (p.Velocity != Vector3.Zero) // zero: a block was put where it was already
+            p.Position = at - Vector3.Normalize(p.Velocity) * 0.25f; // just out of the block
         p.Velocity = Vector3.Zero;
         p.Ticks = 0;
         server.BroadcastIn(p.World, EntityPackets.Motion(p.EntityId, 0, 0, 0));
@@ -368,10 +383,12 @@ public sealed class ProjectileManager(BedrokiaServer server)
     {
         foreach (var player in server.PlayersList)
         {
+            if (p.Item is not null && player != p.Owner && p.Owner is { IsInGame: true })
+                continue; // a trident waits for its thrower
             var feet = player.Position.Y - BedrockConnection.EyeHeight;
             if (!player.IsInGame || player.Dead || player.World != p.World || player.GameMode == Core.GameMode.Spectator
                 || MathF.Abs(player.Position.X - p.Position.X) > 1.3f || MathF.Abs(player.Position.Z - p.Position.Z) > 1.3f
-                || p.Position.Y < feet - 0.5f || p.Position.Y > feet + 2.3f || ArrowItem(p.Potion) is not { } arrow)
+                || p.Position.Y < feet - 0.5f || p.Position.Y > feet + 2.3f || (p.Item ?? ArrowItem(p.Potion)) is not { } arrow)
                 continue;
             var (packets, remaining) = player.Inventory.Add(arrow);
             if (remaining > 0)
@@ -434,7 +451,7 @@ public sealed class ProjectileManager(BedrokiaServer server)
         for (var s = 1; s <= steps; s++)
         {
             var at = Vector3.Lerp(from, to, (float)s / steps);
-            foreach (var player in p.Identifier == FishingHook ? [] : server.Players)
+            foreach (var player in p.Identifier == FishingHook || p.Loose ? [] : server.Players)
             {
                 if (!player.IsInGame || player.World != p.World || player.Dead || player == p.Owner && p.Ticks < 5)
                     continue;
@@ -442,7 +459,7 @@ public sealed class ProjectileManager(BedrokiaServer server)
                 if (MathF.Abs(at.X - player.Position.X) < 0.45f && MathF.Abs(at.Z - player.Position.Z) < 0.45f && at.Y >= feet && at.Y <= feet + 1.9f)
                     return (at, player, null);
             }
-            foreach (var mob in p.Identifier == FishingHook ? [] : server.Mobs.All)
+            foreach (var mob in p.Identifier == FishingHook || p.Loose ? [] : server.Mobs.All)
                 if (!mob.Dead && mob.World == p.World && (mob != p.Shooter || p.Ticks > 20) && mob != p.DeflectedBy && Math.Abs(at.X - mob.X) < mob.Width / 2 + 0.15 && Math.Abs(at.Z - mob.Z) < mob.Width / 2 + 0.15
                     && at.Y >= mob.Y && at.Y <= mob.Y + mob.Height)
                     return (at, null, mob);
@@ -502,15 +519,6 @@ public sealed class ProjectileManager(BedrokiaServer server)
                     player.AddEffect(tip, EffectChangeCause.Potion);
                 }
                 server.PlaySound(p.Identifier == Trident ? "item.trident.hit" : "random.bowhit", at.X, at.Y, at.Z, p.World);
-                var landed = at - Vector3.Normalize(p.Velocity) * 0.3f;
-                if (p.Identifier == Trident && p.Item is { } trident)
-                {
-                    // Loyalty brings it back to its thrower; otherwise it lies where it landed.
-                    if (Enchanting.Level(trident, "loyalty") > 0 && p.Owner is { IsInGame: true } loyal)
-                        loyal.GiveItem(trident);
-                    else
-                        server.DropItem(trident, landed.X, landed.Y, landed.Z, world: p.World);
-                }
                 break;
             case XpBottle:
                 server.PlaySound("random.glass", at.X, at.Y, at.Z, p.World);

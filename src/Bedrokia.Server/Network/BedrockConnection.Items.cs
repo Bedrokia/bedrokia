@@ -201,7 +201,7 @@ public sealed partial class BedrockConnection
         Send(InventoryPackets.InventorySlot(InventoryPackets.WindowInventory, Inventory.SelectedSlot, stack));
     }
 
-    // Trident: thrown from the hand (kept in creative), 8 damage; it lands on the ground or comes back with Loyalty.
+    // Trident: thrown from the hand (kept in creative), 8 damage; it sticks where it lands or comes back with Loyalty.
     private void ThrowTrident(ItemStack trident)
     {
         ItemStack? thrown = null;
@@ -216,7 +216,7 @@ public sealed partial class BedrockConnection
                 return;
             }
         }
-        _server.Projectiles.Fire(this, ProjectileManager.Trident, 4f, 8, item: thrown);
+        _server.Projectiles.Fire(this, ProjectileManager.Trident, 4f, 8, item: thrown, pickup: thrown is not null);
         _server.PlaySound("item.trident.throw", Position.X, Position.Y, Position.Z, World);
     }
 

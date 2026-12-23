@@ -942,7 +942,8 @@ public sealed partial class BedrockConnection
         var action = reader.VarInt32();
         if (_server.Vehicles.Find(target) is { } vehicle && vehicle.World == World)
         {
-            if (action == 0 && vehicle.Items is not null)
+            // A chest boat is boarded; sneaking, or when someone is in it, it is opened.
+            if (action == 0 && vehicle.Items is not null && (!vehicle.Rideable || Sneaking || vehicle.Rider is not null))
                 OpenCartWindow(vehicle);
             else if (action == 0 && Inventory.Held?.Type.Name is "minecraft:flint_and_steel" or "minecraft:fire_charge" && vehicle.Identifier == "minecraft:tnt_minecart")
             {

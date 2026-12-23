@@ -91,7 +91,7 @@ public sealed partial class BedrokiaServer
         switch (name)
         {
             case "arrow":
-                return Shoot(ProjectileManager.Arrow, 1.1f, damage: 3, pickup: true); // 2 x speed, rounded up
+                return Shoot(ProjectileManager.Arrow, 1.1f, damage: 3, pickup: true, potion: (short)Math.Max(0, item.Meta - 1)); // 2 x speed, rounded up
             case "snowball":
                 return Shoot(ProjectileManager.Snowball, 1.1f);
             case "egg" or "blue_egg" or "brown_egg":
@@ -152,6 +152,19 @@ public sealed partial class BedrokiaServer
                 return refused;
             SetBlockAndUpdate(x, y, z, box, world);
             PlaceShulker(world, x, y, z, item, (byte)facing);
+            return used;
+        }
+        if (name == "wither_skeleton_skull" && item.Block is { } skull)
+        {
+            if (there is not { IsAir: true })
+                return refused;
+            skull = BedrockConnection.With(skull, "facing_direction", 1); // on the ground
+            SetBlockAndUpdate(x, y, z, skull, world);
+            var entity = BlockEntity.For(skull)!;
+            entity.Data["Rotation"] = facing switch { 3 => 180f, 4 => 270f, 5 => 90f, _ => 0f }; // it looks at the dispenser
+            world.SetBlockEntity(x, y, z, entity);
+            BroadcastIn(world, BlockEntity.DataPacket(x, y, z, entity));
+            TryBuildWither(world, x, y, z);
             return used;
         }
         if (BedrockConnection.ArmourSlot(name) is { } slot)
