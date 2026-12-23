@@ -30,6 +30,22 @@ public sealed record MobKind(string Id, float Width, float Height, float MaxHeal
     (string Item, int Min, int Max)[] Loot, bool BurnsInDaylight = false, bool Neutral = false,
     MobMovement Movement = MobMovement.Ground)
 {
+    /// <summary>Model scale the client applies (cats 0.8, wither skeletons 1.2...); Width and Height are before it.</summary>
+    public float Scale { get; init; } = 1;
+    public float BabyScale { get; init; } = 0.5f;
+
+    /// <summary>Look or size the client draws (metadata key 2), e.g. 4 for a large slime.</summary>
+    public int? Variant { get; init; }
+
+    /// <summary>No fire, lava or burning damage.</summary>
+    public bool FireImmune { get; init; }
+
+    /// <summary>Experience for a player's kill.</summary>
+    public (int Min, int Max) Experience { get; init; } = Hostile ? (5, 5) : (1, 3);
+
+    /// <summary>Drops only a player's kill gives: chance, plus a bonus per Looting level.</summary>
+    public (string Item, double Chance, double Looting)[] RareLoot { get; init; } = [];
+
     /// <summary>A swimmer that also walks on land (drowned, axolotls).</summary>
     public bool Amphibious => Id is "minecraft:drowned" or "minecraft:axolotl";
 
@@ -37,92 +53,107 @@ public sealed record MobKind(string Id, float Width, float Height, float MaxHeal
     public bool Aggressive => Hostile && !Neutral;
 
     // Animaux passifs
-    public static readonly MobKind Cow = new("minecraft:cow", 0.9f, 1.3f, 10, 0.2, false, 0, [("beef", 1, 3), ("leather", 0, 2)]);
+    public static readonly MobKind Cow = new("minecraft:cow", 0.9f, 1.3f, 10, 0.25, false, 0, [("beef", 1, 3), ("leather", 0, 2)]);
     public static readonly MobKind Pig = new("minecraft:pig", 0.9f, 0.9f, 10, 0.25, false, 0, [("porkchop", 1, 3)]);
-    public static readonly MobKind Sheep = new("minecraft:sheep", 0.9f, 1.3f, 8, 0.23, false, 0, [("mutton", 1, 2), ("white_wool", 1, 1)]);
+    public static readonly MobKind Sheep = new("minecraft:sheep", 0.9f, 1.3f, 8, 0.25, false, 0, [("mutton", 1, 2), ("white_wool", 1, 1)]);
     public static readonly MobKind Chicken = new("minecraft:chicken", 0.6f, 0.8f, 4, 0.25, false, 0, [("chicken", 1, 1), ("feather", 0, 2)]);
-    public static readonly MobKind Rabbit = new("minecraft:rabbit", 0.4f, 0.5f, 3, 0.3, false, 0, [("rabbit", 0, 1), ("rabbit_hide", 0, 1), ("rabbit_foot", 0, 1)]);
+    public static readonly MobKind Rabbit = new("minecraft:rabbit", 0.8167f, 1.0f, 3, 0.3, false, 0, [("rabbit", 0, 1), ("rabbit_hide", 0, 1)]) { Scale = 0.6f, BabyScale = 0.4f, RareLoot = [("rabbit_foot", 0.1, 0.03)] };
     public static readonly MobKind Horse = new("minecraft:horse", 1.4f, 1.6f, 15, 0.225, false, 0, [("leather", 0, 2)]);
     public static readonly MobKind Donkey = new("minecraft:donkey", 1.4f, 1.6f, 15, 0.175, false, 0, [("leather", 0, 2)]);
     public static readonly MobKind Mule = new("minecraft:mule", 1.4f, 1.6f, 15, 0.175, false, 0, [("leather", 0, 2)]);
-    public static readonly MobKind Llama = new("minecraft:llama", 0.9f, 1.87f, 15, 0.2, false, 0, [("leather", 0, 2)], Neutral: true);
-    public static readonly MobKind Wolf = new("minecraft:wolf", 0.6f, 0.85f, 8, 0.3, false, 2, [], Neutral: true);
-    public static readonly MobKind Cat = new("minecraft:cat", 0.6f, 0.7f, 10, 0.3, false, 0, [("string", 0, 2)]);
+    public static readonly MobKind Llama = new("minecraft:llama", 0.9f, 1.87f, 15, 0.25, false, 0, [("leather", 0, 2)], Neutral: true);
+    public static readonly MobKind Wolf = new("minecraft:wolf", 0.6f, 0.8f, 8, 0.3, false, 3, [], Neutral: true);
+    public static readonly MobKind Cat = new("minecraft:cat", 0.6f, 0.7f, 10, 0.3, false, 0, [("string", 0, 2)]) { Scale = 0.8f, BabyScale = 0.4f };
     public static readonly MobKind Ocelot = new("minecraft:ocelot", 0.6f, 0.7f, 10, 0.3, false, 0, []);
-    public static readonly MobKind Parrot = new("minecraft:parrot", 0.5f, 0.9f, 6, 0.2, false, 0, [("feather", 1, 2)], Movement: MobMovement.Fly);
-    public static readonly MobKind Bat = new("minecraft:bat", 0.5f, 0.9f, 6, 0.25, false, 0, [], Movement: MobMovement.Fly);
-    public static readonly MobKind Mooshroom = new("minecraft:mooshroom", 0.9f, 1.3f, 10, 0.2, false, 0, [("beef", 1, 3), ("leather", 0, 2)]);
+    public static readonly MobKind Parrot = new("minecraft:parrot", 0.5f, 1.0f, 6, 0.4, false, 0, [("feather", 1, 2)], Movement: MobMovement.Fly);
+    public static readonly MobKind Bat = new("minecraft:bat", 0.5f, 0.9f, 6, 0.1, false, 0, [], Movement: MobMovement.Fly) { Experience = (0, 0) };
+    public static readonly MobKind Mooshroom = new("minecraft:mooshroom", 0.9f, 1.3f, 10, 0.25, false, 0, [("beef", 1, 3), ("leather", 0, 2)]);
     public static readonly MobKind SquidGlow = new("minecraft:glow_squid", 0.8f, 0.8f, 10, 0.2, false, 0, [("glow_ink_sac", 1, 3)], Movement: MobMovement.Swim);
     public static readonly MobKind Squid = new("minecraft:squid", 0.8f, 0.8f, 10, 0.2, false, 0, [("ink_sac", 1, 3)], Movement: MobMovement.Swim);
-    public static readonly MobKind Cod = new("minecraft:cod", 0.5f, 0.3f, 3, 0.2, false, 0, [("cod", 1, 1)], Movement: MobMovement.Swim);
-    public static readonly MobKind Salmon = new("minecraft:salmon", 0.7f, 0.4f, 3, 0.2, false, 0, [("salmon", 1, 1)], Movement: MobMovement.Swim);
-    public static readonly MobKind TropicalFish = new("minecraft:tropicalfish", 0.5f, 0.4f, 3, 0.2, false, 0, [("tropical_fish", 1, 1)], Movement: MobMovement.Swim);
-    public static readonly MobKind Pufferfish = new("minecraft:pufferfish", 0.7f, 0.7f, 3, 0.2, false, 0, [("pufferfish", 1, 1)], Movement: MobMovement.Swim);
-    public static readonly MobKind Dolphin = new("minecraft:dolphin", 0.9f, 0.6f, 10, 0.4, false, 3, [("cod", 0, 1)], Neutral: true, Movement: MobMovement.Swim);
-    public static readonly MobKind Turtle = new("minecraft:turtle", 1.2f, 0.4f, 30, 0.1, false, 0, [("seagrass", 0, 2)]);
-    public static readonly MobKind Panda = new("minecraft:panda", 1.3f, 1.25f, 20, 0.15, false, 6, [("bamboo", 0, 2)], Neutral: true);
-    public static readonly MobKind PolarBear = new("minecraft:polar_bear", 1.3f, 1.4f, 30, 0.25, false, 6, [("cod", 0, 2), ("salmon", 0, 2)], Neutral: true);
+    public static readonly MobKind Cod = new("minecraft:cod", 0.6f, 0.3f, 3, 0.1, false, 0, [("cod", 1, 1)], Movement: MobMovement.Swim) { RareLoot = [("bone", 0.25, 0.01)] };
+    public static readonly MobKind Salmon = new("minecraft:salmon", 0.5f, 0.5f, 3, 0.12, false, 0, [("salmon", 1, 1)], Movement: MobMovement.Swim) { RareLoot = [("bone", 0.25, 0.01)] };
+    public static readonly MobKind TropicalFish = new("minecraft:tropicalfish", 0.4f, 0.4f, 3, 0.12, false, 0, [("tropical_fish", 1, 1)], Movement: MobMovement.Swim) { Scale = 1.3f, RareLoot = [("bone", 0.25, 0.01)] };
+    public static readonly MobKind Pufferfish = new("minecraft:pufferfish", 0.8f, 0.8f, 3, 0.13, false, 0, [("pufferfish", 1, 1)], Movement: MobMovement.Swim) { Scale = 1.2f, RareLoot = [("bone", 0.25, 0.01)] };
+    public static readonly MobKind Dolphin = new("minecraft:dolphin", 0.9f, 0.6f, 10, 0.15, false, 3, [("cod", 0, 1)], Neutral: true, Movement: MobMovement.Swim) { BabyScale = 0.65f };
+    public static readonly MobKind Turtle = new("minecraft:turtle", 1.2f, 0.4f, 30, 0.1, false, 0, [("seagrass", 0, 2)]) { BabyScale = 0.16f };
+    public static readonly MobKind Panda = new("minecraft:panda", 1.3f, 1.25f, 20, 0.15, false, 2, [("bamboo", 0, 2)], Neutral: true);
+    public static readonly MobKind PolarBear = new("minecraft:polar_bear", 1.4f, 1.4f, 30, 0.25, false, 6, [("cod", 0, 2), ("salmon", 0, 2)], Neutral: true);
     public static readonly MobKind Fox = new("minecraft:fox", 0.6f, 0.7f, 10, 0.3, false, 2, []);
-    public static readonly MobKind Bee = new("minecraft:bee", 0.7f, 0.6f, 10, 0.3, false, 2, [("honeycomb", 1, 3)], Neutral: true, Movement: MobMovement.Fly);
-    public static readonly MobKind Strider = new("minecraft:strider", 0.9f, 1.7f, 20, 0.16, false, 0, [("string", 2, 5)]);
+    public static readonly MobKind Bee = new("minecraft:bee", 0.55f, 0.5f, 10, 0.3, false, 2, [], Neutral: true, Movement: MobMovement.Fly);
+    public static readonly MobKind Strider = new("minecraft:strider", 0.9f, 1.7f, 20, 0.16, false, 0, [("string", 2, 5)]) { FireImmune = true };
     public static readonly MobKind Axolotl = new("minecraft:axolotl", 0.75f, 0.42f, 14, 0.2, false, 2, [], Movement: MobMovement.Swim);
-    public static readonly MobKind Goat = new("minecraft:goat", 0.9f, 1.3f, 10, 0.25, false, 2, [("mutton", 1, 2)], Neutral: true);
-    public static readonly MobKind Frog = new("minecraft:frog", 0.5f, 0.5f, 10, 0.2, false, 0, []);
-    public static readonly MobKind Tadpole = new("minecraft:tadpole", 0.4f, 0.3f, 6, 0.2, false, 0, []);
-    public static readonly MobKind Allay = new("minecraft:allay", 0.35f, 0.6f, 20, 0.25, false, 0, [], Movement: MobMovement.Fly);
-    public static readonly MobKind Camel = new("minecraft:camel", 1.7f, 2.375f, 32, 0.09, false, 0, []);
-    public static readonly MobKind Sniffer = new("minecraft:sniffer", 1.9f, 1.75f, 14, 0.1, false, 0, []);
+    public static readonly MobKind Goat = new("minecraft:goat", 0.9f, 1.3f, 10, 0.4, false, 2, [], Neutral: true);
+    public static readonly MobKind Frog = new("minecraft:frog", 0.5f, 0.55f, 10, 0.1, false, 0, []);
+    public static readonly MobKind Tadpole = new("minecraft:tadpole", 0.8f, 0.6f, 6, 0.1, false, 0, [], Movement: MobMovement.Swim) { Experience = (0, 0) };
+    public static readonly MobKind Allay = new("minecraft:allay", 0.35f, 0.6f, 20, 0.1, false, 0, [], Movement: MobMovement.Fly) { Experience = (0, 0) };
+    public static readonly MobKind Camel = new("minecraft:camel", 1.7f, 2.375f, 32, 0.09, false, 0, []) { BabyScale = 0.45f };
+    public static readonly MobKind Sniffer = new("minecraft:sniffer", 1.9f, 1.75f, 14, 0.09, false, 0, []) { BabyScale = 0.45f };
     
     // Villageois et commerce
-    public static readonly MobKind Villager = new("minecraft:villager", 0.6f, 1.95f, 20, 0.2, false, 0, []);
-    public static readonly MobKind ZombieVillager = new("minecraft:zombie_villager", 0.6f, 1.95f, 20, 0.23, true, 3, [("rotten_flesh", 0, 2)], BurnsInDaylight: true);
-    public static readonly MobKind WanderingTrader = new("minecraft:wandering_trader", 0.6f, 1.95f, 20, 0.2, false, 0, []);
+    public static readonly MobKind Villager = new("minecraft:villager_v2", 0.6f, 1.9f, 20, 0.5, false, 0, []) { Experience = (0, 0) };
+    public static readonly MobKind ZombieVillager = new("minecraft:zombie_villager_v2", 0.6f, 1.9f, 20, 0.23, true, 3, [("rotten_flesh", 0, 2)], BurnsInDaylight: true) { RareLoot = [("iron_ingot", 0.0083, 0.0033), ("carrot", 0.0083, 0.0033), ("potato", 0.0083, 0.0033)] };
+    public static readonly MobKind WanderingTrader = new("minecraft:wandering_trader", 0.6f, 1.9f, 20, 0.5, false, 0, []) { Experience = (0, 0) };
     
     // Golems
-    public static readonly MobKind IronGolem = new("minecraft:iron_golem", 1.4f, 2.7f, 100, 0.25, false, 7, [("iron_ingot", 3, 5), ("poppy", 0, 2)], Neutral: true);
-    public static readonly MobKind SnowGolem = new("minecraft:snow_golem", 0.7f, 1.9f, 4, 0.2, false, 0, [("snowball", 0, 15)]);
+    public static readonly MobKind IronGolem = new("minecraft:iron_golem", 1.4f, 2.9f, 100, 0.25, false, 7, [("iron_ingot", 3, 5), ("poppy", 0, 2)], Neutral: true) { Experience = (0, 0) };
+    public static readonly MobKind SnowGolem = new("minecraft:snow_golem", 0.4f, 1.8f, 4, 0.2, false, 0, [("snowball", 0, 15)]) { Experience = (0, 0) };
     
     // Monstres hostiles - Overworld
-    public static readonly MobKind Zombie = new("minecraft:zombie", 0.6f, 1.9f, 20, 0.23, true, 3, [("rotten_flesh", 0, 2)], BurnsInDaylight: true);
-    public static readonly MobKind Husk = new("minecraft:husk", 0.6f, 1.9f, 20, 0.23, true, 3, [("rotten_flesh", 0, 2)], BurnsInDaylight: false);
-    public static readonly MobKind Drowned = new("minecraft:drowned", 0.6f, 1.95f, 20, 0.23, true, 3, [("rotten_flesh", 0, 2), ("copper_ingot", 0, 1)], Movement: MobMovement.Swim);
-    public static readonly MobKind Skeleton = new("minecraft:skeleton", 0.6f, 1.99f, 20, 0.25, true, 3, [("bone", 0, 2), ("arrow", 0, 2)], BurnsInDaylight: true);
-    public static readonly MobKind Stray = new("minecraft:stray", 0.6f, 1.99f, 20, 0.25, true, 3, [("bone", 0, 2), ("arrow", 0, 2)], BurnsInDaylight: true);
-    public static readonly MobKind Creeper = new("minecraft:creeper", 0.6f, 1.7f, 20, 0.2, true, 0, [("gunpowder", 0, 2)]);
+    public static readonly MobKind Zombie = new("minecraft:zombie", 0.6f, 1.9f, 20, 0.23, true, 3, [("rotten_flesh", 0, 2)], BurnsInDaylight: true) { RareLoot = [("iron_ingot", 0.0083, 0.0033), ("carrot", 0.0083, 0.0033), ("potato", 0.0083, 0.0033)] };
+    public static readonly MobKind Husk = new("minecraft:husk", 0.6f, 1.9f, 20, 0.23, true, 3, [("rotten_flesh", 0, 2)], BurnsInDaylight: false) { Variant = 2, RareLoot = [("iron_ingot", 0.0083, 0.0033), ("carrot", 0.0083, 0.0033), ("potato", 0.0083, 0.0033)] };
+    public static readonly MobKind Drowned = new("minecraft:drowned", 0.6f, 1.9f, 20, 0.23, true, 3, [("rotten_flesh", 0, 2)], Movement: MobMovement.Swim) { RareLoot = [("copper_ingot", 0.11, 0.02)] };
+    public static readonly MobKind Skeleton = new("minecraft:skeleton", 0.6f, 1.9f, 20, 0.25, true, 3, [("bone", 0, 2), ("arrow", 0, 2)], BurnsInDaylight: true);
+    public static readonly MobKind Stray = new("minecraft:stray", 0.6f, 1.9f, 20, 0.25, true, 3, [("bone", 0, 2), ("arrow", 0, 2)], BurnsInDaylight: true);
+    public static readonly MobKind Creeper = new("minecraft:creeper", 0.6f, 1.8f, 20, 0.2, true, 0, [("gunpowder", 0, 2)]);
     public static readonly MobKind Spider = new("minecraft:spider", 1.4f, 0.9f, 16, 0.3, true, 2, [("string", 0, 2), ("spider_eye", 0, 1)]);
     public static readonly MobKind CaveSpider = new("minecraft:cave_spider", 0.7f, 0.5f, 12, 0.3, true, 2, [("string", 0, 2), ("spider_eye", 0, 1)]);
     public static readonly MobKind Enderman = new("minecraft:enderman", 0.6f, 2.9f, 40, 0.3, true, 7, [("ender_pearl", 0, 1)], Neutral: true);
-    public static readonly MobKind Witch = new("minecraft:witch", 0.6f, 1.95f, 26, 0.25, true, 0, [("glowstone_dust", 0, 2), ("sugar", 0, 2), ("redstone", 0, 2), ("spider_eye", 0, 2)]);
-    public static readonly MobKind Slime = new("minecraft:slime", 2.04f, 2.04f, 16, 0.2, true, 4, [("slime_ball", 0, 2)]);
-    public static readonly MobKind Phantom = new("minecraft:phantom", 0.9f, 0.5f, 20, 0.2, true, 2, [("phantom_membrane", 0, 1)], BurnsInDaylight: true, Movement: MobMovement.Fly);
+    public static readonly MobKind Witch = new("minecraft:witch", 0.6f, 1.9f, 26, 0.25, true, 0, [("glowstone_dust", 0, 2), ("sugar", 0, 2), ("redstone", 4, 8), ("spider_eye", 0, 2)]);
+    public static readonly MobKind Slime = new("minecraft:slime", 2.08f, 2.08f, 16, 0.2, true, 4, [("slime_ball", 0, 2)]) { Variant = 4, Experience = (4, 4) };
+    public static readonly MobKind Phantom = new("minecraft:phantom", 0.9f, 0.5f, 20, 0.2, true, 6, [("phantom_membrane", 0, 1)], BurnsInDaylight: true, Movement: MobMovement.Fly);
     public static readonly MobKind Silverfish = new("minecraft:silverfish", 0.4f, 0.3f, 8, 0.25, true, 1, []);
-    public static readonly MobKind Endermite = new("minecraft:endermite", 0.4f, 0.3f, 8, 0.25, true, 2, []);
-    public static readonly MobKind Guardian = new("minecraft:guardian", 0.85f, 0.85f, 30, 0.2, true, 6, [("prismarine_shard", 0, 2), ("prismarine_crystals", 0, 1), ("cod", 0, 1)], Movement: MobMovement.Swim);
-    public static readonly MobKind ElderGuardian = new("minecraft:elder_guardian", 1.9975f, 1.9975f, 80, 0.2, true, 8, [("prismarine_shard", 0, 2), ("prismarine_crystals", 0, 1), ("cod", 0, 1)], Movement: MobMovement.Swim);
-    public static readonly MobKind Shulker = new("minecraft:shulker", 1.0f, 1.0f, 30, 0.0, true, 4, [("shulker_shell", 0, 1)]);
-    public static readonly MobKind Vindicator = new("minecraft:vindicator", 0.6f, 1.95f, 24, 0.35, true, 5, [("emerald", 0, 1)]);
-    public static readonly MobKind Evoker = new("minecraft:evoker", 0.6f, 1.95f, 24, 0.2, true, 6, [("totem_of_undying", 1, 1), ("emerald", 0, 1)]);
-    public static readonly MobKind Pillager = new("minecraft:pillager", 0.6f, 1.95f, 24, 0.35, true, 5, [("arrow", 0, 2)]);
-    public static readonly MobKind Ravager = new("minecraft:ravager", 1.95f, 2.2f, 100, 0.3, true, 12, [("saddle", 1, 1)]);
-    public static readonly MobKind Vex = new("minecraft:vex", 0.4f, 0.8f, 14, 0.4, true, 3, [], Movement: MobMovement.Fly);
-    public static readonly MobKind Warden = new("minecraft:warden", 0.9f, 2.9f, 500, 0.3, true, 30, [("sculk_catalyst", 1, 1)]);
+    public static readonly MobKind Endermite = new("minecraft:endermite", 0.4f, 0.3f, 8, 0.25, true, 2, []) { Experience = (3, 3) };
+    public static readonly MobKind Guardian = new("minecraft:guardian", 0.85f, 0.85f, 30, 0.12, true, 6, [("prismarine_shard", 0, 2), ("prismarine_crystals", 0, 1), ("cod", 0, 1)], Movement: MobMovement.Swim) { Experience = (10, 10) };
+    public static readonly MobKind ElderGuardian = new("minecraft:elder_guardian", 1.99f, 1.99f, 80, 0.3, true, 8, [("prismarine_shard", 0, 2), ("prismarine_crystals", 0, 1), ("cod", 0, 1)], Movement: MobMovement.Swim) { Experience = (10, 10), RareLoot = [("wet_sponge", 1, 0)] };
+    public static readonly MobKind Shulker = new("minecraft:shulker", 1.0f, 1.0f, 30, 0.0, true, 4, [("shulker_shell", 0, 1)]) { FireImmune = true };
+    public static readonly MobKind Vindicator = new("minecraft:vindicator", 0.6f, 1.9f, 24, 0.35, true, 8, [("emerald", 0, 1)]);
+    public static readonly MobKind Evoker = new("minecraft:evocation_illager", 0.6f, 1.9f, 24, 0.5, true, 6, [("totem_of_undying", 1, 1), ("emerald", 0, 1)]) { Experience = (10, 10) };
+    public static readonly MobKind Pillager = new("minecraft:pillager", 0.6f, 1.9f, 24, 0.35, true, 3, [("arrow", 0, 2)]);
+    public static readonly MobKind Ravager = new("minecraft:ravager", 1.95f, 2.2f, 100, 0.3, true, 12, []) { Experience = (20, 20), RareLoot = [("saddle", 1, 0)] };
+    public static readonly MobKind Vex = new("minecraft:vex", 0.4f, 0.8f, 14, 0.4, true, 3, [], Movement: MobMovement.Fly) { FireImmune = true };
+    public static readonly MobKind Warden = new("minecraft:warden", 0.9f, 2.9f, 500, 0.3, true, 30, [("sculk_catalyst", 1, 1)]) { FireImmune = true };
     
     // Monstres hostiles - Nether
-    public static readonly MobKind Ghast = new("minecraft:ghast", 4.0f, 4.0f, 10, 0.2, true, 0, [("ghast_tear", 0, 1), ("gunpowder", 0, 2)], Movement: MobMovement.Fly);
-    public static readonly MobKind ZombiePigman = new("minecraft:zombie_pigman", 0.6f, 1.95f, 20, 0.23, true, 5, [("rotten_flesh", 0, 1), ("gold_nugget", 0, 1), ("gold_ingot", 0, 1)], Neutral: true);
-    public static readonly MobKind Piglin = new("minecraft:piglin", 0.6f, 1.95f, 16, 0.35, true, 5, [("porkchop", 1, 3)]);
-    public static readonly MobKind PiglinBrute = new("minecraft:piglin_brute", 0.6f, 1.95f, 50, 0.35, true, 7, []);
+    public static readonly MobKind Ghast = new("minecraft:ghast", 4.02f, 4.0f, 10, 0.2, true, 0, [("ghast_tear", 0, 1), ("gunpowder", 0, 2)], Movement: MobMovement.Fly) { FireImmune = true };
+    public static readonly MobKind ZombiePigman = new("minecraft:zombie_pigman", 0.6f, 1.9f, 20, 0.23, true, 5, [("rotten_flesh", 0, 1), ("gold_nugget", 0, 1)], Neutral: true) { FireImmune = true, RareLoot = [("gold_ingot", 0.025, 0.01)] };
+    public static readonly MobKind Piglin = new("minecraft:piglin", 0.6f, 1.9f, 16, 0.35, true, 5, []) { Variant = 1 };
+    public static readonly MobKind PiglinBrute = new("minecraft:piglin_brute", 0.6f, 1.9f, 50, 0.35, true, 7, []) { Variant = 1, Experience = (20, 20) };
     public static readonly MobKind Hoglin = new("minecraft:hoglin", 1.4f, 1.4f, 40, 0.3, true, 6, [("porkchop", 2, 4), ("leather", 0, 1)]);
-    public static readonly MobKind Zoglin = new("minecraft:zoglin", 1.4f, 1.4f, 40, 0.3, true, 6, [("rotten_flesh", 1, 3)]);
-    public static readonly MobKind Blaze = new("minecraft:blaze", 0.6f, 1.8f, 20, 0.23, true, 6, [("blaze_rod", 0, 1)], Movement: MobMovement.Fly);
-    public static readonly MobKind MagmaCube = new("minecraft:magma_cube", 2.04f, 2.04f, 16, 0.2, true, 6, [("magma_cream", 0, 1)]);
-    public static readonly MobKind WitherSkeleton = new("minecraft:wither_skeleton", 0.7f, 2.4f, 20, 0.25, true, 8, [("coal", 0, 1), ("bone", 0, 2), ("wither_skeleton_skull", 0, 1)]);
+    public static readonly MobKind Zoglin = new("minecraft:zoglin", 1.4f, 1.4f, 40, 0.25, true, 6, [("rotten_flesh", 1, 3)]) { FireImmune = true };
+    public static readonly MobKind Blaze = new("minecraft:blaze", 0.5f, 1.8f, 20, 0.23, true, 6, [("blaze_rod", 0, 1)], Movement: MobMovement.Fly) { FireImmune = true, Experience = (10, 10) };
+    public static readonly MobKind MagmaCube = new("minecraft:magma_cube", 2.08f, 2.08f, 16, 0.2, true, 6, [("magma_cream", 0, 1)]) { Variant = 4, Experience = (4, 4), FireImmune = true };
+    public static readonly MobKind WitherSkeleton = new("minecraft:wither_skeleton", 0.72f, 2.01f, 20, 0.25, true, 8, [("coal", 0, 1), ("bone", 0, 2)]) { Scale = 1.2f, FireImmune = true, RareLoot = [("wither_skeleton_skull", 0.025, 0.02)] };
     
     // Monstres hostiles - End
-    public static readonly MobKind EnderDragon = new("minecraft:ender_dragon", 16.0f, 8.0f, 200, 0.2, true, 10, [("dragon_egg", 1, 1)], Movement: MobMovement.Fly);
+    public static readonly MobKind EnderDragon = new("minecraft:ender_dragon", 13.0f, 4.0f, 200, 0.2, true, 10, [], Movement: MobMovement.Fly) { FireImmune = true };
     
     // Boss
-    public static readonly MobKind Wither = new("minecraft:wither", 0.9f, 3.5f, 300, 0.25, true, 8, [("nether_star", 1, 1)], Movement: MobMovement.Fly);
+    public static readonly MobKind Wither = new("minecraft:wither", 1.0f, 3.0f, 600, 0.25, true, 8, [("nether_star", 1, 1)], Movement: MobMovement.Fly) { FireImmune = true, Experience = (50, 50) };
+
+    // Mobs that share the behaviour of the ones above
+    public static readonly MobKind Bogged = new("minecraft:bogged", 0.6f, 1.9f, 16, 0.25, true, 3, [("bone", 0, 2), ("arrow", 0, 2)], BurnsInDaylight: true);
+    public static readonly MobKind Parched = new("minecraft:parched", 0.6f, 1.9f, 16, 0.25, true, 2, [("bone", 0, 2), ("arrow", 0, 2)]);
+    public static readonly MobKind Armadillo = new("minecraft:armadillo", 0.7f, 0.65f, 12, 0.14, false, 0, []) { BabyScale = 0.6f };
+    public static readonly MobKind TraderLlama = new("minecraft:trader_llama", 0.9f, 1.87f, 15, 0.25, false, 0, [("leather", 0, 2)]);
+    public static readonly MobKind SkeletonHorse = new("minecraft:skeleton_horse", 1.4f, 1.6f, 15, 0.2, false, 0, [("bone", 0, 2)]);
+    public static readonly MobKind ZombieHorse = new("minecraft:zombie_horse", 1.4f, 1.6f, 25, 0.24, false, 0, [("rotten_flesh", 2, 3)], BurnsInDaylight: true);
+    public static readonly MobKind CamelHusk = new("minecraft:camel_husk", 1.7f, 2.375f, 32, 0.09, false, 0, [("rotten_flesh", 2, 3)]);
+    public static readonly MobKind CopperGolem = new("minecraft:copper_golem", 0.6f, 0.98f, 12, 0.2, false, 0, [("copper_ingot", 1, 3)]) { Experience = (0, 0) };
+    public static readonly MobKind HappyGhast = new("minecraft:happy_ghast", 4.0f, 4.0f, 20, 0.016, false, 0, [], Movement: MobMovement.Fly) { BabyScale = 0.2375f };
+    public static readonly MobKind Nautilus = new("minecraft:nautilus", 0.875f, 0.95f, 15, 0.07, false, 3, [], Neutral: true, Movement: MobMovement.Swim)
+        { RareLoot = [("nautilus_shell", 0.05, 0.01)] };
+    public static readonly MobKind ZombieNautilus = new("minecraft:zombie_nautilus", 0.875f, 0.95f, 15, 0.1, false, 3, [("rotten_flesh", 0, 3)], Neutral: true, Movement: MobMovement.Swim);
+    public static readonly MobKind SulfurCube = new("minecraft:sulfur_cube", 0.98f, 0.98f, 8, 0.4, false, 0, []) { Variant = 2, Experience = (1, 2) };
 
     public static readonly MobKind[] Passive = [Cow, Pig, Sheep, Chicken, Rabbit, Horse, Donkey, Llama, Mooshroom, Panda, Fox, Bee, Goat, Camel];
     public static readonly MobKind[] HostileKinds = [Zombie, Zombie, Skeleton, Skeleton, Creeper, Spider, Enderman, Witch, Phantom, Husk, Drowned, Stray, CaveSpider];
@@ -151,7 +182,10 @@ public sealed record MobKind(string Id, float Width, float Height, float MaxHeal
         ["ghast"] = Ghast, ["zombie_pigman"] = ZombiePigman, ["piglin"] = Piglin,
         ["piglin_brute"] = PiglinBrute, ["hoglin"] = Hoglin, ["zoglin"] = Zoglin,
         ["blaze"] = Blaze, ["magma_cube"] = MagmaCube, ["wither_skeleton"] = WitherSkeleton,
-        ["ender_dragon"] = EnderDragon, ["wither"] = Wither
+        ["ender_dragon"] = EnderDragon, ["wither"] = Wither,
+        ["bogged"] = Bogged, ["parched"] = Parched, ["armadillo"] = Armadillo, ["trader_llama"] = TraderLlama,
+        ["skeleton_horse"] = SkeletonHorse, ["zombie_horse"] = ZombieHorse, ["camel_husk"] = CamelHusk, ["copper_golem"] = CopperGolem,
+        ["happy_ghast"] = HappyGhast, ["nautilus"] = Nautilus, ["zombie_nautilus"] = ZombieNautilus, ["sulfur_cube"] = SulfurCube,
     };
 }
 
@@ -202,7 +236,7 @@ public sealed class Mob(long entityId, MobKind kind, double x, double y, double 
 
     internal int HurtTicks, DeathTicks, AttackCooldown, PanicTicks, FuseTicks, WanderTicks;
     internal int AgeTicks; // babies: negative, adult at 0; adults: breeding cooldown
-    internal int LoveTicks, EggTicks, AngerTicks, PathTicks;
+    internal int LoveTicks, EggTicks, AngerTicks, PathTicks, AmbientTicks;
     internal BedrockConnection? LoveCause, AngryAt;
     internal double FallDistance;
     internal (double X, double Z)? WanderTarget;
@@ -219,8 +253,9 @@ public sealed class Mob(long entityId, MobKind kind, double x, double y, double 
     internal (double X, double Y, double Z, float Yaw) LastSent = (double.NaN, 0, 0, 0);
     internal readonly HashSet<BedrockConnection> Viewers = [];
 
-    public float Width => Baby ? Kind.Width / 2 : Kind.Width;
-    public float Height => Baby ? Kind.Height / 2 : Kind.Height;
+    private float Scale => Baby ? Kind.BabyScale : Kind.Scale;
+    public float Width => Kind.Width * Scale;
+    public float Height => Kind.Height * Scale;
 
     // Flying mobs have no gravity: with it the client made them drop between two position updates.
     public long Flags => EntityPackets.FlagHasCollision | (Kind.Movement == MobMovement.Fly ? 0 : EntityPackets.FlagGravity) | EntityPackets.FlagBreathing
@@ -244,10 +279,11 @@ public sealed class Mob(long entityId, MobKind kind, double x, double y, double 
     };
 
     public byte[] AddPacket() =>
-        EntityPackets.AddActor(EntityId, Kind.Id, X, Y, Z, Yaw, Health, Kind.MaxHealth, (float)Kind.Speed, Width, Height, Flags, Colour,
-            scale: Baby ? 0.5f : 1, nameTag: NameTag, leashHolder: LeashHolderId);
+        EntityPackets.AddActor(EntityId, Kind.Id, X, Y, Z, Yaw, Health, Kind.MaxHealth, (float)Kind.Speed, Kind.Width, Kind.Height, Flags, Colour,
+            variant: Kind.Variant, scale: Scale, nameTag: NameTag, leashHolder: LeashHolderId);
 
-    internal byte[] DataPacket() => EntityPackets.SetData(EntityId, Flags, Width, Height, Colour, Baby ? 0.5f : 1, NameTag, LeashHolderId);
+    // Unscaled box: the client multiplies it by the scale.
+    internal byte[] DataPacket() => EntityPackets.SetData(EntityId, Flags, Kind.Width, Kind.Height, Colour, Scale, NameTag, LeashHolderId, variant: Kind.Variant);
 }
 
 /// <summary>A lead tied to a fence: the mobs on it stay around it.</summary>
@@ -292,7 +328,10 @@ public sealed class MobManager(BedrokiaServer server)
     private readonly Random _random = new();
 
     private static readonly FrozenDictionary<string, MobKind> ByFullId =
-        MobKind.ById.Values.DistinctBy(k => k.Id).ToFrozenDictionary(k => k.Id);
+        MobKind.ById.Values.DistinctBy(k => k.Id).Select(k => KeyValuePair.Create(k.Id, k))
+            // Ids of worlds saved before these mobs had the ones the client knows.
+            .Append(new("minecraft:villager", MobKind.Villager)).Append(new("minecraft:zombie_villager", MobKind.ZombieVillager))
+            .ToFrozenDictionary();
 
     // What each animal eats: breeding (adults), growing up (babies) and following the player holding it.
     private static readonly FrozenDictionary<string, string[]> Food = new Dictionary<string, string[]>
@@ -347,6 +386,7 @@ public sealed class MobManager(BedrokiaServer server)
             World = world ?? server.World,
             Persistent = !kind.Hostile && kind.Movement == MobMovement.Ground,
             EggTicks = 6000 + _random.Next(6000),
+            AmbientTicks = 160 + _random.Next(320),
         };
         if (kind == MobKind.Sheep)
             mob.Colour = _random.Next(100) switch { < 5 => 15, < 10 => 7, < 15 => 8, < 18 => 12, 18 => 6, _ => 0 };
@@ -770,6 +810,14 @@ public sealed class MobManager(BedrokiaServer server)
                 server.DropItem(egg, (float)mob.X, (float)mob.Y + 0.3f, (float)mob.Z, world: mob.World);
         }
 
+        // Ambient sound every 8 to 24 seconds (the client picks the mob's own from its sounds.json; none for silent mobs).
+        if (--mob.AmbientTicks <= 0)
+        {
+            if (mob.Viewers.Count > 0)
+                Broadcast(mob, EntityPackets.Ambient(mob.Kind.Id, mob.X, mob.Y, mob.Z, mob.Baby, mob.EntityId));
+            mob.AmbientTicks = 160 + _random.Next(320);
+        }
+
         // A sheared sheep eats grass now and then, which grows its wool back.
         if (mob.Sheared && mob.OnGround && _random.Next(1000) == 0)
         {
@@ -828,26 +876,20 @@ public sealed class MobManager(BedrokiaServer server)
             server.PlaySound("mob.witch.drink", mob.X, mob.Y, mob.Z, mob.World);
         }
         var target = Target(mob, player, distance, day);
-        // Its target in the metadata: skeletons and pillagers aim at it (raised arms and drawn bow), as vanilla.
-        var shown = target?.EntityId ?? 0;
-        if (shown != mob.ShownTarget)
-        {
-            mob.ShownTarget = shown;
-            Broadcast(mob, EntityPackets.SetTarget(mob.EntityId, shown));
-        }
+        ShowTarget(mob, target);
         if (target is not null)
         {
             var dist = Math.Sqrt(Distance2(mob, target));
             var feetY = target.Position.Y - BedrockConnection.EyeHeight;
             var moving = true;
-            if (mob.Kind == MobKind.Skeleton || mob.Kind == MobKind.Stray || mob.Kind == MobKind.Pillager)
+            if (mob.Kind == MobKind.Skeleton || mob.Kind == MobKind.Stray || mob.Kind == MobKind.Bogged || mob.Kind == MobKind.Parched || mob.Kind == MobKind.Pillager)
             {
                 var sees = LineOfSight(mob, target);
                 moving = dist > 8 || !sees;
                 if (dist < 15 && sees && mob.AttackCooldown == 0 && Math.Abs(feetY - mob.Y) < 6)
                 {
                     mob.AttackCooldown = 40;
-                    Broadcast(mob, EntityPackets.Swing(mob.EntityId));
+                    Broadcast(mob, EntityPackets.Event(mob.EntityId, EntityPackets.EventAttack));
                     ShootArrow(mob, target);
                 }
             }
@@ -881,7 +923,7 @@ public sealed class MobManager(BedrokiaServer server)
             else if (dist < 1.2 + mob.Width && mob.AttackCooldown == 0 && Math.Abs(feetY - mob.Y) < 2)
             {
                 mob.AttackCooldown = 20;
-                Broadcast(mob, EntityPackets.Swing(mob.EntityId));
+                Broadcast(mob, EntityPackets.Event(mob.EntityId, EntityPackets.EventAttack));
                 Hit(mob, target, Scaled(mob.Kind.Damage));
             }
             if (moving)
@@ -929,6 +971,16 @@ public sealed class MobManager(BedrokiaServer server)
             MoveTowards(mob, wander.X, mob.Y, wander.Z, speed * 0.6, pathfind: false);
         else
             Stop(mob, null, null);
+    }
+
+    // Its target in the metadata: skeletons aim at it (raised arms and drawn bow), guardians draw their beam to it.
+    private void ShowTarget(Mob mob, BedrockConnection? target)
+    {
+        var shown = target?.EntityId ?? 0;
+        if (shown == mob.ShownTarget)
+            return;
+        mob.ShownTarget = shown;
+        Broadcast(mob, EntityPackets.SetTarget(mob.EntityId, shown));
     }
 
     // Who the mob attacks: the player that angered a neutral mob, or the nearest survival player for monsters.
@@ -1267,6 +1319,7 @@ public sealed class MobManager(BedrokiaServer server)
         }
 
         var target = Target(mob, player, distance, day);
+        ShowTarget(mob, target);
         if (target is not null)
         {
             var feet = target.Position.Y - BedrockConnection.EyeHeight;
@@ -1339,6 +1392,7 @@ public sealed class MobManager(BedrokiaServer server)
     private void ThinkSwimming(Mob mob, BedrockConnection? player, double distance, double speed, bool day)
     {
         var target = Target(mob, player, distance, day);
+        ShowTarget(mob, target);
         if (target is not null)
         {
             var dist = Math.Sqrt(Distance2(mob, target));
@@ -1359,7 +1413,7 @@ public sealed class MobManager(BedrokiaServer server)
             if (dist < 1.2 + mob.Width && mob.AttackCooldown == 0)
             {
                 mob.AttackCooldown = 20;
-                Broadcast(mob, EntityPackets.Swing(mob.EntityId));
+                Broadcast(mob, EntityPackets.Event(mob.EntityId, EntityPackets.EventAttack));
                 Hit(mob, target, Scaled(mob.Kind.Damage));
             }
             return;
@@ -1796,7 +1850,7 @@ public sealed class MobManager(BedrokiaServer server)
             sunburn = !inWater && world.Dimension == 0 && world.Time % 24000 is < 12500 or > 23500 && SkyAbove(mob);
         if (mob.FireTicks > 0)
             mob.FireTicks--;
-        var burning = mob.FireTicks > 0 || sunburn;
+        var burning = !mob.Kind.FireImmune && (mob.FireTicks > 0 || sunburn);
         if (burning != mob.Burning)
         {
             mob.Burning = burning;
@@ -1834,6 +1888,8 @@ public sealed class MobManager(BedrokiaServer server)
         if (mob.Dead || mob.HurtTicks > 0 && from is not null)
             return false;
 
+        if (mob.Kind.FireImmune && source?.Cause is DamageCause.Fire or DamageCause.Lava)
+            return false;
         source ??= killer is not null ? DamageSource.PlayerAttack(killer) : DamageSource.Custom();
         var ev = new EntityDamageEvent(mob, source, amount, from, killer);
         if (!server.Events.OnEntityDamage(ev))
@@ -1904,7 +1960,11 @@ public sealed class MobManager(BedrokiaServer server)
                     drops.Add(stack);
             }
         }
-        var droppedXp = killer is null || mob.Baby ? 0 : mob.Kind.Hostile ? 5 : 1 + _random.Next(3);
+        if (killer is not null && !mob.Baby)
+            foreach (var (item, chance, bonus) in mob.Kind.RareLoot)
+                if (_random.NextDouble() < chance + bonus * looting && ItemStack.Of(item) is { } rare)
+                    drops.Add(rare);
+        var droppedXp = killer is null || mob.Baby ? 0 : _random.Next(mob.Kind.Experience.Min, mob.Kind.Experience.Max + 1);
         var dropItems = true;
 
         if (server.Events.HasEntityKilled)
@@ -2021,13 +2081,18 @@ public sealed class MobManager(BedrokiaServer server)
 
     // What a mob holds in its hand (vanilla spawn equipment).
     private static ItemStack? WeaponOf(MobKind kind) =>
-        kind == MobKind.Skeleton || kind == MobKind.Stray ? Bow.Value
+        kind == MobKind.Skeleton || kind == MobKind.Stray || kind == MobKind.Bogged || kind == MobKind.Parched ? Bow.Value
         : kind == MobKind.Pillager ? Crossbow.Value
-        : kind.Id == "minecraft:wither_skeleton" ? StoneSword.Value
+        : kind == MobKind.WitherSkeleton ? StoneSword.Value
+        : kind == MobKind.ZombiePigman || kind == MobKind.Piglin ? GoldenSword.Value
+        : kind == MobKind.PiglinBrute ? GoldenAxe.Value
+        : kind == MobKind.Vindicator ? IronAxe.Value
+        : kind == MobKind.Vex ? IronSword.Value
         : null;
 
     private static readonly Lazy<ItemStack?> Bow = new(() => ItemStack.Of("bow")), Crossbow = new(() => ItemStack.Of("crossbow")),
-        StoneSword = new(() => ItemStack.Of("stone_sword"));
+        StoneSword = new(() => ItemStack.Of("stone_sword")), GoldenSword = new(() => ItemStack.Of("golden_sword")), GoldenAxe = new(() => ItemStack.Of("golden_axe")),
+        IronAxe = new(() => ItemStack.Of("iron_axe")), IronSword = new(() => ItemStack.Of("iron_sword"));
 
     // --- Visibility ---
 

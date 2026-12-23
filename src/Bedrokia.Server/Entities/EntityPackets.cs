@@ -19,7 +19,7 @@ internal static class EntityPackets
     public const uint AddActorId = 13, MoveActorAbsoluteId = 18, ActorEventId = 27, SetActorMotionId = 40, SetActorDataId = 39,
         AnimateId = 44, RespawnId = 45;
 
-    public const byte EventHurt = 2, EventDeath = 3, EventLoveParticles = 21;
+    public const byte EventHurt = 2, EventDeath = 3, EventAttack = 4, EventLoveParticles = 21;
 
     // Actor flag bits (gophertunnel entity_metadata.go).
     public const long FlagOnFire = 1L << 0,
@@ -208,6 +208,11 @@ internal static class EntityPackets
 
     public static byte[] Motion(long entityId, double vx, double vy, double vz) =>
         new BedrockWriter().VarUInt32(SetActorMotionId).VarUInt64((ulong)entityId).Vec3((float)vx, (float)vy, (float)vz).VarUInt64(0).ToArray();
+
+    /// <summary>LevelSoundEvent "ambient" of a mob type: the client plays the sound and pitch of its sounds.json.</summary>
+    public static byte[] Ambient(string type, double x, double y, double z, bool baby, long entityId) =>
+        new BedrockWriter().VarUInt32(123).String("ambient").Vec3((float)x, (float)y, (float)z).VarInt32(-1)
+            .String(type).Bool(baby).Bool(false).Int64(entityId).Bool(false).ToArray();
 
     /// <summary>Animate: 1 = swing arm.</summary>
     public static byte[] Swing(long entityId) =>
