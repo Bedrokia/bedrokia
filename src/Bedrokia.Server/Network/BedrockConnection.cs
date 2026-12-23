@@ -393,7 +393,10 @@ public sealed partial class BedrockConnection
         if (!confirming)
         {
             _inventoryOpen = false;
-            CloseContainer(notifyClient: false);
+            if (window == 0xFF) // sent when a window opens while the chat is open (Dragonfly ContainerCloseHandler)
+                OnWindowRefused();
+            else
+                CloseContainer(notifyClient: false);
             foreach (var stack in Inventory.ReturnCraftingItems())
                 _server.DropItem(stack, Position.X, Position.Y - EyeHeight + 0.5f, Position.Z, world: World);
         }
@@ -401,7 +404,7 @@ public sealed partial class BedrockConnection
         // server: no answer, it rejects one (Dragonfly ContainerCloseHandler).
         if (window != 0xFF)
             Send(InventoryPackets.ContainerClose(window, window == InventoryPackets.WindowCraftingTable
-                ? InventoryPackets.ContainerTypeWorkbench : type, serverInitiated: false));
+                ? InventoryPackets.ContainerTypeWorkbench : window == 0 ? type : _windowTypes.GetValueOrDefault(window, type), serverInitiated: false));
         Send([.. Inventory.ContentPackets()]);
     }
 
@@ -442,10 +445,12 @@ public sealed partial class BedrockConnection
             OpenCartWindow(boat);
             return;
         }
-        if (action == InventoryPackets.InteractOpenInventory && !_inventoryOpen)
+        // Asked again after a second, the client did not open it (it cannot ask with the inventory on screen).
+        if (action == InventoryPackets.InteractOpenInventory && (!_inventoryOpen || Environment.TickCount64 - _inventoryOpenedAt > 1000))
         {
             _inventoryOpen = true;
-            Send(InventoryPackets.ContainerOpen(0, InventoryPackets.ContainerTypeInventory,
+            _inventoryOpenedAt = Environment.TickCount64;
+            Send(OpenWindow(0, InventoryPackets.ContainerTypeInventory,
                 (int)Position.X, (int)Position.Y, (int)Position.Z));
         }
     }
@@ -1275,6 +1280,7 @@ public sealed partial class BedrockConnection
     public PlayerInventory Inventory { get; } = new();
 
     private bool _inventoryOpen;
+    private long _inventoryOpenedAt;
     private readonly HashSet<uint> _ignoredPackets = [];
 
     /// <summary>What to save for this player.</summary>

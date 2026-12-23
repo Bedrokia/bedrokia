@@ -114,7 +114,7 @@ public sealed partial class BedrockConnection : IEnchanter
             }
             _server.PlaySound("random.anvil_use", x + 0.5, y + 0.5, z + 0.5, world);
         };
-        Send(InventoryPackets.ContainerOpen(WindowEnchanting, ContainerTypeAnvil, x, y, z));
+        Send(OpenWindow(WindowEnchanting, ContainerTypeAnvil, x, y, z));
     }
 
     private void OpenEnchantingTable(int x, int y, int z)
@@ -122,7 +122,7 @@ public sealed partial class BedrockConnection : IEnchanter
         _enchantTable = (x, y, z);
         _lastEnchantInput = null;
         Inventory.Enchanter = this;
-        Send(InventoryPackets.ContainerOpen(WindowEnchanting, ContainerTypeEnchantment, x, y, z));
+        Send(OpenWindow(WindowEnchanting, ContainerTypeEnchantment, x, y, z));
     }
 
     /// <summary>After each inventory request: offer the options when the item in the table changed.</summary>
