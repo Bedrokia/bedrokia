@@ -14,6 +14,7 @@ using System.Security.Cryptography;
 using Bedrokia.Server;
 using Bedrokia.Server.Core;
 using Bedrokia.Server.Entities;
+using Bedrokia.Server.Events;
 using Bedrokia.Server.Game;
 using Bedrokia.Server.Network;
 
@@ -243,6 +244,29 @@ public class MobSystemTests
             server.Projectiles.Tick();
         Assert.Empty(server.Projectiles.All);
         Assert.True(server.World.GetBlock(8, Floor + 1, 12)!.IsAir, "the wall was blown up");
+    }
+
+    [Fact]
+    public void Every_mob_is_known_to_the_client_and_drops_real_items()
+    {
+        using var stream = typeof(MobKind).Assembly.GetManifestResourceStream("entity_identifiers.nbt")!;
+        using var buffer = new MemoryStream();
+        stream.CopyTo(buffer);
+        var known = System.Text.Encoding.UTF8.GetString(buffer.ToArray());
+        Assert.All(MobKind.ById.Values, kind =>
+        {
+            Assert.True(known.Contains(kind.Id), kind.Id);
+            Assert.All(kind.Loot.Select(l => l.Item).Concat(kind.RareLoot.Select(l => l.Item)), item => Assert.True(ItemStack.Of(item) is not null, item));
+        });
+    }
+
+    [Fact]
+    public void Nether_mobs_do_not_burn()
+    {
+        var (server, _) = Arena();
+        var blaze = server.Mobs.Spawn(MobKind.Blaze, 8.5, Floor, 8.5)!;
+        Assert.False(server.Mobs.Damage(blaze, 4, null, source: DamageSource.Lava()));
+        Assert.Equal(20, blaze.Health);
     }
 
     private static bool Dark(World world, int x, int y, int z, bool night, bool nether) =>
