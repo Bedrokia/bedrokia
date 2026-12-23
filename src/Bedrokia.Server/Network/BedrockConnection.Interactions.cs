@@ -89,6 +89,17 @@ public sealed partial class BedrockConnection
                 _server.BroadcastIn(World, Packets.LevelEvent(LevelEventClick, x, y, z, 0));
                 return true;
         }
+        if (name.EndsWith("_repeater") && block.States.TryGetValue("repeater_delay", out var delay))
+        {
+            _server.SetBlockAndUpdate(x, y, z, With(block, "repeater_delay", (Convert.ToInt32(delay) + 1) & 3), World);
+            return true;
+        }
+        if (name.EndsWith("_comparator"))
+        {
+            _server.SetBlockAndUpdate(x, y, z, Toggle(block, "output_subtract_bit"), World);
+            _server.BroadcastIn(World, Packets.LevelEvent(LevelEventClick, x, y, z, 0));
+            return true;
+        }
         if (name.EndsWith("_door") && name != "minecraft:iron_door")
         {
             var opened = Toggle(block, "open_bit");
@@ -106,12 +117,13 @@ public sealed partial class BedrockConnection
         }
         if (name.EndsWith("_button") && block.States.TryGetValue("button_pressed_bit", out var pressed) && Convert.ToInt32(pressed) == 0)
         {
-            _server.SetBlockAndUpdate(x, y, z, With(block, "button_pressed_bit", (byte)1), World);
+            var world = World; // the player may be in another one when it pops back
+            _server.SetBlockAndUpdate(x, y, z, With(block, "button_pressed_bit", (byte)1), world);
             _server.BroadcastIn(World, Packets.LevelEvent(LevelEventClick, x, y, z, 0));
             _server.Schedule(name.Contains("stone") || name.Contains("polished_blackstone") ? 20 : 30, () =>
             {
-                if (World.GetBlock(x, y, z) is { } now && now.Name == name)
-                    _server.SetBlockAndUpdate(x, y, z, With(now, "button_pressed_bit", (byte)0), World);
+                if (world.GetBlock(x, y, z) is { } now && now.Name == name)
+                    _server.SetBlockAndUpdate(x, y, z, With(now, "button_pressed_bit", (byte)0), world);
             });
             return true;
         }

@@ -37,14 +37,13 @@ public static class Walls
         static bool IsWire(BlockType? block) => block?.Name == "minecraft:redstone_wire";
         var up = new bool[4];
         var linked = new bool[4];
-        var openAbove = !BlockPhysics.IsSolid(get(x, y + 1, z));
+        var openAbove = !Redstone.Conducts(get(x, y + 1, z)); // glass does not cut wire: the same links as Redstone.Links
         for (var i = 0; i < 4; i++)
         {
             var (_, dx, dz) = Sides[i];
             var side = get(x + dx, y, z + dz);
-            var solid = BlockPhysics.IsSolid(side);
-            up[i] = solid && openAbove && IsWire(get(x + dx, y + 1, z + dz));
-            linked[i] = up[i] || IsWire(side) || IsRedstone(side, dx != 0) || !solid && IsWire(get(x + dx, y - 1, z + dz));
+            up[i] = openAbove && IsWire(get(x + dx, y + 1, z + dz));
+            linked[i] = up[i] || IsWire(side) || IsRedstone(side, dx != 0) || !Redstone.Conducts(side) && IsWire(get(x + dx, y - 1, z + dz));
         }
         var count = linked.Count(l => l);
         var states = new OrderedDictionary<string, object>(wire.States);

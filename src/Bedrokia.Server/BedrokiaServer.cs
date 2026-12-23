@@ -100,6 +100,7 @@ public sealed partial class BedrokiaServer
         world.Server = this;
         world.DroppedItems = new DroppedItems(world);
         world.Fluids = new Fluids(this, world);
+        world.Redstone = new Redstone(this, world);
         world.FallingBlocks = new FallingBlocks(this, world);
         Mobs.Load(world); // its animals appear when their chunks are loaded
         Vehicles.Load(world);

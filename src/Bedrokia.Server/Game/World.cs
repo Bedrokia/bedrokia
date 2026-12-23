@@ -60,6 +60,7 @@ public sealed class World
     // Items shown still in the air (BedrokiaServer.ShowItem): sent to whoever joins or enters this world.
     internal readonly Dictionary<long, (ItemStack Stack, float X, float Y, float Z)> ShownItems = [];
     public Fluids Fluids { get; internal set; } = null!;
+    internal Redstone? Redstone { get; set; }
     public Entities.FallingBlocks FallingBlocks { get; internal set; } = null!;
 
     /// <summary>Spawns a custom entity in this world.</summary>
@@ -178,11 +179,13 @@ public sealed class World
         var chunk = LoadedChunk(x >> 4, z >> 4);
         if (chunk is null || y is < Chunk.MinY or > Chunk.MaxY)
             return false;
+        var old = chunk.GetBlock(x & 15, y, z & 15);
         chunk.SetBlock(x & 15, y, z & 15, block);
         chunk.Dirty = true;
         // A block entity only lives with its block (furnace and lit furnace share one).
         if (chunk.GetBlockEntity(x & 15, y, z & 15) is { } entity && BlockEntity.For(block)?.Id != entity.Id)
             chunk.SetBlockEntity(x & 15, y, z & 15, null);
+        Redstone?.Changed(x, y, z, old, block); // here, so that every way to change a block counts
         return true;
     }
 

@@ -26,8 +26,8 @@ public static class Support
         "torchflower", "pitcher_plant", "sunflower", "lilac", "rose_bush", "peony", "wheat", "carrots", "potatoes", "beetroot",
         "pumpkin_stem", "melon_stem", "nether_wart", "sweet_berry_bush", "brown_mushroom", "red_mushroom", "crimson_fungus",
         "warped_fungus", "crimson_roots", "warped_roots", "nether_sprouts", "snow_layer", "rail", "golden_rail", "detector_rail",
-        "activator_rail", "redstone_wire", "torch", "soul_torch", "redstone_torch", "copper_torch", "lever", "stone_pressure_plate",
-        "wooden_pressure_plate", "light_weighted_pressure_plate", "heavy_weighted_pressure_plate", "repeater", "comparator",
+        "activator_rail", "redstone_wire", "torch", "soul_torch", "redstone_torch", "unlit_redstone_torch", "copper_torch", "lever",
+        "unpowered_repeater", "powered_repeater", "unpowered_comparator", "powered_comparator",
         "flower_pot", "sea_pickle", "pink_petals", "wildflowers", "leaf_litter", "short_dry_grass", "tall_dry_grass", "bush",
         "firefly_bush", "cactus_flower", "frog_spawn", "waterlily",
     }.ToFrozenSet();
@@ -59,9 +59,11 @@ public static class Support
         // A torch on a wall, a hanging lantern... only the ones standing on the ground are checked.
         if (block.States.GetValueOrDefault("torch_facing_direction") is string facing && facing is not ("top" or "unknown"))
             return false;
+        if (block.States.GetValueOrDefault("lever_direction") is string lever && !lever.StartsWith("up_"))
+            return false; // on a wall or a ceiling
         if (block.Name.EndsWith("_carpet") || block.Name == "minecraft:moss_carpet")
             return below.IsAir;
-        if (!OnGround.Contains(name) && !block.Name.EndsWith("_sapling") && !block.Name.EndsWith("_door"))
+        if (!OnGround.Contains(name) && !block.Name.EndsWith("_sapling") && !block.Name.EndsWith("_door") && !block.Name.EndsWith("_pressure_plate"))
             return false;
         if (name == "waterlily")
             return below.Name is not ("minecraft:water" or "minecraft:flowing_water" or "minecraft:ice");

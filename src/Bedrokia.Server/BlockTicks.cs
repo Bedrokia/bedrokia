@@ -111,6 +111,7 @@ public sealed partial class BedrokiaServer
         foreach (var world in Worlds)
         {
             world.Fluids.Tick();
+            world.Redstone?.Tick();
             RandomTicks(world);
         }
         TickTnt();
