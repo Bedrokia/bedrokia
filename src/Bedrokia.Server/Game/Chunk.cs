@@ -33,6 +33,7 @@ public sealed class Chunk
     private readonly byte[]?[] _subChunkCache = new byte[Sections][];
     private readonly byte[] _biomes = new byte[256];
     private byte[]? _networkPayload;
+    private byte[]? _networkBatch;
     private uint _networkSubChunks;
 
     /// <summary>Active players having this chunk loaded and watching its block updates.</summary>
@@ -63,6 +64,7 @@ public sealed class Chunk
         else
             BlockEntities[key] = entity;
         _networkPayload = null;
+        _networkBatch = null;
         Dirty = true;
     }
 
@@ -115,6 +117,7 @@ public sealed class Chunk
         section[Index(x, y, z)] = block.Id;
         _subChunkCache[sectionIdx] = null;
         _networkPayload = null;
+        _networkBatch = null;
         Dirty = true;
     }
 
@@ -124,6 +127,7 @@ public sealed class Chunk
     {
         _biomes[(x << 4) | z] = biome;
         _networkPayload = null;
+        _networkBatch = null;
         Dirty = true;
     }
 
@@ -215,6 +219,20 @@ public sealed class Chunk
         _networkSubChunks = (uint)count;
         _networkPayload = writer.ToArray();
         return (_networkSubChunks, _networkPayload);
+    }
+
+    /// <summary>
+    /// The LevelChunk packet as a compressed batch, ready to send (cached until the chunk changes): compressing is
+    /// most of the cost of sending a chunk, and the result is the same for every player.
+    /// </summary>
+    public byte[] NetworkBatch(int dimension)
+    {
+        if (_networkBatch is not null)
+            return _networkBatch;
+        var (count, payload) = NetworkPayload(dimension == 1);
+        var codec = new BatchCodec(withHeader: false);
+        codec.EnableCompression(BedrockConnection.CompressionThreshold);
+        return _networkBatch = codec.Encode(Packets.LevelChunk(X, Z, count, payload, dimension));
     }
 
     private static bool IsEmpty(ushort[]? section) => section is null || Array.TrueForAll(section, id => id == 0);

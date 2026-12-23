@@ -26,7 +26,7 @@ public sealed partial class BedrockConnection
 {
     private enum Stage { NetworkSettings, Login, Handshake, ResourcePacks, ChunkRadius, Spawning, InGame, Closed }
 
-    private const ushort CompressionThreshold = 256;
+    internal const ushort CompressionThreshold = 256;
     public const float EyeHeight = 1.62f;
     private const double MaxReach = 12;
 
@@ -41,6 +41,8 @@ public sealed partial class BedrockConnection
     private bool _hasPendingMovement;
     private float _pendingPitch, _pendingYaw, _pendingX, _pendingY, _pendingZ;
     private readonly List<byte[]> _pendingOutgoing = [];
+    // Batches ready to send, shared by several players, and how many packets of _pendingOutgoing go before each.
+    private readonly List<(int Before, byte[] Batch)> _pendingBatches = [];
 
     internal BedrockConnection(BedrokiaServer server, IGameTransport transport, long entityId)
     {
@@ -180,6 +182,7 @@ public sealed partial class BedrockConnection
         _sentChunks.Clear();
         _requestedChunks.Clear();
         _pendingOutgoing.Clear();
+        _pendingBatches.Clear();
         CloseAllForms(FormCancelReason.Disconnected);
         DduiSession.CloseAll();
     }
@@ -1636,10 +1639,17 @@ public sealed partial class BedrockConnection
             return; // out of sight meanwhile
         _sentChunks.Add(key);
         chunk.Viewers.Add(this);
-        var (count, payload) = chunk.NetworkPayload(world.Dimension == 1);
-        Send(Packets.LevelChunk(chunk.X, chunk.Z, count, payload, world.Dimension));
+        if (_server.Events.HasDataPacketSend) // plugins see, and may change, the packet itself
+        {
+            var (count, payload) = chunk.NetworkPayload(world.Dimension == 1);
+            Send(Packets.LevelChunk(chunk.X, chunk.Z, count, payload, world.Dimension));
+        }
+        else if (_stage == Stage.InGame && _server.IsTicking)
+            _pendingBatches.Add((_pendingOutgoing.Count, chunk.NetworkBatch(world.Dimension)));
+        else
+            _transport.Send(chunk.NetworkBatch(world.Dimension));
         // Players standing in this chunk: their movements were not sent while it was out of sight.
-        foreach (var other in _server.Players)
+        foreach (var other in _server.PlayersStandingIn(world, chunk.X, chunk.Z))
             if (other != this && other.IsInGame && other.World == world && other.ChunkPosition == (chunk.X, chunk.Z))
                 Send(other.MovePacket(teleport: true));
         TrySpawn();
@@ -1695,24 +1705,35 @@ public sealed partial class BedrockConnection
     internal void FlushOutgoing()
     {
         // The buffer belongs to the tick thread; outside a tick it is already empty.
-        if (!_server.IsTicking || _pendingOutgoing.Count == 0 || _stage == Stage.Closed)
+        if (!_server.IsTicking || (_pendingOutgoing.Count == 0 && _pendingBatches.Count == 0) || _stage == Stage.Closed)
             return;
 
         try
         {
-            // At most MaxPacketsPerBatch per batch: the proxy (and PocketMine) refuse bigger ones and drop the player
-            // (a tick sending many chunks or blocks went over).
-            const int max = BatchCodec.MaxPacketsPerBatch;
-            for (var start = 0; start < _pendingOutgoing.Count; start += max)
+            var sent = 0;
+            foreach (var (before, batch) in _pendingBatches) // the order of the packets is kept
             {
-                var batch = _codec.EncodeBatch(_pendingOutgoing.Count <= max ? _pendingOutgoing : _pendingOutgoing.GetRange(start, Math.Min(max, _pendingOutgoing.Count - start)));
-                if (batch.Length > 0)
-                    _transport.Send(batch);
+                SendPending(sent, before);
+                sent = before;
+                _transport.Send(batch);
             }
+            SendPending(sent, _pendingOutgoing.Count);
         }
         finally
         {
             _pendingOutgoing.Clear();
+            _pendingBatches.Clear();
+        }
+    }
+
+    private void SendPending(int start, int end)
+    {
+        // At most MaxPacketsPerBatch per batch: the proxy (and PocketMine) refuse bigger ones and drop the player
+        // (a tick sending many chunks or blocks went over).
+        for (; start < end; start += BatchCodec.MaxPacketsPerBatch)
+        {
+            var count = Math.Min(BatchCodec.MaxPacketsPerBatch, end - start);
+            _transport.Send(_codec.EncodeBatch(count == _pendingOutgoing.Count ? _pendingOutgoing : _pendingOutgoing.GetRange(start, count)));
         }
     }
 
