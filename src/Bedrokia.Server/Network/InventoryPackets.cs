@@ -30,7 +30,9 @@ internal static class InventoryPackets
 
     public const byte InteractOpenInventory = 6;
     public const byte ContainerTypeInventory = 0xFF, ContainerTypeWorkbench = 1, ContainerTypeAnvil = 5, ContainerTypeGrindstone = 26, ContainerTypeStonecutter = 29;
-    public const byte WindowCraftingTable = 1, WindowAnvil = 4, WindowGrindstone = 5, WindowStonecutter = 6;
+    public const byte WindowCraftingTable = 1, WindowAnvil = 4, WindowGrindstone = 5, WindowStonecutter = 6,
+        WindowSmithing = 7, WindowLoom = 8;
+    public const byte ContainerTypeLoom = 24, ContainerTypeSmithing = 33;
 
     public static byte[] ContainerOpen(byte windowId, byte type, int x, int y, int z, long entityId = -1) =>
         new BedrockWriter().VarUInt32(ContainerOpenId).Byte(windowId).Byte(type)

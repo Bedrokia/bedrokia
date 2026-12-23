@@ -180,10 +180,28 @@ public sealed class World
             return false;
         chunk.SetBlock(x & 15, y, z & 15, block);
         chunk.Dirty = true;
+        if (chunk.IsWaterlogged(x & 15, y, z & 15) && !Fluids.Waterloggable(block))
+        {
+            chunk.SetWaterlogged(x & 15, y, z & 15, false);
+            Server?.WaterReleased(this, x, y, z);
+        }
         // A block entity only lives with its block (furnace and lit furnace share one).
         if (chunk.GetBlockEntity(x & 15, y, z & 15) is { } entity && BlockEntity.For(block)?.Id != entity.Id)
             chunk.SetBlockEntity(x & 15, y, z & 15, null);
         return true;
+    }
+
+    /// <summary>A water source in the same place as the block.</summary>
+    public bool IsWaterlogged(int x, int y, int z) => LoadedChunk(x >> 4, z >> 4)?.IsWaterlogged(x & 15, y, z & 15) == true;
+
+    internal void SetWaterlogged(int x, int y, int z, bool water) => LoadedChunk(x >> 4, z >> 4)?.SetWaterlogged(x & 15, y, z & 15, water);
+
+    /// <summary>The loaded chunks that hold hoppers.</summary>
+    internal IEnumerable<Chunk> HopperChunks()
+    {
+        foreach (var (_, lazy) in _chunks)
+            if (lazy.IsValueCreated && lazy.Value.IsCompletedSuccessfully && lazy.Value.Result is { HasHoppers: true } chunk)
+                yield return chunk;
     }
 
     public BlockEntity? GetBlockEntity(int x, int y, int z) => LoadedChunk(x >> 4, z >> 4)?.GetBlockEntity(x & 15, y, z & 15);

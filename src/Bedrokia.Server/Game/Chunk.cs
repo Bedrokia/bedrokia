@@ -62,6 +62,29 @@ public sealed class Chunk
             BlockEntities.Remove(key);
         else
             BlockEntities[key] = entity;
+        if (entity?.Id == "Hopper")
+            _hoppers.Add(key);
+        else
+            _hoppers.Remove(key);
+        _networkPayload = null;
+        Dirty = true;
+    }
+
+    // Blocks with a water source in the same place (fences, stairs, chests under water...), by packed local position.
+    private HashSet<long>? _water;
+
+    /// <summary>Hoppers of this chunk: the tick looks only at them.</summary>
+    internal IEnumerable<long> Hoppers => _hoppers;
+    internal bool HasHoppers => _hoppers.Count > 0;
+    private readonly HashSet<long> _hoppers = [];
+
+    public bool IsWaterlogged(int x, int y, int z) => _water is not null && _water.Contains(BlockPos.Pack(x, y, z));
+
+    public void SetWaterlogged(int x, int y, int z, bool water)
+    {
+        if (y is < MinY or > MaxY || !(water ? (_water ??= []).Add(BlockPos.Pack(x, y, z)) : _water?.Remove(BlockPos.Pack(x, y, z)) == true))
+            return;
+        _subChunkCache[(y - MinY) >> 4] = null;
         _networkPayload = null;
         Dirty = true;
     }
@@ -169,8 +192,11 @@ public sealed class Chunk
                 else
                 {
                     var secWriter = new BedrockWriter(2048);
-                    secWriter.Byte(9).Byte(1).Byte(unchecked((byte)((nether ? 0 : MinY >> 4) + s)));
+                    var water = WaterIn(secIdx);
+                    secWriter.Byte(9).Byte(water is null ? (byte)1 : (byte)2).Byte(unchecked((byte)((nether ? 0 : MinY >> 4) + s)));
                     WriteStorage(secWriter, section, id => unchecked((int)Blocks.ById(id).NetworkId));
+                    if (water is not null) // second layer
+                        WriteStorage(secWriter, water, id => unchecked((int)Blocks.ById(id).NetworkId));
                     var secBytes = secWriter.ToArray();
                     _subChunkCache[secIdx] = secBytes;
                     writer.Bytes(secBytes);
@@ -215,6 +241,20 @@ public sealed class Chunk
         _networkSubChunks = (uint)count;
         _networkPayload = writer.ToArray();
         return (_networkSubChunks, _networkPayload);
+    }
+
+    private ushort[]? WaterIn(int section)
+    {
+        if (_water is null || _water.Count == 0)
+            return null;
+        ushort[]? layer = null;
+        foreach (var packed in _water)
+        {
+            var (x, y, z) = BlockPos.Unpack(packed);
+            if ((y - MinY) >> 4 == section)
+                (layer ??= new ushort[4096])[Index(x, y, z)] = Fluids.Source("water").Id;
+        }
+        return layer;
     }
 
     private static bool IsEmpty(ushort[]? section) => section is null || Array.TrueForAll(section, id => id == 0);
@@ -325,6 +365,10 @@ public sealed class Chunk
                 w.Write((byte)bz);
                 entity.Write(w);
             }
+            // Waterlogged blocks (absent from saves of older versions).
+            w.Write(_water?.Count ?? 0);
+            foreach (var packed in _water ?? [])
+                w.Write(packed);
         }
         using var output = new MemoryStream();
         output.Write(SaveMagic);
@@ -377,8 +421,18 @@ public sealed class Chunk
             for (var i = 0; i < entities; i++)
             {
                 var (bx, by, bz) = (r.ReadByte(), r.ReadInt16(), r.ReadByte());
-                chunk.BlockEntities[BlockPos.Pack(bx, by, bz)] = BlockEntity.Read(r);
+                chunk.SetBlockEntity(bx, by, bz, BlockEntity.Read(r));
             }
+            try
+            {
+                for (var i = r.ReadInt32(); i > 0; i--)
+                    (chunk._water ??= []).Add(r.ReadInt64());
+            }
+            catch (EndOfStreamException)
+            {
+                // Saved by an older version.
+            }
+            chunk.Dirty = false; // as read
         }
         catch (EndOfStreamException e)
         {

@@ -29,7 +29,11 @@ public sealed class BlockEntity(string id, int slots)
     /// <summary>Bed colour (0 white .. 15 black, Bedrock dye order).</summary>
     public byte Colour { get; set; } = 14; // red
 
+    /// <summary>NBT of its own, saved and sent as it is: sign texts, the pattern of a banner, the other half of a double chest.</summary>
+    public OrderedDictionary<string, object> Data { get; private init; } = [];
+
     // Furnaces: ticks cooked so far, fuel ticks left and the total of the current fuel.
+    // Brewing stands: ticks left to brew, brews left and the total of the current blaze powder.
     public int CookTicks, BurnTicks, BurnDuration;
 
     // Custom blocks that work as furnaces (plugins, e.g. AntaCore's tiered furnaces): their cooking speed.
@@ -56,8 +60,29 @@ public sealed class BlockEntity(string id, int slots)
             "blast_furnace" or "lit_blast_furnace" => new BlockEntity("BlastFurnace", 3),
             "smoker" or "lit_smoker" => new BlockEntity("Smoker", 3),
             "bed" => new BlockEntity("Bed", 0),
+            "hopper" => new BlockEntity("Hopper", 5),
+            "dispenser" => new BlockEntity("Dispenser", 9),
+            "dropper" => new BlockEntity("Dropper", 9),
+            "brewing_stand" => new BlockEntity("BrewingStand", 5),
+            "standing_banner" or "wall_banner" => new BlockEntity("Banner", 0),
+            var n when n.EndsWith("shulker_box") => new BlockEntity("ShulkerBox", 27),
+            var n when n.EndsWith("hanging_sign") => new BlockEntity("HangingSign", 0),
+            var n when n.EndsWith("standing_sign") || n.EndsWith("wall_sign") => new BlockEntity("Sign", 0),
             _ => null,
         };
+
+    /// <summary>Whether a player or a hopper may put <paramref name="stack"/> in this slot of a container.</summary>
+    public static bool Accepts(string kind, int slot, ItemStack stack) => kind switch
+    {
+        "ShulkerBox" => !stack.Type.Name.EndsWith("shulker_box"),
+        "BrewingStand" => slot switch
+        {
+            0 => Brewing.IsIngredient(stack),
+            4 => stack.Type.Name == "minecraft:blaze_powder",
+            _ => Brewing.IsBottle(stack),
+        },
+        _ => true,
+    };
 
     /// <summary>What the client receives (no contents: those are sent when the container is opened).</summary>
     public OrderedDictionary<string, object> NetworkNbt(int x, int y, int z)
@@ -67,12 +92,15 @@ public sealed class BlockEntity(string id, int slots)
             nbt["color"] = Colour;
         if (Id == "Chest")
             nbt["Findable"] = (byte)0;
+        foreach (var (key, value) in Data)
+            nbt[key] = value;
         return nbt;
     }
 
     internal void Write(BinaryWriter w)
     {
-        w.Write(Id);
+        // After the id, so that chunks saved before it existed still load.
+        w.Write(Data.Count == 0 ? Id : Id + '\0' + Convert.ToBase64String(Nbt.Write(Data, network: false)));
         w.Write(Items?.Size ?? 0);
         w.Write(Colour);
         w.Write(CookTicks);
@@ -83,8 +111,10 @@ public sealed class BlockEntity(string id, int slots)
 
     internal static BlockEntity Read(BinaryReader r)
     {
-        var entity = new BlockEntity(r.ReadString(), r.ReadInt32())
+        var id = r.ReadString().Split('\0');
+        var entity = new BlockEntity(id[0], r.ReadInt32())
         {
+            Data = id.Length > 1 ? Nbt.ReadAll(Convert.FromBase64String(id[1]), network: false)[0] : [],
             Colour = r.ReadByte(),
             CookTicks = r.ReadInt32(),
             BurnTicks = r.ReadInt32(),

@@ -33,6 +33,15 @@ public sealed class PlayerInventory
     private const byte ContainerStonecutterInput = 53, ContainerStonecutterResultPreview = 54;
     public const int StonecutterInputSlot = 3;
 
+    private const byte ContainerSmithingInput = 3, ContainerSmithingMaterial = 4, ContainerSmithingTemplate = 61;
+    public const int SmithingInputSlot = 51, SmithingMaterialSlot = 52, SmithingTemplateSlot = 53;
+
+    private const byte ContainerLoomInput = 41, ContainerLoomDye = 42, ContainerLoomMaterial = 43;
+    public const int LoomInputSlot = 9, LoomDyeSlot = 10, LoomMaterialSlot = 11;
+
+    // Brewing stand: 0 ingredient, 1-3 bottles, 4 blaze powder.
+    private const byte ContainerBrewingInput = 9, ContainerBrewingResult = 10, ContainerBrewingFuel = 11, ContainerShulkerBox = 30;
+
     private const int CreatedOutputSlot = 50;
     private const int RememberedRequests = 64;
 
@@ -112,6 +121,10 @@ public sealed class PlayerInventory
     public bool StonecutterOpen { get; set; }
     public (int X, int Y, int Z)? StonecutterPos { get; set; }
 
+    /// <summary>The open smithing table or loom, or null.</summary>
+    public (int X, int Y, int Z)? SmithingPos { get; set; }
+    public (int X, int Y, int Z)? LoomPos { get; set; }
+
     private const byte ContainerEnchantingInput = 22, ContainerEnchantingMaterial = 23;
     public const int EnchantInputSlot = 14, EnchantLapisSlot = 15;
 
@@ -123,6 +136,7 @@ public sealed class PlayerInventory
     public Action? AnvilUsed { get; set; }
 
     private sealed record AnvilCraft(int FilterIndex) : Op;
+    private sealed record LoomCraft(string Pattern, int Times) : Op;
     private readonly List<string> _filters = [];
 
     /// <summary>Called with the reason when a request is refused (for the server log).</summary>
@@ -270,9 +284,7 @@ public sealed class PlayerInventory
             case 16:
                 return new GrindstoneCraft(r.Int32(), r.Byte(), r.VarInt32());
             case 17:
-                r.String();
-                r.Byte();
-                return new Unsupported("loom");
+                return new LoomCraft(r.String(), r.Byte());
             case 18: // craft reserved (1.26.60)
                 r.String();
                 r.Byte();
@@ -319,10 +331,13 @@ public sealed class PlayerInventory
         ContainerOffhand => (Offhand, 0),
         ContainerCursor or ContainerCreatedOutput or ContainerCraftingInput or ContainerEnchantingInput or ContainerEnchantingMaterial
             or ContainerGrindstoneInput or ContainerGrindstoneAdditional or ContainerGrindstoneResultPreview
-            or ContainerStonecutterInput or ContainerStonecutterResultPreview => (Ui, slot.Slot),
+            or ContainerStonecutterInput or ContainerStonecutterResultPreview
+            or ContainerSmithingInput or ContainerSmithingMaterial or ContainerSmithingTemplate
+            or ContainerLoomInput or ContainerLoomDye or ContainerLoomMaterial => (Ui, slot.Slot),
         ContainerAnvilInput or ContainerAnvilMaterial when AnvilUsed is not null || AnvilOpen => (Ui, slot.Slot),
         // The open chest, barrel or ender chest; furnaces: ingredient 0, fuel 1, result 2.
-        ContainerLevelEntity or ContainerBarrel when OpenContainer is { } open => (open.Items, slot.Slot),
+        ContainerLevelEntity or ContainerBarrel or ContainerShulkerBox when OpenContainer is { } open => (open.Items, slot.Slot),
+        ContainerBrewingInput or ContainerBrewingResult or ContainerBrewingFuel when OpenContainer is { Kind: "BrewingStand" } open => (open.Items, slot.Slot),
         ContainerFurnaceIngredient or ContainerBlastFurnaceIngredient or ContainerSmokerIngredient when OpenContainer is { } open => (open.Items, 0),
         ContainerFurnaceFuel when OpenContainer is { } open => (open.Items, 1),
         ContainerFurnaceResult when OpenContainer is { } open => (open.Items, 2),
@@ -359,6 +374,10 @@ public sealed class PlayerInventory
                 if (!armorEvs.OnPlayerArmorChange(armorEv)) throw new InvalidOperationException("armor change cancelled");
                 stack = armorEv.NewItem;
             }
+            // Shulker boxes do not nest, and a brewing stand takes only bottles, ingredients and blaze powder.
+            if (stack is not null && stack != at.Inventory[at.Slot] && OpenContainer is { } box && at.Inventory == box.Items
+                && !BlockEntity.Accepts(box.Kind, at.Slot, stack))
+                throw new InvalidOperationException($"{stack.Type.Name} does not go in slot {at.Slot} of a {box.Kind}");
             at.Inventory[at.Slot] = stack;
             changes[(slot.Container, slot.Slot)] = at;
             current[at] = stack?.NetworkId ?? 0;
@@ -634,6 +653,40 @@ public sealed class PlayerInventory
                         CreateResult(calc.Result);
                         break;
                     }
+                    case Craft c when SmithingPos is { } table && Recipes.ByNetworkId(c.RecipeId) is { Block: "smithing_table" } recipe:
+                    {
+                        if (Ui[SmithingInputSlot] is not { } input || Ui[SmithingMaterialSlot] is not { } material || Ui[SmithingTemplateSlot] is not { } template
+                            || !recipe.Inputs[0].Matches(input) || !recipe.Inputs[1].Matches(material) || !recipe.Inputs[2].Matches(template))
+                            throw new InvalidOperationException("missing smithing ingredient");
+                        var result = Recipes.SmithingResult(recipe, input, material, template);
+                        if (Player is not null)
+                        {
+                            var smithingEv = new SmithingUseEvent(Player, input, result);
+                            if (Player.Server.Events.HasSmithingUse && !Player.Server.Events.OnSmithingUse(smithingEv))
+                                throw new InvalidOperationException("smithing cancelled");
+                            result = smithingEv.Result;
+                            Player.Server.PlaySound("smithing_table.use", table.X + 0.5, table.Y + 0.5, table.Z + 0.5, Player.World);
+                        }
+                        Take(ContainerSmithingInput, Ui, SmithingInputSlot, 1);
+                        Take(ContainerSmithingMaterial, Ui, SmithingMaterialSlot, 1);
+                        Take(ContainerSmithingTemplate, Ui, SmithingTemplateSlot, 1);
+                        CreateResult(result);
+                        break;
+                    }
+                    case LoomCraft l when LoomPos is { } loom:
+                    {
+                        var times = Math.Max(1, l.Times);
+                        if (Loom.Apply(Ui[LoomInputSlot], Ui[LoomDyeSlot], Ui[LoomMaterialSlot], l.Pattern) is not { } banner
+                            || Ui[LoomInputSlot]!.Count < times || Ui[LoomDyeSlot]!.Count < times)
+                            throw new InvalidOperationException($"the loom cannot make the pattern '{l.Pattern}'");
+                        Take(ContainerLoomInput, Ui, LoomInputSlot, times);
+                        Take(ContainerLoomDye, Ui, LoomDyeSlot, times);
+                        Player?.Server.PlaySound("block.loom.use", loom.X + 0.5, loom.Y + 0.5, loom.Z + 0.5, Player.World);
+                        CreateResult(banner.Split(times));
+                        break;
+                    }
+                    case LoomCraft:
+                        throw new InvalidOperationException("no loom is open");
                     case Craft c when StonecutterOpen && Recipes.ByNetworkId(c.RecipeId) is { Block: "stonecutter" } recipe && c.Times >= 1:
                     {
                         var input = Ui[StonecutterInputSlot] ?? throw new InvalidOperationException("nothing in stonecutter input");
@@ -787,13 +840,17 @@ public sealed class PlayerInventory
         GrindstonePos = null;
         StonecutterOpen = false;
         StonecutterPos = null;
+        SmithingPos = null;
+        LoomPos = null;
         Ui[CreatedOutputSlot] = null;
         foreach (var slot in Enumerable.Range(SmallGridOffset, LargeGridOffset + LargeGridSize - SmallGridOffset)
             .Prepend(0)
             .Append(EnchantInputSlot).Append(EnchantLapisSlot)
             .Append(AnvilInputSlot).Append(AnvilMaterialSlot)
             .Append(GrindstoneFirstInputSlot).Append(GrindstoneSecondInputSlot)
-            .Append(StonecutterInputSlot))
+            .Append(StonecutterInputSlot)
+            .Append(SmithingInputSlot).Append(SmithingMaterialSlot).Append(SmithingTemplateSlot)
+            .Append(LoomInputSlot).Append(LoomDyeSlot).Append(LoomMaterialSlot))
         {
             if (Ui[slot] is not { } stack)
                 continue;

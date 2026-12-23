@@ -306,8 +306,9 @@ public static class Packets
     }
 
     /// <summary>Flags: 1 = update neighbours, 2 = network.</summary>
-    public static byte[] UpdateBlock(int x, int y, int z, uint networkBlockId) => Begin(PacketId.UpdateBlock)
-        .BlockPos(x, y, z).VarUInt32(networkBlockId).VarUInt32(3).VarUInt32(0)
+    /// <param name="layer">0: the block; 1: the water in the same place (waterlogging).</param>
+    public static byte[] UpdateBlock(int x, int y, int z, uint networkBlockId, uint layer = 0) => Begin(PacketId.UpdateBlock)
+        .BlockPos(x, y, z).VarUInt32(networkBlockId).VarUInt32(3).VarUInt32(layer)
         .ToArray();
 
     public static byte[] RemoveActor(long entityId) => Begin(PacketId.RemoveActor).VarInt64(entityId).ToArray();
