@@ -196,6 +196,7 @@ public sealed class World
         // A block entity only lives with its block (furnace and lit furnace share one).
         if (chunk.GetBlockEntity(x & 15, y, z & 15) is { } entity && BlockEntity.For(block)?.Id != entity.Id)
         {
+            Server?.PayFurnaceExperience(entity, x + 0.5, y + 0.5, z + 0.5, this);
             if (entity.Items is not null)
                 Server?.CloseContainerFor((x, y, z), this);
             var pair = PairOf(entity, y);

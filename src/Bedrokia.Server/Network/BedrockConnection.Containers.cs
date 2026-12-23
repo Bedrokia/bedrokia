@@ -74,6 +74,14 @@ public sealed partial class BedrockConnection
         return true;
     }
 
+    // The furnace this player looks into, in its own window or a plugin's, pays the experience it holds.
+    internal void TakeFurnaceExperience()
+    {
+        var entity = _menu?.Furnace ?? (OpenCart is null && _menu is null && OpenContainerAt is var (x, y, z) ? World.GetBlockEntity(x, y, z) : null);
+        if (entity is { Id: "Furnace" or "BlastFurnace" or "Smoker" })
+            _server.PayFurnaceExperience(entity, Position.X, Position.Y - EyeHeight, Position.Z, World);
+    }
+
     /// <summary>The hopper or chest minecart, or chest boat, this player looks into, or null.</summary>
     internal Entities.Vehicle? OpenCart { get; private set; }
 

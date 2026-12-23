@@ -162,6 +162,7 @@ public sealed partial class BedrokiaServer
                             goto skipSmelt;
                         result = cookEv.Output;
                     }
+                    EarnFurnaceExperience(furnace, Smelting.Result(furnace.Id, input!)!);
                     input!.SetCount(input.Count - 1);
                     items[0] = input.Count > 0 ? input : null;
                     if (output is null)

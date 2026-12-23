@@ -806,6 +806,10 @@ public sealed class PlayerInventory
 
         foreach (var stack in dropped)
             drop(stack);
+        // The result slot of a furnace gave something: its experience comes with it.
+        if (OpenContainer is { } furnace && before.TryGetValue((furnace.Items, 2), out var had) && had.Stack is not null
+            && (furnace.Items[2] is not { } left || left != had.Stack || left.Count < had.Count))
+            Player?.TakeFurnaceExperience();
         var result = changes.ToDictionary(c => (c.Value.Inventory, c.Value.Slot), c => c.Value.Inventory[c.Value.Slot]?.NetworkId ?? 0);
         _results[requestId] = result;
         _resultOrder.Enqueue(requestId);
