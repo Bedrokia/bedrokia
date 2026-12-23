@@ -110,7 +110,8 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
             case "redstone_lamp" or "lit_redstone_lamp": return new(Kind.Lamp, true, Level: name == "lit_redstone_lamp" ? 15 : 0);
             case "tnt": return new(Kind.Tnt, false);
             case "lectern": return new(Kind.Block, false, Level: On("powered_bit"));
-            case "noteblock" or "bell": return new(Kind.Note, true);
+            case "noteblock": return new(Kind.Note, true);
+            case "bell": return new(Kind.Note, false); // not a whole cube: power stops there, and nobody suffocates in it
             case "golden_rail" or "activator_rail": return new(Kind.Rail, false, Level: On("rail_data_bit"));
             case "dispenser" or "dropper" or "crafter": return new(Kind.Dispenser, true, Level: On("triggered_bit"));
             case "hopper": return new(Kind.Hopper, false, Level: On("toggle_bit"));
