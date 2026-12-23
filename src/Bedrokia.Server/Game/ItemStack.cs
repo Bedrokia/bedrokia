@@ -152,12 +152,15 @@ public sealed class ItemStack
             "diamond_sword" or "diamond_shovel" or "diamond_pickaxe" or "diamond_axe" or "diamond_hoe" => 1561,
             "netherite_sword" or "netherite_shovel" or "netherite_pickaxe" or "netherite_axe" or "netherite_hoe" => 2031,
 
+            "copper_sword" or "copper_shovel" or "copper_pickaxe" or "copper_axe" or "copper_hoe" or "copper_spear" => 190,
+
             "leather_helmet" => 55, "leather_chestplate" => 80, "leather_leggings" => 75, "leather_boots" => 65,
             "chainmail_helmet" => 165, "chainmail_chestplate" => 240, "chainmail_leggings" => 225, "chainmail_boots" => 195,
             "iron_helmet" => 165, "iron_chestplate" => 240, "iron_leggings" => 225, "iron_boots" => 195,
             "golden_helmet" => 77, "golden_chestplate" => 112, "golden_leggings" => 105, "golden_boots" => 91,
             "diamond_helmet" => 363, "diamond_chestplate" => 528, "diamond_leggings" => 495, "diamond_boots" => 429,
             "netherite_helmet" => 407, "netherite_chestplate" => 592, "netherite_leggings" => 555, "netherite_boots" => 481,
+            "copper_helmet" => 121, "copper_chestplate" => 176, "copper_leggings" => 165, "copper_boots" => 143,
             "turtle_helmet" => 275,
 
             "bow" => 384, "crossbow" => 465, "trident" => 250, "shield" => 336,

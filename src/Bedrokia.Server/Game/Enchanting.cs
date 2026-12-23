@@ -169,7 +169,7 @@ public static class Enchanting
             return 0;
         return name.Split('_')[0] switch
         {
-            "wooden" => 15, "stone" => 5, "iron" => armour ? 9 : 14, "golden" => armour ? 25 : 22, "diamond" => 10,
+            "wooden" => 15, "stone" => 5, "copper" => armour ? 8 : 13, "iron" => armour ? 9 : 14, "golden" => armour ? 25 : 22, "diamond" => 10,
             "netherite" => 15, "leather" => 15, "chainmail" => 12, "turtle" => 9, _ => 1,
         };
     }
