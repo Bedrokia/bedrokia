@@ -802,6 +802,7 @@ public sealed partial class BedrockConnection
                         _server.Events.OnPlayerToggleAction(new PlayerToggleActionEvent(this, ToggleActionType.Jump, true));
                     break;
                 case InputFlagMissedSwing: missedSwing = true; break;
+                case 6 when Riding is Entities.Mob mount: mount.DriveUp = 1; break; // InputFlagJumping
                 case InputFlagVerticalCollision: _onGround = true; break;
                 case InputFlagStartFlying:
                     if (!_flying)

@@ -286,7 +286,7 @@ public sealed partial class MobManager
     private static bool TamedByRiding(MobKind kind) => kind == MobKind.Horse || kind == MobKind.Donkey || kind == MobKind.Mule;
 
     // Who owns it, kept in the save: the account when there is one, else the name.
-    private static string OwnerKey(BedrockConnection player) => player.Identity?.Xuid is { Length: > 0 } xuid ? xuid : player.Name;
+    internal static string OwnerKey(BedrockConnection player) => player.Identity?.Xuid is { Length: > 0 } xuid ? xuid : player.Name;
 
     private BedrockConnection? OwnerOf(Mob mob)
     {

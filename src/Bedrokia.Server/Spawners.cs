@@ -56,8 +56,12 @@ public sealed partial class BedrokiaServer
 
     private void TickSpawner(World world, int x, int y, int z)
     {
-        if (world.GetBlockEntity(x, y, z) is { Id: "MobSpawner" } entity)
-            TickMobSpawner(world, x, y, z, entity);
+        switch (world.GetBlockEntity(x, y, z))
+        {
+            case { Id: "MobSpawner" } entity: TickMobSpawner(world, x, y, z, entity); break;
+            case { Id: "TrialSpawner" } entity: TickTrialSpawner(world, x, y, z, entity); break;
+            case { Id: "Vault" } entity: TickVault(world, x, y, z, entity); break;
+        }
     }
 
     private void TickMobSpawner(World world, int x, int y, int z, BlockEntity entity)
@@ -83,6 +87,8 @@ public sealed partial class BedrokiaServer
     /// <summary>Gives a spawner its mob (spawn egg); false when it has that one already or is not a spawner.</summary>
     public bool SetSpawner(World world, int x, int y, int z, MobKind kind)
     {
+        if (world.GetBlock(x, y, z)?.Name == "minecraft:trial_spawner")
+            return SetTrialSpawner(world, x, y, z, kind);
         if (world.GetBlock(x, y, z)?.Name != "minecraft:mob_spawner")
             return false;
         var entity = world.GetBlockEntity(x, y, z) ?? new BlockEntity("MobSpawner", 0); // none in worlds saved before

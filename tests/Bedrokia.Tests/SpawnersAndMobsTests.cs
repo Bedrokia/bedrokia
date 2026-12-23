@@ -15,6 +15,7 @@ using Bedrokia.Protocol;
 using Bedrokia.Server;
 using Bedrokia.Server.Core;
 using Bedrokia.Server.Entities;
+using Bedrokia.Server.Events;
 using Bedrokia.Server.Game;
 using Bedrokia.Server.Network;
 
@@ -300,5 +301,86 @@ public class SpawnersAndMobsTests
         var packet = new BedrockReader(Bundles.ContentPacket(items[0]!));
         Assert.Equal((49u, 125u, 64u), (packet.VarUInt32(), packet.VarUInt32(), packet.VarUInt32()));
         player.SyncBundles();
+    }
+
+    [Fact]
+    public void Animals_wear_armour_and_harnesses()
+    {
+        var (server, player) = Arena();
+        void Hold(string item) => player.Inventory.Main[0] = ItemStack.Of(item);
+
+        var wolf = server.Mobs.Spawn(MobKind.Wolf, 7, Floor, 4, server.World)!;
+        Hold("wolf_armor");
+        server.Mobs.Interact(player, wolf); // wild
+        Assert.Null(wolf.Body);
+        server.Mobs.Tame(wolf, player);
+        server.Mobs.Interact(player, wolf);
+        Assert.Null(player.Inventory.Main[0]);
+        server.Mobs.Damage(wolf, 10, (0, 0), source: new DamageSource(DamageCause.Projectile));
+        Assert.Equal((40f, 10), (wolf.Health, wolf.Body!.Damage));
+
+        var ghast = server.Mobs.Spawn(MobKind.HappyGhast, 7, Floor, 4, server.World)!;
+        server.Mobs.Interact(player, ghast);
+        Assert.Null(player.Riding);
+        Hold("red_harness");
+        Assert.True(server.Mobs.Interact(player, ghast));
+        Assert.True(server.Mobs.Interact(player, ghast));
+        Assert.Same(ghast, player.Riding);
+        server.Vehicles.Dismount(player);
+        Hold("shears");
+        Assert.True(server.Mobs.Interact(player, ghast));
+        Assert.Null(ghast.Body);
+        Assert.Contains(server.World.DroppedItems.All, i => i.Stack.Type.Name == "minecraft:red_harness");
+    }
+
+    [Fact]
+    public void Trial_spawner_and_vault_give_their_loot_once()
+    {
+        var (server, player) = Arena();
+        var world = server.World;
+        void Run(int looks)
+        {
+            for (var i = 0; i < looks * 10; i++)
+                server.Tick();
+        }
+        string? State(int x, string key) => world.GetBlock(x, Floor, 8)!.States[key].ToString();
+
+        world.SetBlock(8, Floor, 8, Blocks.ByName("minecraft:trial_spawner")!);
+        Assert.True(server.SetSpawner(world, 8, Floor, 8, MobKind.Pig));
+        var nbt = Nbt.ReadAll(Nbt.Write(world.GetBlockEntity(8, Floor, 8)!.NetworkNbt(8, Floor, 8), network: true), network: true)[0];
+        var spawn = Assert.IsType<OrderedDictionary<string, object>>(nbt["spawn_data"]);
+        Assert.Equal("minecraft:pig", Assert.IsType<string>(spawn["TypeId"]));
+        Assert.IsType<int>(spawn["Weight"]);
+        var killed = 0;
+        for (var i = 0; i < 200 && State(8, "trial_spawner_state") != "5"; i++)
+        {
+            Run(1);
+            foreach (var pig in server.Mobs.All.Where(m => m.Kind == MobKind.Pig && m.Persistent && !m.Dead).ToList())
+            {
+                server.Mobs.Remove(pig);
+                killed++;
+            }
+        }
+        Assert.Equal("5", State(8, "trial_spawner_state"));
+        Assert.Equal(6, killed);
+        Assert.NotEmpty(world.DroppedItems.All);
+
+        world.SetBlock(5, Floor, 8, Blocks.ByName("minecraft:vault")!);
+        player.Inventory.Main[0] = ItemStack.Of("trial_key", 2);
+        var vault = world.GetBlock(5, Floor, 8)!;
+        Assert.True(server.UnlockVault(player, vault, 5, Floor, 8));
+        Assert.False(server.UnlockVault(player, world.GetBlock(5, Floor, 8)!, 5, Floor, 8)); // busy
+        var tag = Nbt.ReadAll(Nbt.Write(world.GetBlockEntity(5, Floor, 8)!.NetworkNbt(5, Floor, 8), network: true), network: true)[0];
+        Assert.Equal(["display_item", "connected_players", "connected_particle_range"], tag.Keys);
+        var shown = Assert.IsType<OrderedDictionary<string, object>>(tag["display_item"]);
+        Assert.IsType<byte>(shown["Count"]);
+        Assert.IsType<short>(shown["Damage"]);
+        Assert.IsType<string>(shown["Name"]);
+        Assert.IsType<float>(tag["connected_particle_range"]);
+        Assert.IsType<NbtList>(tag["connected_players"]);
+        Run(60);
+        Assert.Equal("[]", world.GetBlockEntity(5, Floor, 8)!.Data["_loot"]);
+        Assert.False(server.UnlockVault(player, vault, 5, Floor, 8)); // once per player
+        Assert.Equal("minecraft:heavy_core", Assert.Single(DropRules.Drops(Blocks.ByName("minecraft:heavy_core")!, ItemStack.Of("iron_pickaxe"), Random.Shared)).Type.Name);
     }
 }

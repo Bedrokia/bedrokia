@@ -236,6 +236,7 @@ public sealed class VehicleManager(BedrokiaServer server)
                 cart.Speed = Math.Min(MaxCartSpeed, cart.Speed + 0.01 * Math.Sign(along));
                 break;
             case Mob mob:
+                (mob.DriveForward, mob.DriveUp) = (moveZ, 0);
                 server.Mobs.RiderInput(mob, player, x, y, z, yaw);
                 break;
         }

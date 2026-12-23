@@ -46,7 +46,7 @@ public sealed partial class BedrockConnection
         // Mobs on a lead get tied to the fence.
         if (name.EndsWith("_fence") && _server.Mobs.TieToFence(this, x, y, z))
             return true;
-        if (TryOpenContainer(block, x, y, z) || PoseStatue(block, x, y, z))
+        if (TryOpenContainer(block, x, y, z) || PoseStatue(block, x, y, z) || UseVault(block, x, y, z))
             return true;
         // A custom crafting table: the vanilla crafting screen, for its own recipes too.
         if (Game.Custom.Blocks.CustomBlockRegistry.Get(name)?.Components.GetValueOrDefault(Game.Custom.Blocks.BlockComponentIds.CraftingTable) is Game.Custom.Blocks.CraftingTableBlockComponent table)

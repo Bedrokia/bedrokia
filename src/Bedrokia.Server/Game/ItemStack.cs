@@ -168,7 +168,7 @@ public sealed class ItemStack
             "diamond_helmet" => 363, "diamond_chestplate" => 528, "diamond_leggings" => 495, "diamond_boots" => 429,
             "netherite_helmet" => 407, "netherite_chestplate" => 592, "netherite_leggings" => 555, "netherite_boots" => 481,
             "copper_helmet" => 121, "copper_chestplate" => 176, "copper_leggings" => 165, "copper_boots" => 143,
-            "turtle_helmet" => 275,
+            "turtle_helmet" => 275, "wolf_armor" => 64,
 
             "bow" => 384, "crossbow" => 465, "trident" => 250, "shield" => 336,
             "fishing_rod" => 64, "shears" => 238, "flint_and_steel" => 64, "elytra" => 432, "mace" => 500,

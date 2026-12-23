@@ -48,9 +48,23 @@ public sealed partial class MobManager
         return spawned;
     }
 
+    /// <summary>One mob of a trial spawner, which spawns in any light; it stays until it is killed.</summary>
+    internal Mob? SpawnTrialMob(World world, int x, int y, int z, MobKind kind)
+    {
+        for (var i = 0; i < 10 && _mobs.Count < BedrokiaServer.SpawnerMobCap; i++)
+        {
+            int bx = x + _random.Next(-4, 5), bz = z + _random.Next(-4, 5), by = y + _random.Next(-1, 2);
+            if (!SpawnerSpot(world, kind, bx, by, bz, anyLight: true) || Spawn(kind, bx + 0.5, by, bz + 0.5, world) is not { } mob)
+                continue;
+            mob.Persistent = true;
+            return mob;
+        }
+        return null;
+    }
+
     // Room for its box (no ground needed), water for swimmers, and the dark for monsters.
     // ponytail: animals spawn in any light; vanilla wants 7 for some of them.
-    private static bool SpawnerSpot(World world, MobKind kind, int x, int y, int z)
+    private static bool SpawnerSpot(World world, MobKind kind, int x, int y, int z, bool anyLight = false)
     {
         var half = kind.Width * kind.Scale / 2 - 0.01;
         for (var bx = (int)Math.Floor(x + 0.5 - half); bx <= (int)Math.Floor(x + 0.5 + half); bx++)
@@ -61,7 +75,7 @@ public sealed partial class MobManager
                 return false;
         if (kind.Movement == MobMovement.Swim)
             return WaterAt(world, x, y, z);
-        if (!kind.Hostile)
+        if (!kind.Hostile || anyLight)
             return true;
         var night = !Daylight(world);
         if (world.Dimension == 0 && !night && SkyLit(world, x, y, z))
