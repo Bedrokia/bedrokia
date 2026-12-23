@@ -168,7 +168,7 @@ public sealed partial class MobManager
         var dy = (float)(foe.Y + foe.Height * 0.6) - from.Y;
         var direction = System.Numerics.Vector3.Normalize(new(dx, dy + MathF.Sqrt(dx * dx + dz * dz) * 0.1f, dz));
         direction += new System.Numerics.Vector3(Gaussian(), Gaussian(), Gaussian()) * 0.05f;
-        server.Projectiles.Shoot(mob, ProjectileManager.Snowball, from + direction * 0.5f, direction * 1.6f, 0);
+        server.Projectiles.Shoot(mob, ProjectileManager.Snowball, from + direction * 0.5f, direction * 1.5f, 0);
         server.PlaySound("mob.snowgolem.shoot", mob.X, mob.Y, mob.Z, mob.World);
     }
 

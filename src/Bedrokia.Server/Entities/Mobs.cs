@@ -214,6 +214,10 @@ public sealed partial class Mob(long entityId, MobKind kind, double x, double y,
 
     // The target the clients were told (metadata key 6): skeletons draw their bow at it (0: none).
     internal long ShownTarget;
+
+    /// <summary>Drawing its bow at its target: raised arms for the clients. Its head's pitch (degrees, down is positive).</summary>
+    internal bool Aiming;
+    internal float Pitch, LastPitch;
     public float Health { get; set; } = kind.MaxHealth;
     public bool OnGround;
     public bool Dead => Health <= 0;
@@ -315,11 +319,13 @@ public sealed partial class Mob(long entityId, MobKind kind, double x, double y,
 
     public byte[] AddPacket() =>
         EntityPackets.AddActor(EntityId, Kind.Id, X, Y, Z, Yaw, Health, MaxHealth, (float)Kind.Speed, Kind.Width * Size, Kind.Height * Size, Flags, Colour,
-            variant: Variant, markVariant: MarkVariant, colour2: Colour2, scale: Scale, nameTag: NameTag, leashHolder: LeashHolderId);
+            variant: Variant, markVariant: MarkVariant, colour2: Colour2, scale: Scale, nameTag: NameTag, leashHolder: LeashHolderId, flagsTwo: FlagsTwo);
+
+    private long FlagsTwo => Aiming ? EntityPackets.FlagTwoFacingTargetToRangeAttack : 0;
 
     // Unscaled box: the client multiplies it by the scale.
     internal byte[] DataPacket() => EntityPackets.SetData(EntityId, Flags, Kind.Width * Size, Kind.Height * Size, Colour, Scale, NameTag, LeashHolderId, variant: Variant,
-        markVariant: MarkVariant, colour2: Colour2);
+        markVariant: MarkVariant, colour2: Colour2, flagsTwo: FlagsTwo);
 }
 
 /// <summary>A lead tied to a fence: the mobs on it stay around it.</summary>
@@ -751,10 +757,12 @@ public sealed partial class MobManager(BedrokiaServer server)
             {
                 var sees = LineOfSight(mob, target);
                 moving = dist > 8 || !sees;
+                Aim(mob, target, dist < 15 && sees);
                 if (dist < 15 && sees && mob.AttackCooldown == 0 && Math.Abs(feetY - mob.Y) < 6)
                 {
-                    mob.AttackCooldown = 40;
-                    Broadcast(mob, EntityPackets.Event(mob.EntityId, EntityPackets.EventAttack));
+                    // Seconds between two arrows (bedrock-samples): 3, 2 in hard; half a second more for the bogged.
+                    mob.AttackCooldown = mob.Kind == MobKind.Pillager ? 40
+                        : (server.Config.Difficulty == Difficulty.Hard ? 40 : 60) + (mob.Kind == MobKind.Bogged ? 10 : 0);
                     ShootArrow(mob, target);
                 }
             }
@@ -839,9 +847,22 @@ public sealed partial class MobManager(BedrokiaServer server)
             Stop(mob, null, null);
     }
 
+    // The bow raised at the target or lowered, and the head following it up and down.
+    private void Aim(Mob mob, BedrockConnection? target, bool aiming)
+    {
+        mob.Pitch = target is null ? 0
+            : (float)(Math.Atan2(mob.Y + mob.Height * 0.85 - target.Position.Y, Math.Sqrt(Distance2(mob, target))) * 180 / Math.PI);
+        if (mob.Aiming == aiming)
+            return;
+        mob.Aiming = aiming;
+        Broadcast(mob, mob.DataPacket());
+    }
+
     // Its target in the metadata: skeletons aim at it (raised arms and drawn bow), guardians draw their beam to it.
     private void ShowTarget(Mob mob, BedrockConnection? target)
     {
+        if (target is null)
+            Aim(mob, null, false);
         var shown = target?.EntityId ?? 0;
         if (shown == mob.ShownTarget)
             return;
@@ -1122,9 +1143,11 @@ public sealed partial class MobManager(BedrokiaServer server)
         var dy = target.Position.Y - BedrockConnection.EyeHeight + 0.6f - from.Y; // a third of the height: the arc lifts it to the chest
         var horizontal = MathF.Sqrt(dx * dx + dz * dz);
         var direction = System.Numerics.Vector3.Normalize(new(dx, dy + horizontal * 0.2f, dz));
-        var spread = 0.0075f * (14 - 4 * (int)server.Config.Difficulty);
+        var spread = 0.0075f * (16 - 4 * (int)server.Config.Difficulty);
         direction += new System.Numerics.Vector3(Gaussian(), Gaussian(), Gaussian()) * spread;
-        server.Projectiles.Shoot(mob, ProjectileManager.Arrow, from + direction * 0.5f, direction * 1.6f, Scaled(2 + _random.Next(3)));
+        // Strays shoot arrows of slowness, the bogged arrows of poison (potion ids).
+        var potion = mob.Kind == MobKind.Stray ? (short)18 : mob.Kind == MobKind.Bogged ? (short)25 : (short)0;
+        server.Projectiles.Shoot(mob, ProjectileManager.Arrow, from + direction * 0.5f, direction * 1.6f, Scaled(2 + _random.Next(3)), potion);
         server.PlaySound("random.bow", mob.X, mob.Y, mob.Z, mob.World);
     }
 
@@ -1186,7 +1209,7 @@ public sealed partial class MobManager(BedrokiaServer server)
                 if (mob.AttackCooldown == 0)
                 {
                     mob.AttackCooldown = 60;
-                    ShootFireball(mob, player, ProjectileManager.Fireball, 0.9f, 6, 0.02f);
+                    ShootFireball(mob, player, ProjectileManager.Fireball, 1.6f, 6, 0.02f);
                 }
             }
             if (mob.FlyTarget is null || _random.Next(80) == 0 || Reached(mob, mob.FlyTarget.Value))
@@ -1216,7 +1239,7 @@ public sealed partial class MobManager(BedrokiaServer server)
                 {
                     if (mob.Burst == 0)
                         mob.Burst = 3;
-                    ShootFireball(mob, target, ProjectileManager.SmallFireball, 0.8f, Scaled(5), 0.08f);
+                    ShootFireball(mob, target, ProjectileManager.SmallFireball, 1.3f, Scaled(5), 0.08f);
                     mob.AttackCooldown = --mob.Burst > 0 ? 6 : 100;
                 }
                 return;
@@ -1943,10 +1966,11 @@ public sealed partial class MobManager(BedrokiaServer server)
         }
         mob.Viewers.RemoveWhere(v => !v.IsInGame || v.World != mob.World);
         var (lx, ly, lz, lyaw) = mob.LastSent;
-        if (Math.Abs(mob.X - lx) + Math.Abs(mob.Y - ly) + Math.Abs(mob.Z - lz) < 0.001 && Math.Abs(mob.Yaw - lyaw) < 0.5)
+        if (Math.Abs(mob.X - lx) + Math.Abs(mob.Y - ly) + Math.Abs(mob.Z - lz) < 0.001 && Math.Abs(mob.Yaw - lyaw) < 0.5 && Math.Abs(mob.Pitch - mob.LastPitch) < 2)
             return;
         mob.LastSent = (mob.X, mob.Y, mob.Z, mob.Yaw);
-        Broadcast(mob, EntityPackets.MoveAbsolute(mob.EntityId, mob.X, mob.Y, mob.Z, 0, mob.Yaw, mob.OnGround));
+        mob.LastPitch = mob.Pitch;
+        Broadcast(mob, EntityPackets.MoveAbsolute(mob.EntityId, mob.X, mob.Y, mob.Z, mob.Pitch, mob.Yaw, mob.OnGround));
     }
 
     private void Broadcast(Mob mob, byte[] packet)

@@ -46,6 +46,21 @@ public sealed class Vehicle(long entityId, string identifier, string item, World
     /// <summary>Only plain boats, chest boats and minecarts carry a player.</summary>
     public bool Rideable => Identifier is "minecraft:boat" or "minecraft:chest_boat" or "minecraft:minecart";
 
+    /// <summary>What a hopper (5 slots) or chest (27) minecart carries, null for the others.</summary>
+    public Inventory? Items { get; } = identifier switch
+    {
+        "minecraft:hopper_minecart" => new Inventory(5), "minecraft:chest_minecart" => new Inventory(27), _ => null,
+    };
+
+    // Window types of gophertunnel's container.go (MIT): cart hopper, cart chest.
+    internal byte WindowType => (byte)(Identifier == "minecraft:hopper_minecart" ? 11 : 10);
+
+    internal int Fuse = -1; // TNT minecart: ticks before it explodes, -1 when not lit
+    internal bool Disabled; // hopper minecart stopped by an active activator rail
+    internal bool Gone;
+    internal (BlockPos Rail, bool On)? Activator; // the activator rail it is on
+    internal long Flags => EntityPackets.FlagHasCollision | EntityPackets.FlagGravity | (Fuse >= 0 ? EntityPackets.FlagIgnited : 0);
+
     internal int Hits, HurtTicks;
     internal bool OnGround;
     internal double Speed; // minecart: blocks per tick along the rail
@@ -58,7 +73,7 @@ public sealed class Vehicle(long entityId, string identifier, string item, World
     public float Height => IsBoat ? 0.455f : 0.7f;
 
     public byte[] AddPacket() =>
-        EntityPackets.AddActor(EntityId, Identifier, X, Y, Z, Yaw, 1, 1, 0, Width, Height, EntityPackets.FlagHasCollision | EntityPackets.FlagGravity,
+        EntityPackets.AddActor(EntityId, Identifier, X, Y, Z, Yaw, 1, 1, 0, Width, Height, Flags,
             variant: IsBoat ? Variant : null);
 }
 
@@ -68,8 +83,7 @@ public sealed class Vehicle(long entityId, string identifier, string item, World
 /// ride saddled pigs, striders, horses, donkeys, mules and camels (<see cref="MobManager"/>). Saved with the world
 /// (vehicles.json).
 /// </summary>
-/// <remarks>ponytail: one passenger; chest boats and chest, hopper, TNT and command block minecarts have no inventory or
-/// behaviour of their own; minecarts do not collide with each other or with mobs.</remarks>
+/// <remarks>ponytail: one passenger; chest boats have no inventory and command block minecarts run nothing; minecarts do not collide with each other or with mobs.</remarks>
 public sealed class VehicleManager(BedrokiaServer server)
 {
     private const uint SetActorLinkId = 41;
@@ -247,10 +261,74 @@ public sealed class VehicleManager(BedrokiaServer server)
 
     private void Remove(Vehicle vehicle)
     {
+        if (vehicle.Gone)
+            return;
+        vehicle.Gone = true;
+        if (vehicle.Items is { } items)
+        {
+            foreach (var viewer in server.Players.Where(p => p.OpenCart == vehicle).ToList())
+                viewer.CloseContainer(notifyClient: true);
+            for (var slot = 0; slot < items.Size; slot++)
+                if (items[slot] is { } stack)
+                {
+                    items[slot] = null;
+                    server.DropItem(stack, (float)vehicle.X, (float)vehicle.Y + 0.5f, (float)vehicle.Z, world: vehicle.World);
+                }
+        }
         if (server.Events.HasVehicleDestroy) server.Events.OnVehicleDestroy(new VehicleDestroyEvent(vehicle));
         _vehicles.Remove(vehicle);
         Broadcast(vehicle, Packets.RemoveActor(vehicle.EntityId));
         vehicle.Viewers.Clear();
+    }
+
+    // --- Hopper, chest and TNT minecarts ---
+
+    /// <summary>The hopper or chest minecart in the block at (x, y, z), or null.</summary>
+    internal Vehicle? ContainerCartAt(World world, int x, int y, int z)
+    {
+        foreach (var v in _vehicles)
+            if (v.Items is not null && v.World == world && (int)Math.Floor(v.X) == x && (int)Math.Floor(v.Y + 0.01) == y && (int)Math.Floor(v.Z) == z)
+                return v;
+        return null;
+    }
+
+    /// <summary>Its contents changed: the players looking into it see them.</summary>
+    internal void ShowItems(Vehicle cart, BedrockConnection? except = null)
+    {
+        foreach (var viewer in server.Players)
+            if (viewer.OpenCart == cart && viewer != except)
+                viewer.Send(InventoryPackets.InventoryContent(BedrockConnection.WindowContainer, cart.Items!));
+    }
+
+    /// <summary>A minecart is on an activator rail: active, it stops a hopper minecart and lights a TNT one.</summary>
+    internal void OnActivatorRail(Vehicle cart, BlockPos rail, bool on)
+    {
+        if (cart.Activator == (rail, on))
+            return;
+        cart.Activator = (rail, on);
+        if (on && server.Events.HasMinecartActivate && !server.Events.OnMinecartActivate(new MinecartActivateEvent((ulong)cart.EntityId, rail)))
+            return;
+        cart.Disabled = on;
+        if (on)
+            Light(cart);
+    }
+
+    /// <summary>Lights a TNT minecart: it explodes 4 seconds later (fuse and power of Mojang's bedrock-samples).</summary>
+    internal bool Light(Vehicle cart, int fuse = 80)
+    {
+        if (cart.Identifier != "minecraft:tnt_minecart" || cart.Gone || cart.Fuse >= 0 && cart.Fuse <= fuse)
+            return false;
+        if (server.Events.HasTntPrime)
+        {
+            var ev = new TntPrimeEvent(cart.EntityId, new BlockPos((int)Math.Floor(cart.X), (int)Math.Floor(cart.Y), (int)Math.Floor(cart.Z)), fuse, "minecart");
+            if (!server.Events.OnTntPrime(ev))
+                return false;
+            fuse = Math.Max(0, ev.FuseTicks);
+        }
+        cart.Fuse = fuse;
+        Broadcast(cart, EntityPackets.SetData(cart.EntityId, cart.Flags, cart.Width, cart.Height));
+        server.PlaySound("random.fuse", cart.X, cart.Y, cart.Z, cart.World);
+        return true;
     }
 
     // --- Simulation ---
@@ -259,6 +337,8 @@ public sealed class VehicleManager(BedrokiaServer server)
     {
         foreach (var vehicle in _vehicles.ToList())
         {
+            if (vehicle.Gone)
+                continue;
             if (vehicle.World.LoadedChunk((int)Math.Floor(vehicle.X) >> 4, (int)Math.Floor(vehicle.Z) >> 4) is null)
                 continue; // waits for its chunk
             if (vehicle.HurtTicks > 0)
@@ -274,6 +354,21 @@ public sealed class VehicleManager(BedrokiaServer server)
                 Float(vehicle);
             if (vehicle.Y < Chunk.MinY - 32)
                 Remove(vehicle);
+            if (vehicle.Gone)
+                continue;
+            if (vehicle.Fuse >= 0 && vehicle.Fuse-- == 0)
+            {
+                Remove(vehicle); // first: its own blast must not reach it
+                server.Explode(vehicle.X, vehicle.Y + 0.35, vehicle.Z, 3, vehicle.World);
+                continue;
+            }
+            if (vehicle.Items is null)
+                continue;
+            if (vehicle.Identifier == "minecraft:hopper_minecart" && !vehicle.Disabled)
+                server.TickHopperCart(vehicle, tick);
+            if (tick % 10 == 0)
+                foreach (var viewer in server.Players.Where(p => p.OpenCart == vehicle && !p.CanReach(vehicle)).ToList())
+                    viewer.CloseContainer(notifyClient: true);
         }
         if (tick % 2 == 0)
             foreach (var vehicle in _vehicles)
@@ -451,6 +546,8 @@ public sealed class VehicleManager(BedrokiaServer server)
             if (visible && vehicle.Viewers.Add(player))
             {
                 player.Send(vehicle.AddPacket());
+                if (vehicle.Items is { } items)
+                    player.Send(EntityPackets.ContainerData(vehicle.EntityId, (sbyte)vehicle.WindowType, items.Size));
                 if (vehicle.Rider is { } rider)
                     player.Send(Link(vehicle.EntityId, rider.EntityId, mount: true));
             }
@@ -487,7 +584,8 @@ public sealed class VehicleManager(BedrokiaServer server)
 
     // --- Saving ---
 
-    private sealed record SavedVehicle(string Identifier, string Item, double X, double Y, double Z, float Yaw, int Variant);
+    private sealed record SavedVehicle(string Identifier, string Item, double X, double Y, double Z, float Yaw, int Variant,
+        List<PlayerData.SavedStack>? Items = null, bool Disabled = false);
 
     public void Load(World world)
     {
@@ -497,7 +595,12 @@ public sealed class VehicleManager(BedrokiaServer server)
         try
         {
             foreach (var s in JsonSerializer.Deserialize<List<SavedVehicle>>(File.ReadAllBytes(path)) ?? [])
-                _vehicles.Add(new Vehicle(server.NextEntityId(), s.Identifier, s.Item, world, s.X, s.Y, s.Z) { Yaw = s.Yaw, Variant = s.Variant });
+            {
+                var vehicle = new Vehicle(server.NextEntityId(), s.Identifier, s.Item, world, s.X, s.Y, s.Z) { Yaw = s.Yaw, Variant = s.Variant, Disabled = s.Disabled };
+                if (vehicle.Items is { } items && s.Items is not null)
+                    PlayerData.Load(items, s.Items);
+                _vehicles.Add(vehicle);
+            }
         }
         catch (Exception e) when (e is JsonException or IOException)
         {
@@ -508,7 +611,8 @@ public sealed class VehicleManager(BedrokiaServer server)
     public void Save(World world)
     {
         var path = Path.Combine(world.Folder, "vehicles.json");
-        var saved = _vehicles.Where(v => v.World == world).Select(v => new SavedVehicle(v.Identifier, v.Item, v.X, v.Y, v.Z, v.Yaw, v.Variant)).ToList();
+        var saved = _vehicles.Where(v => v.World == world).Select(v => new SavedVehicle(v.Identifier, v.Item, v.X, v.Y, v.Z, v.Yaw, v.Variant,
+            v.Items is null ? null : PlayerData.Save(v.Items), v.Disabled)).ToList();
         if (saved.Count == 0 && !File.Exists(path))
             return;
         File.WriteAllBytes(path + ".tmp", JsonSerializer.SerializeToUtf8Bytes(saved));

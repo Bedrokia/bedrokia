@@ -21,6 +21,9 @@ internal static class EntityPackets
 
     public const byte EventHurt = 2, EventDeath = 3, EventAttack = 4, EventLoveParticles = 21;
 
+    // Flag 91, in the second set of flags (from bit 64): a skeleton with it aims its bow, without it it raises its arms to hit.
+    public const long FlagTwoFacingTargetToRangeAttack = 1L << (91 - 64);
+
     // Actor flag bits (gophertunnel entity_metadata.go).
     public const long FlagOnFire = 1L << 0,
         FlagInLove = 1L << 7,

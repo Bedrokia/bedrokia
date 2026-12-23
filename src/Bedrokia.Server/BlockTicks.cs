@@ -669,6 +669,9 @@ public sealed partial class BedrokiaServer
             mob.Vy += dy * impact;
             mob.Vz += dz * impact;
         }
+        foreach (var cart in Vehicles.All.ToList())
+            if (cart.World == world && Impact(world, x, y, z, reach, cart.X, cart.Y, cart.Z, 0.49, cart.Height) > 0)
+                Vehicles.Light(cart, fuse: 0); // a TNT minecart goes off on the next tick
         foreach (var tnt in _tnt)
         {
             if (tnt.World != world)

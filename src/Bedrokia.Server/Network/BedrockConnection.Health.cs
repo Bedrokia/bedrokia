@@ -942,7 +942,18 @@ public sealed partial class BedrockConnection
         var action = reader.VarInt32();
         if (_server.Vehicles.Find(target) is { } vehicle && vehicle.World == World)
         {
-            if (action == 0)
+            if (action == 0 && vehicle.Items is not null)
+                OpenCartWindow(vehicle);
+            else if (action == 0 && Inventory.Held?.Type.Name is "minecraft:flint_and_steel" or "minecraft:fire_charge" && vehicle.Identifier == "minecraft:tnt_minecart")
+            {
+                if (!CanReach(vehicle) || !_server.Vehicles.Light(vehicle))
+                    return;
+                if (Inventory.Held!.Type.Name == "minecraft:flint_and_steel")
+                    WearHeld(1);
+                else if (GameMode != GameMode.Creative)
+                    Send(Inventory.ConsumeHeld());
+            }
+            else if (action == 0)
                 _server.Vehicles.Mount(this, vehicle);
             else if (action == 1)
                 _server.Vehicles.Hit(this, vehicle);

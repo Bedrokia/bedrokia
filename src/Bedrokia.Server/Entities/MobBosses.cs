@@ -455,7 +455,7 @@ public sealed partial class MobManager
             // Bedrock: three black skulls, then a slower blue one.
             mob.AttackCooldown = 40;
             var blue = ++state.Shots % 4 == 0;
-            ShootFireball(mob, target, blue ? ProjectileManager.BlueWitherSkull : ProjectileManager.WitherSkull, blue ? 0.5f : 0.9f, Scaled(8), 0);
+            ShootFireball(mob, target, blue ? ProjectileManager.BlueWitherSkull : ProjectileManager.WitherSkull, blue ? 0.6f : 1.2f, Scaled(8), 0);
         }
     }
 
@@ -541,7 +541,7 @@ public sealed partial class MobManager
                 HeadTo(mob, target.Position.X, target.Position.Y + 10, target.Position.Z, 0.6);
                 if (state.Timer >= 5 && LineOfSight(mob, target))
                 {
-                    ShootFireball(mob, target, ProjectileManager.DragonFireball, 0.9f, 6, 0);
+                    ShootFireball(mob, target, ProjectileManager.DragonFireball, 1.3f, 6, 0);
                     SetPhase(mob, state, Circling);
                 }
                 break;

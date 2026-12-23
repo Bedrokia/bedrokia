@@ -831,6 +831,7 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
         foreach (var item in world.DroppedItems.All)
             Press(item.X, item.Y, item.Z, 0.25, item: true);
         List<BedrockConnection>? thrownOut = null;
+        List<(Entities.Vehicle Cart, BlockPos Rail, bool On)>? activated = null;
         foreach (var cart in server.Vehicles.All)
         {
             if (cart.World != world || !cart.IsMinecart)
@@ -839,9 +840,18 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
             var rail = Block(key);
             if (Of(rail).Kind == Kind.Detector)
                 _steppedOn[key] = 1;
-            else if (rail?.Name == "minecraft:activator_rail" && Of(rail).On && cart.Rider is { } rider)
-                (thrownOut ??= []).Add(rider); // ponytail: TNT and hopper minecarts have no behaviour yet
+            if (rail?.Name != "minecraft:activator_rail")
+            {
+                cart.Activator = null;
+                continue;
+            }
+            var on = Of(rail).On;
+            (activated ??= []).Add((cart, Pos(key), on));
+            if (on && cart.Rider is { } rider)
+                (thrownOut ??= []).Add(rider);
         }
+        foreach (var (cart, at, on) in activated ?? [])
+            server.Vehicles.OnActivatorRail(cart, at, on);
         foreach (var rider in thrownOut ?? [])
             server.Vehicles.Dismount(rider);
 

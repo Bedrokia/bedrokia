@@ -1336,6 +1336,8 @@ public sealed partial class BedrockConnection
                     if (held.Nbt?.GetValueOrDefault("Patterns") is { } patterns)
                         entity.Data["Patterns"] = patterns;
                 }
+                if (entity.Id == "Skull")
+                    entity.Data["Rotation"] = (float)(Math.Round((Yaw + 180) / 22.5) * 22.5 % 360); // it looks at the player
                 if (entity.Id == "ShulkerBox" && held is not null)
                 {
                     _server.PlaceShulker(world, px, py, pz, held, (byte)face);
@@ -1360,6 +1362,8 @@ public sealed partial class BedrockConnection
             Rails.Connect(World, x, y, z, (rx, ry, rz, shaped) => _server.SetBlockAndUpdate(rx, ry, rz, shaped, World));
         if (survival)
             Send(Inventory.ConsumeHeld());
+        if (block.Name == "minecraft:wither_skeleton_skull")
+            _server.TryBuildWither(world, x, y, z);
     }
 
     // True when a player's box (0.6 wide, 1.8 high from the feet) overlaps the block at (x, y, z).

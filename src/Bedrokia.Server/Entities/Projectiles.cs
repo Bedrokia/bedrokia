@@ -66,6 +66,9 @@ public sealed class Projectile
 
     internal int Ticks;
 
+    /// <summary>The block this arrow is stuck in, or null while it flies.</summary>
+    internal (int X, int Y, int Z)? StuckIn;
+
     /// <summary>The breeze that sent it back: it does not touch it again.</summary>
     internal Mob? DeflectedBy;
     /// <summary>The player a shulker bullet follows, or null.</summary>
@@ -105,8 +108,8 @@ public sealed record ProjectileHit(Projectile Projectile, Vector3 At, BedrockCon
 /// Projectiles (<see cref="BedrokiaServer.Projectiles"/>): players throw snowballs, eggs, ender pearls and splash
 /// potions with a right click, plugins with <see cref="Launch"/>; skeletons shoot arrows, ghasts fireballs (they explode)
 /// and blazes small fireballs (<see cref="Shoot"/>). Gravity and drag as vanilla: throwables 0.03, arrows 0.05,
-/// fireballs none; drag 0.01.
-/// ponytail: no chickens from eggs, no potion effects on mobs, arrows do not stay stuck in blocks.
+/// fireballs none; drag 0.01 (figures of Mojang's public bedrock-samples). Arrows stay stuck in blocks for a minute.
+/// ponytail: no potion effects on mobs; thrown tridents drop as an item where they land, so that none is lost.
 /// </summary>
 public sealed class ProjectileManager(BedrokiaServer server)
 {
@@ -119,9 +122,9 @@ public sealed class ProjectileManager(BedrokiaServer server)
         ShulkerBullet = "minecraft:shulker_bullet", DragonFireball = "minecraft:dragon_fireball";
 
     // Fly straight: no gravity, no drag.
-    private static bool Floats(string identifier) => identifier is Fireball or SmallFireball or WitherSkull or BlueWitherSkull or ShulkerBullet or DragonFireball or BreezeWindCharge;
+    private static bool Floats(string identifier) => identifier is Fireball or SmallFireball or WitherSkull or BlueWitherSkull or ShulkerBullet or DragonFireball or BreezeWindCharge or WindCharge;
 
-    private const float Gravity = 0.03f, ArrowGravity = 0.05f, PotionGravity = 0.05f, PotionThrowSpeed = 0.5f, Drag = 0.99f, SplashRadius = 4;
+    private const float Gravity = 0.03f, ArrowGravity = 0.05f, PotionGravity = 0.05f, PearlGravity = 0.025f, TridentGravity = 0.1f, PotionThrowSpeed = 0.5f, Drag = 0.99f, SplashRadius = 4;
     private const int MaxTicks = 1200;
 
     private readonly List<Projectile> _projectiles = [];
@@ -156,7 +159,7 @@ public sealed class ProjectileManager(BedrokiaServer server)
         var custom = Throwables.GetValueOrDefault(identifier);
         if (custom is not null)
             identifier = custom.Entity;
-        var finalSpeed = speed ?? custom?.Speed ?? (identifier is SplashPotion or LingeringPotion ? PotionThrowSpeed : 1.5f);
+        var finalSpeed = speed ?? custom?.Speed ?? (Lobbed(identifier) ? PotionThrowSpeed : 1.5f);
         if (server.Events.HasProjectileLaunch)
         {
             var launch = new ProjectileLaunchEvent(player, identifier, finalSpeed);
@@ -166,7 +169,7 @@ public sealed class ProjectileManager(BedrokiaServer server)
         }
         identifier = identifier switch { "minecraft:experience_bottle" => XpBottle, "minecraft:wind_charge" => WindCharge, _ => identifier };
         var projectile = Add(new Projectile(server.NextEntityId(), identifier, player.World, player,
-            new Vector3(player.Position.X, player.Position.Y - 0.1f, player.Position.Z), Look(player) * finalSpeed, potion)
+            new Vector3(player.Position.X, player.Position.Y - 0.1f, player.Position.Z), (Lobbed(identifier) ? Lob(player) : Look(player)) * finalSpeed, potion)
         {
             Type = custom,
             Damage = custom?.Damage ?? (identifier == Arrow ? MathF.Ceiling((2 + (power > 0 ? power * 0.5f + 0.5f : 0)) * finalSpeed) : 0),
@@ -198,14 +201,27 @@ public sealed class ProjectileManager(BedrokiaServer server)
         return new Vector3(-MathF.Sin(yaw) * MathF.Cos(pitch), -MathF.Sin(pitch), MathF.Cos(yaw) * MathF.Cos(pitch));
     }
 
+    // Potions and experience bottles leave 20 degrees above the look ("angle_offset"), but straight down at one's feet.
+    private static bool Lobbed(string identifier) => identifier is SplashPotion or LingeringPotion or XpBottle or "minecraft:experience_bottle";
+
+    private static Vector3 Lob(BedrockConnection player)
+    {
+        var look = Look(player);
+        return Vector3.Normalize(look with { Y = -MathF.Sin((player.Pitch - 20) * MathF.PI / 180) });
+    }
+
+    /// <summary>Pitch and yaw of a projectile for the client: not those of a mob (Dragonfly, MIT, entity/projectile.go).</summary>
+    internal static (float Pitch, float Yaw) Angles(Vector3 v) =>
+        (MathF.Atan2(v.Y, MathF.Sqrt(v.X * v.X + v.Z * v.Z)) * 180 / MathF.PI, MathF.Atan2(v.X, v.Z) * 180 / MathF.PI);
+
     /// <summary>
     /// A player fires where they look: an arrow (bow, crossbow), a trident or a fishing hook, at <paramref name="speed"/>
     /// blocks per tick, <paramref name="yawOffset"/> degrees aside (crossbow Multishot).
     /// </summary>
     public Projectile Fire(BedrockConnection player, string identifier, float speed, float damage, ItemStack? item = null,
-        int punch = 0, bool flame = false, bool pickup = false, float yawOffset = 0) =>
+        int punch = 0, bool flame = false, bool pickup = false, float yawOffset = 0, short potion = 0) =>
         Add(new Projectile(server.NextEntityId(), identifier, player.World,
-            player, new Vector3(player.Position.X, player.Position.Y - 0.1f, player.Position.Z), Look(player, yawOffset) * speed, 0)
+            player, new Vector3(player.Position.X, player.Position.Y - 0.1f, player.Position.Z), Look(player, yawOffset) * speed, potion)
         {
             Damage = damage, Item = item, Punch = punch, Flame = flame, Pickup = pickup,
         });
@@ -255,11 +271,11 @@ public sealed class ProjectileManager(BedrokiaServer server)
         _projectiles.Add(projectile);
         var (position, velocity, identifier) = (projectile.Position, projectile.Velocity, projectile.Identifier);
         var size = projectile.Type?.Size ?? (identifier == Fireball ? 1f : 0.25f);
-        var yaw = MathF.Atan2(-velocity.X, velocity.Z) * 180 / MathF.PI;
+        var (pitch, yaw) = Angles(velocity);
         server.BroadcastIn(projectile.World,
             EntityPackets.AddActor(projectile.EntityId, identifier, position.X, position.Y, position.Z, yaw,
                 1, 1, 0, size, size, GravityOf(projectile) > 0 ? EntityPackets.FlagGravity : 0,
-                variant: identifier == SplashPotion ? projectile.Potion : null));
+                variant: identifier == SplashPotion ? projectile.Potion : null, pitch: pitch));
         server.BroadcastIn(projectile.World, EntityPackets.Motion(projectile.EntityId, velocity.X, velocity.Y, velocity.Z));
         return projectile;
     }
@@ -267,7 +283,9 @@ public sealed class ProjectileManager(BedrokiaServer server)
     private static float GravityOf(Projectile p) => p.Type?.Gravity ?? p.Identifier switch
     {
         Arrow => ArrowGravity,
-        SplashPotion or LingeringPotion => PotionGravity,
+        SplashPotion or LingeringPotion or XpBottle => PotionGravity,
+        EnderPearl => PearlGravity,
+        Trident => TridentGravity,
         _ when Floats(p.Identifier) => 0,
         _ => Gravity,
     };
@@ -281,6 +299,14 @@ public sealed class ProjectileManager(BedrokiaServer server)
                 || p.World.LoadedChunk((int)MathF.Floor(p.Position.X) >> 4, (int)MathF.Floor(p.Position.Z) >> 4) is null)
             {
                 Remove(i);
+                continue;
+            }
+            if (p.StuckIn is { } block)
+            {
+                if (!BlockPhysics.IsSolid(p.World.GetBlock(block.X, block.Y, block.Z)))
+                    p.StuckIn = null; // its block is gone: it falls
+                else if (p.Pickup && p.Ticks >= 7 && p.Ticks % 4 == 0 && PickedUp(p))
+                    Remove(i);
                 continue;
             }
             if (p.Identifier == FishingHook && Fish(p))
@@ -304,22 +330,62 @@ public sealed class ProjectileManager(BedrokiaServer server)
                     Deflect(p, hit.Mob);
                     continue;
                 }
-                Remove(i);
+                var sticks = p.Identifier == Arrow && hit.Player is null && hit.Mob is null;
+                if (!sticks)
+                    Remove(i);
                 Hitting = true; // endermen dodge what a projectile does, whoever threw it
                 OnHit(p, hit.At, hit.Player, hit.Mob);
                 Hitting = false;
+                if (sticks)
+                    Stick(p, hit.At);
                 continue;
             }
             p.Position = to;
-            p.Velocity = Floats(p.Identifier) ? p.Velocity : p.Velocity * Drag - new Vector3(0, GravityOf(p), 0);
+            p.Velocity = Floats(p.Identifier) ? p.Velocity : p.Velocity * (p.Identifier == EnderPearl ? 1 : Drag) - new Vector3(0, GravityOf(p), 0);
             if (p.Ticks % 2 == 0)
             {
-                var v = p.Velocity;
-                var pitch = -MathF.Atan2(v.Y, MathF.Sqrt(v.X * v.X + v.Z * v.Z)) * 180 / MathF.PI;
-                server.BroadcastIn(p.World, EntityPackets.MoveAbsolute(p.EntityId, to.X, to.Y, to.Z, pitch, MathF.Atan2(-v.X, v.Z) * 180 / MathF.PI, false));
+                var (pitch, yaw) = Angles(p.Velocity);
+                server.BroadcastIn(p.World, EntityPackets.MoveAbsolute(p.EntityId, to.X, to.Y, to.Z, pitch, yaw, false));
             }
         }
     }
+
+    // The arrow stays in the block it hit, shaking for a third of a second, for a minute at most.
+    private void Stick(Projectile p, Vector3 at)
+    {
+        const byte eventArrowShake = 39; // gophertunnel actor_event.go (MIT)
+        var (pitch, yaw) = Angles(p.Velocity);
+        p.StuckIn = ((int)MathF.Floor(at.X), (int)MathF.Floor(at.Y), (int)MathF.Floor(at.Z));
+        p.Position = at - Vector3.Normalize(p.Velocity) * 0.25f; // just out of the block
+        p.Velocity = Vector3.Zero;
+        p.Ticks = 0;
+        server.BroadcastIn(p.World, EntityPackets.Motion(p.EntityId, 0, 0, 0));
+        server.BroadcastIn(p.World, EntityPackets.MoveAbsolute(p.EntityId, p.Position.X, p.Position.Y, p.Position.Z, pitch, yaw, true));
+        server.BroadcastIn(p.World, EntityPackets.Event(p.EntityId, eventArrowShake, 7));
+    }
+
+    private bool PickedUp(Projectile p)
+    {
+        foreach (var player in server.PlayersList)
+        {
+            var feet = player.Position.Y - BedrockConnection.EyeHeight;
+            if (!player.IsInGame || player.Dead || player.World != p.World || player.GameMode == Core.GameMode.Spectator
+                || MathF.Abs(player.Position.X - p.Position.X) > 1.3f || MathF.Abs(player.Position.Z - p.Position.Z) > 1.3f
+                || p.Position.Y < feet - 0.5f || p.Position.Y > feet + 2.3f || ArrowItem(p.Potion) is not { } arrow)
+                continue;
+            var (packets, remaining) = player.Inventory.Add(arrow);
+            if (remaining > 0)
+                continue; // inventory full
+            player.Send([.. packets]);
+            server.BroadcastIn(p.World, InventoryPackets.TakeItemActor(p.EntityId, player.EntityId));
+            return true;
+        }
+        return false;
+    }
+
+    // A tipped arrow's meta is its potion id + 1.
+    private static ItemStack? ArrowItem(short potion) => ItemStack.Of("arrow") is not { } arrow || potion == 0 ? ItemStack.Of("arrow")
+        : new ItemStack(arrow.Type, 1, (short)(potion + 1), arrow.BlockRuntimeId, null);
 
     // A breeze sends what is shot at it back at half speed, a little aside (vanilla: 170 to 190 degrees).
     private void Deflect(Projectile p, Mob breeze)
@@ -427,10 +493,16 @@ public sealed class ProjectileManager(BedrokiaServer server)
                 if (mob is not null && server.Mobs.Damage(mob, arrowDmg, (p.Position.X, p.Position.Z), p.Owner, knockback: p.Punch, source: source)
                     && (p.Flame || p.Identifier == SmallFireball && mob.Kind != MobKind.Blaze))
                     mob.FireTicks = Math.Max(mob.FireTicks, 100);
+                // Tipped arrows give an eighth of the potion's time (and an instant effect as it is).
+                if (p.Identifier == Arrow && p.Potion > 0 && player is not null && (p.Owner is null || server.Config.Pvp)
+                    && StatusEffects.FromPotionMeta(p.Potion) is { } tip)
+                {
+                    if (!tip.IsInstant)
+                        tip.DurationTicks = Math.Max(1, tip.DurationTicks / 8);
+                    player.AddEffect(tip, EffectChangeCause.Potion);
+                }
                 server.PlaySound(p.Identifier == Trident ? "item.trident.hit" : "random.bowhit", at.X, at.Y, at.Z, p.World);
                 var landed = at - Vector3.Normalize(p.Velocity) * 0.3f;
-                if (p.Identifier == Arrow && p.Pickup && player is null && mob is null && ItemStack.Of("arrow") is { } arrow)
-                    server.DropItem(arrow, landed.X, landed.Y, landed.Z, world: p.World);
                 if (p.Identifier == Trident && p.Item is { } trident)
                 {
                     // Loyalty brings it back to its thrower; otherwise it lies where it landed.

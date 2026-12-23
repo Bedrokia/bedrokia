@@ -127,8 +127,10 @@ public sealed partial class BedrokiaServer
             return;
         var facing = Convert.ToInt32(block.States.GetValueOrDefault("facing_direction", 0));
         var (dx, dy, dz) = BedrockConnection.FaceOffset(facing);
+        var into = Vehicles.ContainerCartAt(world, x + dx, y + dy, z + dz);
         for (var slot = 0; slot < items.Size; slot++)
-            if (items[slot] is { } stack && MoveOne(world, items, slot, stack, (x, y, z), (x + dx, y + dy, z + dz), fromAbove: facing == 0))
+            if (items[slot] is { } stack && (into is not null ? MoveWithCart(world, into, items, slot, into.Items!, (x, y, z))
+                    : MoveOne(world, items, slot, stack, (x, y, z), (x + dx, y + dy, z + dz), fromAbove: facing == 0)))
                 break;
 
         if (world.ContainerItems(x, y + 1, z) is { } above)
@@ -136,6 +138,13 @@ public sealed partial class BedrokiaServer
             var kind = world.GetBlockEntity(x, y + 1, z)!;
             for (var slot = 0; slot < above.Size; slot++)
                 if (above[slot] is { } stack && CanExtract(kind, slot, stack) && MoveOne(world, above, slot, stack, (x, y + 1, z), (x, y, z), fromAbove: true))
+                    break;
+            return;
+        }
+        if (Vehicles.ContainerCartAt(world, x, y + 1, z) is { Items: { } carried } cart)
+        {
+            for (var slot = 0; slot < carried.Size; slot++)
+                if (carried[slot] is not null && MoveWithCart(world, cart, carried, slot, items, (x, y, z)))
                     break;
             return;
         }
@@ -154,16 +163,77 @@ public sealed partial class BedrokiaServer
                     continue;
                 stack = ev.Item;
             }
-            var (changed, remaining) = items.Add(stack);
-            if (changed.Count == 0)
+            if (!Swallow(world, item, stack, items))
                 continue;
-            world.DroppedItems.Remove(item);
-            BroadcastIn(world, Packets.RemoveActor(item.EntityId));
-            if (remaining > 0)
-                DropItem(stack.Split(remaining), item.X, item.Y, item.Z, world: world);
             ContainerChanged(world, x, y, z);
             return;
         }
+    }
+
+    private bool Swallow(World world, DroppedItem item, ItemStack stack, Inventory items)
+    {
+        var (changed, remaining) = items.Add(stack);
+        if (changed.Count == 0)
+            return false;
+        world.DroppedItems.Remove(item);
+        BroadcastIn(world, Packets.RemoveActor(item.EntityId));
+        if (remaining > 0)
+            DropItem(stack.Split(remaining), item.X, item.Y, item.Z, world: world);
+        return true;
+    }
+
+    /// <summary>A hopper minecart: takes from the container above it and the items it touches.</summary>
+    // ponytail: takes from containers at the pace of a hopper block; Bedrock's own pace for the cart is not documented.
+    internal void TickHopperCart(Entities.Vehicle cart, long tick)
+    {
+        var (world, items) = (cart.World, cart.Items!);
+        int x = (int)Math.Floor(cart.X), y = (int)Math.Floor(cart.Y + 0.01), z = (int)Math.Floor(cart.Z);
+        if (tick % HopperCooldown == 0 && world.ContainerItems(x, y + 1, z) is { } above)
+        {
+            var kind = world.GetBlockEntity(x, y + 1, z)!;
+            for (var slot = 0; slot < above.Size; slot++)
+                if (above[slot] is { } stack && CanExtract(kind, slot, stack) && MoveWithCart(world, cart, above, slot, items, (x, y + 1, z)))
+                    break;
+        }
+        if (world.DroppedItems.InChunk(x >> 4, z >> 4) is not { Count: > 0 } dropped)
+            return;
+        for (var i = dropped.Count - 1; i >= 0; i--)
+        {
+            var item = dropped[i];
+            if (Math.Abs(item.X - cart.X) > 0.615 || Math.Abs(item.Z - cart.Z) > 0.615 || item.Y < cart.Y - 0.25 || item.Y > cart.Y + 0.95) // the two boxes touch
+                continue;
+            var stack = item.Stack;
+            if (Events.HasMinecartPickup)
+            {
+                var ev = new MinecartPickupEvent((ulong)cart.EntityId, (ulong)item.EntityId, stack);
+                if (!Events.OnMinecartPickup(ev))
+                    continue;
+                stack = ev.Item;
+            }
+            if (!Swallow(world, item, stack, items))
+                continue;
+            Vehicles.ShowItems(cart);
+            return;
+        }
+    }
+
+    // Moves one item between a minecart and the container block at <block>, whichever way.
+    private bool MoveWithCart(World world, Entities.Vehicle cart, Inventory source, int slot, Inventory target, (int X, int Y, int Z) block)
+    {
+        var one = source[slot]!.Split(1);
+        if (Events.HasMinecartTransfer)
+        {
+            var ev = new MinecartTransferEvent((ulong)cart.EntityId, new BlockPos(block.X, block.Y, block.Z), one);
+            if (!Events.OnMinecartTransfer(ev))
+                return false;
+            one = ev.Item;
+        }
+        if (target.Add(one).Changed.Count == 0)
+            return false;
+        TakeOne(source, slot);
+        ContainerChanged(world, block.X, block.Y, block.Z);
+        Vehicles.ShowItems(cart);
+        return true;
     }
 
     // What a hopper may take from below: what a furnace cooked and its empty buckets, the finished bottles of a stand.

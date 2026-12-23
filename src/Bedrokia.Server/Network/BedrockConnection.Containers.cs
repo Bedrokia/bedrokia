@@ -74,6 +74,29 @@ public sealed partial class BedrockConnection
         return true;
     }
 
+    /// <summary>The hopper or chest minecart this player looks into, or null.</summary>
+    internal Entities.Vehicle? OpenCart { get; private set; }
+
+    internal bool CanReach(Entities.Vehicle cart) => IsInGame && !Dead && World == cart.World
+        && Math.Pow(cart.X - Position.X, 2) + Math.Pow(cart.Y - Position.Y, 2) + Math.Pow(cart.Z - Position.Z, 2) < 8 * 8;
+
+    internal void OpenCartWindow(Entities.Vehicle cart)
+    {
+        if (cart.Items is not { } items || cart.Gone || !CanReach(cart))
+            return;
+        var at = new BlockPos((int)Math.Floor(cart.X), (int)Math.Floor(cart.Y), (int)Math.Floor(cart.Z));
+        if (_server.Events.HasContainerOpen
+            && !_server.Events.OnContainerOpen(new ContainerOpenEvent(this, WindowContainer, cart.WindowType, at, cart.Identifier, items)))
+            return;
+        if (OpenContainerAt is not null)
+            CloseContainer(notifyClient: false);
+        Inventory.OpenContainer = (items, "Cart");
+        OpenContainerAt = (at.X, at.Y, at.Z);
+        OpenCart = cart;
+        Send(InventoryPackets.ContainerOpen(WindowContainer, cart.WindowType, at.X, at.Y, at.Z, cart.EntityId),
+            InventoryPackets.InventoryContent(WindowContainer, items));
+    }
+
     // The lid and sound of a chest, for everyone: when the first player opens it and the last one closes it.
     private void ShowLid((int X, int Y, int Z) at, string kind, bool open)
     {
@@ -160,6 +183,11 @@ public sealed partial class BedrockConnection
     /// <summary>After an inventory request: other players looking into the same container see the change.</summary>
     private void SyncOpenContainer()
     {
+        if (OpenCart is { } cart)
+        {
+            _server.Vehicles.ShowItems(cart, except: this);
+            return;
+        }
         if (OpenContainerAt is not { } at || Inventory.OpenContainer is not { } open || open.Kind == "EnderChest")
             return;
         var packet = InventoryPackets.InventoryContent(WindowContainer, open.Items);
@@ -203,8 +231,9 @@ public sealed partial class BedrockConnection
             CloseWindowFromServer(WindowContainer, 0);
         var (closed, kind) = (OpenContainerAt, Inventory.OpenContainer?.Kind);
         OpenContainerAt = null;
+        OpenCart = null;
         Inventory.OpenContainer = null;
-        if (closed is { } at && kind is not (null or "Menu"))
+        if (closed is { } at && kind is not (null or "Menu" or "Cart"))
             ShowLid(at, kind, open: false);
         Inventory.SmithingPos = null;
         Inventory.LoomPos = null;

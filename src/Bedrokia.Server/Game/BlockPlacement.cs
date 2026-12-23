@@ -58,6 +58,8 @@ public static class BlockPlacement
                 "minecraft:vertical_half" => upper ? "top" : "bottom",
                 "torch_facing_direction" => face switch { 2 => "south", 3 => "north", 4 => "east", 5 => "west", _ => "top" }, // the block that holds it
                 "facing_direction" => FacingDirection(block, face, look, pitch),
+                // An observer watches what is ahead of the player; custom blocks face the player.
+                "minecraft:facing_direction" when name == "minecraft:observer" => pitch > 45 ? "down" : pitch < -45 ? "up" : Cardinals[look],
                 "minecraft:facing_direction" => pitch > 45 ? "up" : pitch < -45 ? "down" : Cardinals[(look + 2) & 3],
                 "direction" when name == "minecraft:tripwire_hook" && side => face switch { 2 => 2, 3 => 0, 4 => 1, _ => 3 }, // away from its wall
                 "direction" => name.Contains("trapdoor") ? look switch { 0 => 3, 1 => 0, 2 => 2, _ => 1 }
@@ -123,6 +125,8 @@ public static class BlockPlacement
         if (name.Contains("ladder") || name.Contains("wall_sign") || name.Contains("wall_banner") || name.Contains("button") || name.Contains("end_rod")
             || name.Contains("lightning_rod") || name.Contains("wall_banner") || name.Contains("hanging_sign"))
             return face;
+        if (name.EndsWith("_skull") || name.EndsWith("_head"))
+            return Math.Max(1, face); // 1: on the ground, else on the wall it was clicked on
         if (name == "minecraft:hopper")
             return face == 1 ? 0 : face switch { 2 => 3, 3 => 2, 4 => 5, 5 => 4, _ => 0 };
         if (pitch > 45)

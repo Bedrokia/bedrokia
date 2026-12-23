@@ -145,6 +145,9 @@ public sealed partial class BedrockConnection
         if (draw < 0.1f)
             return;
         var infinite = GameMode == GameMode.Creative || Enchanting.Level(bow, "infinity") > 0;
+        // Infinity spares plain arrows only.
+        var potion = ArrowPotion();
+        infinite = GameMode == GameMode.Creative || infinite && potion == 0;
         if (!infinite && !TakeArrow())
             return;
         var power = Enchanting.Level(bow, "power");
@@ -153,7 +156,7 @@ public sealed partial class BedrockConnection
         if (draw >= 1)
             damage += Random.Shared.Next((int)damage / 2 + 2);
         _server.Projectiles.Fire(this, ProjectileManager.Arrow, speed, damage, punch: Enchanting.Level(bow, "punch"),
-            flame: Enchanting.Level(bow, "flame") > 0, pickup: !infinite);
+            flame: Enchanting.Level(bow, "flame") > 0, pickup: !infinite, potion: potion);
         _server.PlaySound("random.bow", Position.X, Position.Y, Position.Z, World, 1, 1.2f - draw * 0.5f);
         WearHeld(1);
     }
@@ -164,12 +167,13 @@ public sealed partial class BedrockConnection
     {
         if (ticks < 25 - 5 * Enchanting.Level(crossbow, "quick_charge"))
             return;
+        var meta = ArrowSlot() is { } from ? from.Container[from.Slot]!.Meta : (short)0;
         if (GameMode != GameMode.Creative && !TakeArrow())
             return;
         var nbt = crossbow.Nbt is null ? new OrderedDictionary<string, object>() : new OrderedDictionary<string, object>(crossbow.Nbt);
         nbt["chargedItem"] = new OrderedDictionary<string, object>
         {
-            ["Count"] = (byte)1, ["Damage"] = (short)0, ["Name"] = "minecraft:arrow", ["WasPickedUp"] = (byte)0,
+            ["Count"] = (byte)1, ["Damage"] = meta, ["Name"] = "minecraft:arrow", ["WasPickedUp"] = (byte)0,
         };
         SetHeld(new ItemStack(crossbow.Type, crossbow.Count, crossbow.Meta, crossbow.BlockRuntimeId, nbt));
         _server.PlaySound("crossbow.loading.end", Position.X, Position.Y, Position.Z, World);
@@ -178,10 +182,12 @@ public sealed partial class BedrockConnection
     // A loaded crossbow shoots hard; Multishot fires three arrows.
     private void FireCrossbow(ItemStack crossbow)
     {
+        var charged = crossbow.Nbt?.GetValueOrDefault("chargedItem") as OrderedDictionary<string, object>;
+        var potion = (short)Math.Max(0, Convert.ToInt32(charged?.GetValueOrDefault("Damage") ?? 0) - 1);
         var multishot = Enchanting.Level(crossbow, "multishot") > 0;
         foreach (var offset in multishot ? new[] { -10f, 0f, 10f } : [0f])
             _server.Projectiles.Fire(this, ProjectileManager.Arrow, 3.15f, 6 + Random.Shared.Next(6), yawOffset: offset,
-                pickup: GameMode != GameMode.Creative && offset == 0);
+                pickup: GameMode != GameMode.Creative && offset == 0, potion: potion);
         _server.PlaySound("crossbow.shoot", Position.X, Position.Y, Position.Z, World);
         var nbt = new OrderedDictionary<string, object>(crossbow.Nbt!);
         nbt.Remove("chargedItem");
@@ -210,7 +216,7 @@ public sealed partial class BedrockConnection
                 return;
             }
         }
-        _server.Projectiles.Fire(this, ProjectileManager.Trident, 2.5f, 8, item: thrown);
+        _server.Projectiles.Fire(this, ProjectileManager.Trident, 4f, 8, item: thrown);
         _server.PlaySound("item.trident.throw", Position.X, Position.Y, Position.Z, World);
     }
 
@@ -224,6 +230,9 @@ public sealed partial class BedrockConnection
                 return (Inventory.Main, i, InventoryPackets.WindowInventory);
         return null;
     }
+
+    // The potion of the arrow about to be shot (a tipped arrow's meta is its potion id + 1), 0 for a plain one.
+    private short ArrowPotion() => (short)Math.Max(0, (ArrowSlot() is { } at ? at.Container[at.Slot]!.Meta : 0) - 1);
 
     private bool TakeArrow()
     {
@@ -345,6 +354,8 @@ public sealed partial class BedrockConnection
             }
             return false;
         }
+        if (item == "end_crystal")
+            return PlaceEndCrystal(clicked, x, y, z);
         // Boats on water or the ground, minecarts on a rail.
         if (VehicleManager.ForItem(item) is { } vehicle)
         {
