@@ -532,6 +532,11 @@ public sealed partial class BedrockConnection
         }
         foreach (var stack in overflow)
             _server.DropItem(stack, x, y, z, world: World);
+        if (!deathEvent.KeepExperience)
+        {
+            _server.DropExperience(Math.Min(ExperienceLevel * 7, 100), x, y, z, World);
+            SetExperienceLevel(0);
+        }
 
         Send([.. Inventory.ContentPackets()]);
     }

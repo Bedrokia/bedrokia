@@ -102,6 +102,7 @@ public sealed partial class BedrokiaServer
         world.Fluids = new Fluids(this, world);
         world.Redstone = new Redstone(this, world);
         world.FallingBlocks = new FallingBlocks(this, world);
+        world.ExperienceOrbs = new ExperienceOrbs(this, world);
         Mobs.Load(world); // its animals appear when their chunks are loaded
         Vehicles.Load(world);
     }
@@ -157,7 +158,7 @@ public sealed partial class BedrokiaServer
     public ServerConfig Config { get; }
     public Logger Logger { get; }
     public CommandManager Commands { get; }
-    public long CurrentTick { get; private set; }
+    public long CurrentTick { get; internal set; }
     private bool _ticking;
     private int _tickThread;
 
@@ -201,7 +202,7 @@ public sealed partial class BedrokiaServer
 
     /// <summary>Total number of entities active in the world (mobs, items, falling blocks, players).</summary>
     public int TotalEntitiesCount =>
-        Mobs.All.Count + CustomEntities.All.Count + Worlds.Sum(w => (w.DroppedItems?.All.Count ?? 0) + (w.FallingBlocks?.Count ?? 0)) + _players.Count;
+        Mobs.All.Count + CustomEntities.All.Count + Worlds.Sum(w => (w.DroppedItems?.All.Count ?? 0) + (w.FallingBlocks?.Count ?? 0) + (w.ExperienceOrbs?.All.Count ?? 0)) + _players.Count;
 
     private long _lastTickTimestamp;
 
@@ -554,6 +555,9 @@ public sealed partial class BedrokiaServer
         BroadcastIn(world, InventoryPackets.AddItemActor(item.EntityId, stack, item.X, item.Y + DroppedItems.NetworkOffset, item.Z, item.Vx, item.Vy, item.Vz));
     }
 
+    /// <summary>Drops experience orbs worth <paramref name="points"/>, which fly to the players close by. Default world: the overworld.</summary>
+    public void DropExperience(int points, double x, double y, double z, World? world = null) => (world ?? World)?.ExperienceOrbs?.Drop(points, x, y, z);
+
     /// <summary>Players see items shown with <see cref="ShowItem"/> within this many blocks.</summary>
     public const float ShownItemRange = 10;
 
@@ -713,7 +717,10 @@ public sealed partial class BedrokiaServer
                 using (Timings.Track(Timings.DroppedItems))
                 {
                     foreach (var world in Worlds)
+                    {
                         TickDroppedItems(world);
+                        world.ExperienceOrbs?.Tick();
+                    }
                     TickShownItems();
                 }
 
@@ -1042,6 +1049,8 @@ public sealed partial class BedrokiaServer
         BroadcastInExcept(connection.World, connection, connection.AddPlayerPacket());
         foreach (var item in connection.World.DroppedItems.All)
             connection.Send(InventoryPackets.AddItemActor(item.EntityId, item.Stack, item.X, item.Y, item.Z, item.Vx, item.Vy, item.Vz));
+        foreach (var orb in connection.World.ExperienceOrbs.All)
+            connection.Send(ExperienceOrbs.Packet(orb));
         foreach (var customEntity in CustomEntities.InWorld(connection.World))
             customEntity.SendTo(connection);
         var joinEv = new PlayerJoinEvent(connection, $"§e{connection.Name} joined the game");

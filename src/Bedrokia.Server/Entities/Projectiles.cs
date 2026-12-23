@@ -259,8 +259,7 @@ public sealed class ProjectileManager(BedrokiaServer server)
             : table[_random.Next(table.Length)];
         if (ItemStack.Of(name) is { } caught)
             angler.GiveItem(caught);
-        angler.AddExperience(1 + _random.Next(6));
-        server.PlaySound("random.orb", angler.Position.X, angler.Position.Y, angler.Position.Z, angler.World, 0.5f);
+        server.DropExperience(1 + _random.Next(6), angler.Position.X, angler.Position.Y - BedrockConnection.EyeHeight, angler.Position.Z, angler.World);
         return true;
     }
 
@@ -569,8 +568,7 @@ public sealed class ProjectileManager(BedrokiaServer server)
                 break;
             case XpBottle:
                 server.PlaySound("random.glass", at.X, at.Y, at.Z, p.World);
-                if (p.Owner is { IsInGame: true } drinker && drinker.World == p.World)
-                    drinker.AddExperience(3 + _random.Next(9));
+                server.DropExperience(3 + _random.Next(9), at.X, at.Y, at.Z, p.World);
                 break;
             case WindCharge:
                 WindBurst(p, at);

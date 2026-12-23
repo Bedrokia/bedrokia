@@ -66,6 +66,9 @@ public sealed class World
     internal System.Collections.Concurrent.ConcurrentQueue<(int X, int Z, int[] Waiting)> Arrived { get; } = new();
     public Entities.FallingBlocks FallingBlocks { get; internal set; } = null!;
 
+    /// <summary>Experience orbs lying in this world.</summary>
+    public Entities.ExperienceOrbs ExperienceOrbs { get; internal set; } = null!;
+
     /// <summary>Spawns a custom entity in this world.</summary>
     public Custom.Entities.CustomEntityInstance? SpawnCustomEntity(string identifier, double x, double y, double z) =>
         Server?.CustomEntities.Spawn(identifier, this, x, y, z);

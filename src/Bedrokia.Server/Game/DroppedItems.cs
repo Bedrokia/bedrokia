@@ -141,7 +141,7 @@ public sealed class DroppedItems(World world)
         foreach (var item in _items)
         {
             // An item at rest on a block costs one check: is its block still there?
-            if (item.OnGround && item.Vx == 0 && item.Vz == 0 && item.Vy == 0 && Collides(item.X, item.Y - 0.01f, item.Z))
+            if (item.OnGround && item.Vx == 0 && item.Vz == 0 && item.Vy == 0 && Collides(world, item.X, item.Y - 0.01f, item.Z))
                 continue;
             var oldCx = (int)MathF.Floor(item.X) >> 4;
             var oldCz = (int)MathF.Floor(item.Z) >> 4;
@@ -156,7 +156,7 @@ public sealed class DroppedItems(World world)
 
             // Vertical, then each horizontal axis, stopping on solid blocks.
             var ny = item.Y + item.Vy;
-            if (Collides(item.X, ny, item.Z))
+            if (Collides(world, item.X, ny, item.Z))
             {
                 if (item.Vy < 0)
                 {
@@ -176,13 +176,13 @@ public sealed class DroppedItems(World world)
             else
             {
                 item.Y = ny;
-                item.OnGround = Collides(item.X, item.Y - 0.01f, item.Z);
+                item.OnGround = Collides(world, item.X, item.Y - 0.01f, item.Z);
             }
-            if (Collides(item.X + item.Vx, item.Y, item.Z))
+            if (Collides(world, item.X + item.Vx, item.Y, item.Z))
                 item.Vx = 0;
             else
                 item.X += item.Vx;
-            if (Collides(item.X, item.Y, item.Z + item.Vz))
+            if (Collides(world, item.X, item.Y, item.Z + item.Vz))
                 item.Vz = 0;
             else
                 item.Z += item.Vz;
@@ -209,7 +209,7 @@ public sealed class DroppedItems(World world)
     }
 
     // The item's 0.25 box against solid blocks.
-    private bool Collides(float x, float y, float z)
+    internal static bool Collides(World world, float x, float y, float z)
     {
         for (var bx = (int)MathF.Floor(x - HalfWidth); bx <= (int)MathF.Floor(x + HalfWidth); bx++)
         for (var bz = (int)MathF.Floor(z - HalfWidth); bz <= (int)MathF.Floor(z + HalfWidth); bz++)

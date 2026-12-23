@@ -437,7 +437,8 @@ public sealed class CustomEntityInstance
             foreach (var stack in drops)
                 _server.DropItem(stack, (float)X, (float)Y + 0.5f, (float)Z, world: World);
 
-            damager?.AddExperience(5);
+            if (damager is not null)
+                _server.DropExperience(5, X, Y, Z, World);
         }
 
         return true;

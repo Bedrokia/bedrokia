@@ -332,6 +332,49 @@ public class BlockDetailsTests
     }
 
     [Fact]
+    public void Experience_orbs_fall_merge_and_fly_to_the_player()
+    {
+        var (server, player) = Arena();
+        var orbs = server.World.ExperienceOrbs;
+        void Tick(int count)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                server.CurrentTick++;
+                orbs.Tick();
+            }
+        }
+        player.Position = (1.5f, Floor + BedrockConnection.EyeHeight, 1.5f);
+        server.DropExperience(10, 12.5, Floor + 1, 12.5);
+        Assert.Equal([7, 3], orbs.All.Select(o => o.Points));
+        orbs.Teleport(orbs.All[0], 12.5, Floor + 1, 12.5);
+        orbs.Teleport(orbs.All[1], 12.5, Floor + 1, 12.5);
+        Tick(60); // more than 8 blocks away: they lie on the ground, as one
+        Assert.Equal(10, Assert.Single(orbs.All).Points);
+        Assert.Equal(Floor, orbs.All[0].Y, 3);
+        Assert.Equal((0, 0f), (player.ExperienceLevel, player.ExperienceProgress));
+
+        player.Position = (9.5f, Floor + BedrockConnection.EyeHeight, 12.5f);
+        Tick(100);
+        Assert.Empty(orbs.All);
+        Assert.Equal(1, player.ExperienceLevel); // 7 for the first level, 3 left
+
+        server.DropExperience(1, 3.5, Floor + 1, 3.5);
+        Tick(6100);
+        Assert.Empty(orbs.All);
+    }
+
+    [Fact]
+    public void Dying_drops_a_part_of_the_experience()
+    {
+        var (server, player) = Arena();
+        player.SetExperienceLevel(5);
+        player.Damage(1000, 0, 0, armour: false);
+        Assert.True(player.Dead);
+        Assert.Equal((0, 35), (player.ExperienceLevel, server.World.ExperienceOrbs.All.Sum(o => o.Points)));
+    }
+
+    [Fact]
     public void Furnace_menus_share_the_furnace_and_close_with_it()
     {
         var (server, player) = Arena();

@@ -58,6 +58,8 @@ public sealed partial class BedrockConnection
             Send(Packets.RemoveActor(other.EntityId));
         foreach (var item in old.DroppedItems.All)
             Send(Packets.RemoveActor(item.EntityId));
+        foreach (var orb in old.ExperienceOrbs.All)
+            Send(Packets.RemoveActor(orb.EntityId));
 
         _world = target;
         if (Server?.Events is { HasPlayerWorldChange: true } worldEvs) worldEvs.OnPlayerWorldChange(new PlayerWorldChangeEvent(this, old, target));
@@ -87,6 +89,8 @@ public sealed partial class BedrockConnection
             Send(other.AddPlayerPacket());
         foreach (var item in target.DroppedItems.All)
             Send(InventoryPackets.AddItemActor(item.EntityId, item.Stack, item.X, item.Y + DroppedItems.NetworkOffset, item.Z, item.Vx, item.Vy, item.Vz));
+        foreach (var orb in target.ExperienceOrbs.All)
+            Send(Entities.ExperienceOrbs.Packet(orb));
         SeenShownItems.Clear(); // the client dropped them with the old dimension; TickShownItems sends the near ones
     }
 

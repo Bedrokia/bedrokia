@@ -72,6 +72,19 @@ public sealed partial class BedrockConnection : IEnchanter
         SendVitals();
     }
 
+    private long _lastOrbTick;
+
+    /// <summary>An orb reached the player: false when it has to wait, one is taken every 2 ticks.</summary>
+    internal bool CollectExperience(int points)
+    {
+        if (Dead || _server.CurrentTick - _lastOrbTick < 2)
+            return false;
+        _lastOrbTick = _server.CurrentTick;
+        AddExperience(points);
+        _server.PlaySound("random.orb", Position.X, Position.Y, Position.Z, World, 0.5f);
+        return true;
+    }
+
     public void SetExperienceLevel(int level)
     {
         ExperienceLevel = Math.Max(0, level);

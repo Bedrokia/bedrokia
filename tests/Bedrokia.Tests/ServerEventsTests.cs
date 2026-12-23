@@ -499,7 +499,7 @@ public sealed class ServerEventsTests
 
         Assert.True(deathFired);
         Assert.Contains(server.World.DroppedItems.All, item => item.Stack.Type.Name == "minecraft:diamond" && item.Stack.Count == 5);
-        Assert.True(player.ExperienceLevel > 0 || player.ExperienceProgress > 0);
+        Assert.Equal(50, server.World.ExperienceOrbs.All.Sum(orb => orb.Points));
     }
 
     [Fact]
@@ -725,7 +725,7 @@ public sealed class ServerEventsTests
         zombie.HurtTicks = 0; // reset invulnerability ticks before next hit
         server.Mobs.Damage(zombie, 100, (10, 10), player);
         Assert.True(zombie.Dead);
-        Assert.True(player.ExperienceLevel > 0 || player.ExperienceProgress > 0);
+        Assert.Equal(99, server.World.ExperienceOrbs.All.Sum(orb => orb.Points));
     }
 
     [Fact]

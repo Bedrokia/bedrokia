@@ -1516,7 +1516,7 @@ public sealed partial class MobManager(BedrokiaServer server)
         baby.Persistent = true;
         if (a.Kind == MobKind.Sheep)
             baby.Colour = _random.Next(2) == 0 ? a.Colour : b.Colour;
-        (a.LoveCause ?? b.LoveCause)?.AddExperience(1 + _random.Next(7));
+        server.DropExperience(1 + _random.Next(7), baby.X, baby.Y, baby.Z, baby.World);
         a.LoveCause = b.LoveCause = null;
     }
 
@@ -1883,7 +1883,8 @@ public sealed partial class MobManager(BedrokiaServer server)
             server.Events.OnEntityDeath(deathEv);
             droppedXp = deathEv.DroppedXp;
         }
-        killer?.AddExperience(droppedXp);
+        if (killer is not null)
+            server.DropExperience(droppedXp, mob.X, mob.Y, mob.Z, mob.World);
         if (dropItems)
         {
             foreach (var stack in drops)

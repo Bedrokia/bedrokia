@@ -1456,7 +1456,7 @@ public sealed partial class BedrockConnection
         if (DropRules.HardnessOf(current) > 0)
             WearHeld(Inventory.Held?.Type.Name.EndsWith("_sword") == true ? 2 : 1);
         if (breakEvent.Xp > 0)
-            AddExperience(breakEvent.Xp);
+            _server.DropExperience(breakEvent.Xp, x + 0.5, y + 0.5, z + 0.5, World);
         foreach (var drop in breakEvent.Drops)
             _server.DropItem(drop, x + 0.5f, y + 0.25f, z + 0.5f, world: World);
     }

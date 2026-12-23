@@ -56,7 +56,7 @@ internal static class EntityPackets
         int? markVariant = null, int? skinId = null, int? colour2 = null, long flagsTwo = 0,
         IReadOnlyList<(uint Index, int Value)>? intProperties = null,
         IReadOnlyList<(uint Index, float Value)>? floatProperties = null,
-        IReadOnlyList<(long VehicleId, long RiderId, byte Type, bool Immediate, bool RiderInitiated)>? links = null)
+        IReadOnlyList<(long VehicleId, long RiderId, byte Type, bool Immediate, bool RiderInitiated)>? links = null, int? experience = null)
     {
         var w = new BedrockWriter().VarUInt32(AddActorId).VarInt64(entityId).VarUInt64((ulong)entityId).String(type)
             .Vec3((float)x, (float)y, (float)z).Vec3(0, 0, 0)
@@ -64,7 +64,7 @@ internal static class EntityPackets
         w.VarUInt32(2); // attributes: name, min, value, max
         w.String("minecraft:health").Float32(0).Float32(health).Float32(maxHealth);
         w.String("minecraft:movement").Float32(0).Float32(speed).Float32(float.MaxValue);
-        Metadata(w, flags, width, height, colour, variant, scale, nameTag, displayNbt, leashHolder, showName, alwaysShowName, markVariant, skinId, colour2, flagsTwo);
+        Metadata(w, flags, width, height, colour, variant, scale, nameTag, displayNbt, leashHolder, showName, alwaysShowName, markVariant, skinId, colour2, flagsTwo, experience);
         WriteProperties(w, intProperties, floatProperties);
         if (links is { Count: > 0 })
         {
@@ -127,7 +127,7 @@ internal static class EntityPackets
     private static void Metadata(BedrockWriter w, long flags, float width, float height, int? colour = null, int? variant = null,
         float scale = 1f, string? nameTag = null, OrderedDictionary<string, object>? displayNbt = null,
         long? leashHolder = null, bool showName = true, bool alwaysShowName = false,
-        int? markVariant = null, int? skinId = null, int? colour2 = null, long flagsTwo = 0)
+        int? markVariant = null, int? skinId = null, int? colour2 = null, long flagsTwo = 0, int? experience = null)
     {
         const uint typeByte = 0, typeInt16 = 1, typeInt32 = 2, typeFloat = 3, typeString = 4, typeCompound = 5, typeInt64 = 7;
         void Key(uint key, uint type) => w.VarUInt32(key).VarUInt32(type).Byte((byte)type);
@@ -146,6 +146,7 @@ internal static class EntityPackets
         if (alwaysShowName) count++;
         if (markVariant is not null) count++;
         if (skinId is not null) count++;
+        if (experience is not null) count++;
         if (colour2 is not null) count++;
 
         w.VarUInt32(count);
@@ -173,6 +174,7 @@ internal static class EntityPackets
         if (alwaysShowName) { Key(81, typeByte); w.Byte(1); }
         if (markVariant is { } mv) { Key(43, typeInt32); w.VarInt32(mv); }
         if (colour2 is { } c2) { Key(82, typeByte); w.Byte((byte)c2); }
+        if (experience is { } xp) { Key(15, typeInt32); w.VarInt32(xp); } // what an orb is worth: its size
         if (skinId is { } si) { Key(103, typeInt32); w.VarInt32(si); }
     }
 

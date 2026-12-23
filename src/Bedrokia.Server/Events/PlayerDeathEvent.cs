@@ -34,6 +34,9 @@ public sealed class PlayerDeathEvent(
     /// <summary>Whether the player keeps their inventory instead of dropping items on the ground.</summary>
     public bool KeepInventory { get; set; } = keepInventory;
 
+    /// <summary>Whether the player keeps their experience instead of losing it, a part of it falling as orbs.</summary>
+    public bool KeepExperience { get; set; } = keepInventory;
+
     /// <summary>Items to drop upon death if KeepInventory is false.</summary>
     public List<ItemStack> Drops => drops;
 }
