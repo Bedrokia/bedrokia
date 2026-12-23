@@ -259,7 +259,7 @@ public static class DropRules
     public static string EffectiveTool(BlockType block) =>
         block.Name.StartsWith("minecraft:") && Tools.TryGetValue(block.Name["minecraft:".Length..], out var tools) ? tools.Kinds[0] : "";
 
-    private static bool CanHarvest(string block, ItemStack? tool) =>
+    internal static bool CanHarvest(string block, ItemStack? tool) =>
         !Tools.TryGetValue(block, out var needed) || needed.Tier < 0
         || ToolInfo(tool) is var (kind, level) && level >= needed.Tier && needed.Kinds.Contains(kind);
 

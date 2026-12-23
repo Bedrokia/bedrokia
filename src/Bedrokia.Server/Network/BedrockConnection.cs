@@ -1466,6 +1466,8 @@ public sealed partial class BedrockConnection
     {
         var held = Inventory.Held;
         var drops = DropRules.Drops(current, held, Random.Shared); // Silk Touch and Fortune included
+        if (current.Name == "minecraft:mob_spawner" && DropRules.CanHarvest("mob_spawner", held))
+            return (drops, Random.Shared.Next(15, 44)); // no item, only experience
         return (drops, drops.Count > 0 && Enchanting.Level(held, "silk_touch") == 0 ? BlockExperience(current.Name) : 0);
     }
 

@@ -68,6 +68,10 @@ public sealed class Chunk
             _hoppers.Add(key);
         else
             _hoppers.Remove(key);
+        if (entity?.Id is "MobSpawner" or "TrialSpawner" or "Vault")
+            _spawners.Add(key);
+        else
+            _spawners.Remove(key);
         _networkPayload = null;
         Dirty = true;
     }
@@ -79,6 +83,10 @@ public sealed class Chunk
     internal IEnumerable<long> Hoppers => _hoppers;
     internal bool HasHoppers => _hoppers.Count > 0;
     private readonly HashSet<long> _hoppers = [];
+
+    /// <summary>Spawners and vaults of this chunk (they work while a player is near).</summary>
+    internal IReadOnlyCollection<long> Spawners => _spawners;
+    private readonly HashSet<long> _spawners = [];
 
     public bool IsWaterlogged(int x, int y, int z) => _water is not null && _water.Contains(BlockPos.Pack(x, y, z));
 

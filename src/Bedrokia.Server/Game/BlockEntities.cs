@@ -66,6 +66,7 @@ public sealed class BlockEntity(string id, int slots)
             "dispenser" => new BlockEntity("Dispenser", 9),
             "dropper" => new BlockEntity("Dropper", 9),
             "brewing_stand" => new BlockEntity("BrewingStand", 5),
+            "mob_spawner" => new BlockEntity("MobSpawner", 0),
             "standing_banner" or "wall_banner" => new BlockEntity("Banner", 0),
             // Data: "Rotation" in degrees when on the ground (Dragonfly, MIT, block/skull.go; 255: the block tells the type).
             var n when n.EndsWith("_skull") || n.EndsWith("_head") => new BlockEntity("Skull", 0) { Data = new() { ["SkullType"] = (byte)255, ["Rotation"] = 0f } },

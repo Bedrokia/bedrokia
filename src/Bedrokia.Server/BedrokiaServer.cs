@@ -743,6 +743,7 @@ public sealed partial class BedrokiaServer
                 {
                     TickFurnaces();
                     TickHoppers();
+                    TickSpawners();
                 }
 
                 using (Timings.Track(Timings.Blocks))
