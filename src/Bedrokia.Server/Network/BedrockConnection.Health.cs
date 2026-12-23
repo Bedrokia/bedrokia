@@ -1092,10 +1092,7 @@ public sealed partial class BedrockConnection
         if (radius <= 0 || IsOp || World != _server.World)
             return false;
         var (sx, _, sz) = _server.World.Spawn;
-        if (Math.Abs(x - sx) > radius || Math.Abs(z - sz) > radius)
-            return false;
-        SendActionBar("§cThe spawn is protected (spawn-protection in server.properties)."); // refused in silence, it looked like a bug
-        return true;
+        return Math.Abs(x - sx) <= radius && Math.Abs(z - sz) <= radius;
     }
 }
 
