@@ -506,6 +506,29 @@ public class BlockDetailsTests
     }
 
     [Fact]
+    public void A_menu_refused_because_the_chat_was_open_is_closed_then_shown_again()
+    {
+        var (server, player) = Arena();
+        var closed = 0;
+        var menu = new InventoryMenu("Menu", 5, "x") { OnClose = _ => closed++ };
+        player.SendMenu(menu);
+        void Refuse() => Receive(player, Bedrokia.Protocol.PacketId.ContainerClose, w => w.Byte(0xFF).Byte(0).Bool(false));
+        void Answer() => Receive(player, Bedrokia.Protocol.PacketId.ContainerClose, w => w.Byte(BedrockConnection.WindowContainer).Byte(0).Bool(true));
+        for (var i = 0; i < 3; i++)
+        {
+            Ticks(server, 4);
+            Assert.Same(menu.Inventory, player.Inventory.OpenContainer?.Items);
+            Refuse();
+            Assert.Null(player.Inventory.OpenContainer);
+            Assert.Equal((menu, 0), (player.OpenMenu, closed)); // the plugin does not see it
+            Answer();
+        }
+        Ticks(server, 4);
+        Refuse(); // again and again: given up
+        Assert.Equal((null, 1), (player.OpenMenu, closed));
+    }
+
+    [Fact]
     public void A_form_the_busy_client_refused_is_sent_again_for_a_while()
     {
         var (server, player) = Arena();

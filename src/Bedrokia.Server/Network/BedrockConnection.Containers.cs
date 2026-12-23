@@ -68,7 +68,7 @@ public sealed partial class BedrockConnection
         OpenContainerAt = world.ContainerAnchor(x, y, z);
         _screenSentAt = Environment.TickCount64;
         ShowLid((x, y, z), entity.Id, open: true);
-        Send(InventoryPackets.ContainerOpen(WindowContainer, type, x, y, z),
+        Send(OpenWindow(WindowContainer, type, x, y, z),
             InventoryPackets.InventoryContent(WindowContainer, contents));
         if (entity.Id is "Furnace" or "BlastFurnace" or "Smoker" or "BrewingStand")
             _server.WatchFurnace((x, y, z), World);
@@ -103,7 +103,7 @@ public sealed partial class BedrockConnection
         OpenContainerAt = (at.X, at.Y, at.Z);
         OpenCart = cart;
         _screenSentAt = Environment.TickCount64;
-        Send(InventoryPackets.ContainerOpen(WindowContainer, cart.WindowType, at.X, at.Y, at.Z, cart.EntityId),
+        Send(OpenWindow(WindowContainer, cart.WindowType, at.X, at.Y, at.Z, cart.EntityId),
             InventoryPackets.InventoryContent(WindowContainer, items));
     }
 
@@ -168,7 +168,7 @@ public sealed partial class BedrockConnection
                 return;
             Inventory.OpenContainer = (entity.Items!, entity.Id);
             OpenContainerAt = (x, y, z);
-            Send(InventoryPackets.ContainerOpen(WindowContainer, 2, fake.Item1, fake.Item2, fake.Item3),
+            Send(OpenWindow(WindowContainer, 2, fake.Item1, fake.Item2, fake.Item3),
                 InventoryPackets.InventoryContent(WindowContainer, entity.Items!));
             _server.WatchFurnace((x, y, z), world);
         }));
@@ -190,7 +190,7 @@ public sealed partial class BedrockConnection
                 return;
             Inventory.CraftingTableOpen = true;
             Inventory.CraftingTags = craftingTags;
-            Send(InventoryPackets.ContainerOpen(InventoryPackets.WindowCraftingTable, InventoryPackets.ContainerTypeWorkbench, fake.Item1, fake.Item2, fake.Item3));
+            Send(OpenWindow(InventoryPackets.WindowCraftingTable, InventoryPackets.ContainerTypeWorkbench, fake.Item1, fake.Item2, fake.Item3));
         });
     }
 
@@ -237,9 +237,19 @@ public sealed partial class BedrockConnection
     // rejects that: "should have sent the server initiated packet").
     private void CloseWindowFromServer(byte window, byte type)
     {
+        type = _windowTypes.GetValueOrDefault(window, type);
         _closingWindow = window;
         _closingTick = _server.CurrentTick;
         Send(InventoryPackets.ContainerClose(window, type, serverInitiated: true));
+    }
+
+    // The type each window was opened with: a close carries the same one (Dragonfly openedContainerID).
+    private readonly Dictionary<byte, byte> _windowTypes = [];
+
+    private byte[] OpenWindow(byte window, byte type, int x, int y, int z, long entityId = -1)
+    {
+        _windowTypes[window] = type;
+        return InventoryPackets.ContainerOpen(window, type, x, y, z, entityId);
     }
 
     private const int CloseAnswerTicks = 20;

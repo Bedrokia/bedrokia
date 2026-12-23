@@ -95,6 +95,7 @@ public sealed partial class BedrockConnection
     {
         CloseContainer(notifyClient: true);
         _screenSentAt = Environment.TickCount64;
+        _menuRetries = 0;
         if (menu.Layout is { } layout)
         {
             SendLayoutMenu(menu, layout);
@@ -116,11 +117,29 @@ public sealed partial class BedrockConnection
             Inventory.OpenContainer = (menu.Inventory, "Menu");
             Inventory.MenuListener = (slot, clicked, with) => menu.Allows(new MenuClick(this, slot, clicked, with));
             OpenContainerAt = feet;
-            Send(InventoryPackets.ContainerOpen(WindowContainer, 0, x, y, z), InventoryPackets.InventoryContent(WindowContainer, menu.Inventory));
+            Send(OpenWindow(WindowContainer, 0, x, y, z), InventoryPackets.InventoryContent(WindowContainer, menu.Inventory));
         }));
     }
 
     private long _menuEntity = -1;
+    private int _menuRetries;
+
+    // The client refused the window because the chat was still open (a menu opened by a command). It believes a window is
+    // there until the server closes it: then the menu is shown again, or lost if it is refused again and again.
+    private void OnWindowRefused()
+    {
+        if (_menu is not { Layout: { } layout } menu || OpenContainerAt is null || ++_menuRetries > 3
+            || Environment.TickCount64 - _screenSentAt > 5000)
+        {
+            CloseContainer(notifyClient: true);
+            return;
+        }
+        CloseWindowFromServer(WindowContainer, 0);
+        _closeAskedTick = _server.CurrentTick;
+        (OpenContainerAt, Inventory.OpenContainer, Inventory.MenuListener) = (null, null, null);
+        Send(Packets.RemoveActor(_menuEntity));
+        SendLayoutMenu(menu, layout);
+    }
 
     // ModSmith's way: an invisible entity named with the layout code, holding a container of the menu's size, riding
     // the player (it stays in reach), and the window opened on it.
@@ -144,7 +163,7 @@ public sealed partial class BedrockConnection
             Inventory.OpenContainer = (menu.Inventory, "Menu");
             Inventory.MenuListener = (slot, clicked, with) => menu.Allows(new MenuClick(this, slot, clicked, with));
             OpenContainerAt = feet;
-            Send(InventoryPackets.ContainerOpen(WindowContainer, 0, feet.Item1, feet.Item2, feet.Item3, id),
+            Send(OpenWindow(WindowContainer, 0, feet.Item1, feet.Item2, feet.Item3, id),
                 InventoryPackets.InventoryContent(WindowContainer, menu.Inventory));
         }));
     }

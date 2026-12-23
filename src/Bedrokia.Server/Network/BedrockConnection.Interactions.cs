@@ -69,25 +69,25 @@ public sealed partial class BedrockConnection
             case "minecraft:crafting_table":
                 Inventory.CraftingTableOpen = true;
                 Inventory.CraftingTags = ["crafting_table"];
-                Send(InventoryPackets.ContainerOpen(InventoryPackets.WindowCraftingTable, InventoryPackets.ContainerTypeWorkbench, x, y, z));
+                Send(OpenWindow(InventoryPackets.WindowCraftingTable, InventoryPackets.ContainerTypeWorkbench, x, y, z));
                 return true;
             case "minecraft:grindstone":
                 Inventory.GrindstoneOpen = true;
                 Inventory.GrindstonePos = (x, y, z);
-                Send(InventoryPackets.ContainerOpen(InventoryPackets.WindowGrindstone, InventoryPackets.ContainerTypeGrindstone, x, y, z));
+                Send(OpenWindow(InventoryPackets.WindowGrindstone, InventoryPackets.ContainerTypeGrindstone, x, y, z));
                 return true;
             case "minecraft:stonecutter_block" or "minecraft:stonecutter":
                 Inventory.StonecutterOpen = true;
                 Inventory.StonecutterPos = (x, y, z);
-                Send(InventoryPackets.ContainerOpen(InventoryPackets.WindowStonecutter, InventoryPackets.ContainerTypeStonecutter, x, y, z));
+                Send(OpenWindow(InventoryPackets.WindowStonecutter, InventoryPackets.ContainerTypeStonecutter, x, y, z));
                 return true;
             case "minecraft:smithing_table":
                 Inventory.SmithingPos = (x, y, z);
-                Send(InventoryPackets.ContainerOpen(InventoryPackets.WindowSmithing, InventoryPackets.ContainerTypeSmithing, x, y, z));
+                Send(OpenWindow(InventoryPackets.WindowSmithing, InventoryPackets.ContainerTypeSmithing, x, y, z));
                 return true;
             case "minecraft:loom":
                 Inventory.LoomPos = (x, y, z);
-                Send(InventoryPackets.ContainerOpen(InventoryPackets.WindowLoom, InventoryPackets.ContainerTypeLoom, x, y, z));
+                Send(OpenWindow(InventoryPackets.WindowLoom, InventoryPackets.ContainerTypeLoom, x, y, z));
                 return true;
             case "minecraft:bed" when World.Dimension == 1: // beds explode in the Nether
                 _server.SetBlockAndUpdate(x, y, z, Blocks.Air, World);
