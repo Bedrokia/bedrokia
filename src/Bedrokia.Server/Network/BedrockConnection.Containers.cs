@@ -33,7 +33,7 @@ public sealed partial class BedrockConnection
     internal bool TryOpenContainer(BlockType block, int x, int y, int z)
     {
         var custom = BlockEntity.FurnaceSpeed(block.Name) is not null;
-        if (!custom && !ContainerBlocks.Contains(block.Name) && !block.Name.EndsWith("shulker_box"))
+        if (!custom && !ContainerBlocks.Contains(block.Name) && !block.Name.EndsWith("shulker_box") && !block.Name.EndsWith("copper_chest"))
             return false;
         var world = World;
         var entity = world.GetBlockEntity(x, y, z);
@@ -73,6 +73,14 @@ public sealed partial class BedrockConnection
         if (entity.Id is "Furnace" or "BlastFurnace" or "Smoker" or "BrewingStand")
             _server.WatchFurnace((x, y, z), World);
         return true;
+    }
+
+    // The furnace this player looks into, in its own window or a plugin's, pays the experience it holds.
+    internal void TakeFurnaceExperience()
+    {
+        var entity = _menu?.Furnace ?? (OpenCart is null && _menu is null && OpenContainerAt is var (x, y, z) ? World.GetBlockEntity(x, y, z) : null);
+        if (entity is { Id: "Furnace" or "BlastFurnace" or "Smoker" })
+            _server.PayFurnaceExperience(entity, Position.X, Position.Y - EyeHeight, Position.Z, World);
     }
 
     /// <summary>The hopper or chest minecart, or chest boat, this player looks into, or null.</summary>
@@ -115,6 +123,9 @@ public sealed partial class BedrockConnection
             return;
         var sound = kind switch
         {
+            // Names of the vanilla resource pack (sound_definitions.json, bedrock-samples).
+            "Chest" when block.Name.EndsWith("copper_chest") => "block.copper_chest" + (block.Name.Contains("oxidized") ? ".oxidized" : block.Name.Contains("weathered") ? ".weathered" : "")
+                + (open ? ".open" : ".closed"),
             "Chest" => open ? "random.chestopen" : "random.chestclosed",
             "EnderChest" => open ? "random.enderchestopen" : "random.enderchestclosed",
             "ShulkerBox" => open ? "random.shulkerboxopen" : "random.shulkerboxclosed",

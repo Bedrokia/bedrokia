@@ -52,7 +52,7 @@ public static class BlockPlacement
                 // Doors and gates face where the player looks; anvils lie across it (Dragonfly RotateLeft: the
                 // client's own prediction, else the anvil turned after being placed); containers, pumpkins... face the player.
                 "minecraft:cardinal_direction" => name.EndsWith("anvil") ? Cardinals[(look + 3) & 3]
-                    : name.EndsWith("_door") || name.Contains("fence_gate") ? Cardinals[look] : Cardinals[(look + 2) & 3],
+                    : name.EndsWith("_door") || name.Contains("fence_gate") || name == "minecraft:straw_bed" ? Cardinals[look] : Cardinals[(look + 2) & 3],
                 "weirdo_direction" => look switch { 0 => 2, 1 => 1, 2 => 3, _ => 0 }, // stairs climb away from the player
                 "upside_down_bit" => (byte)(upper ? 1 : 0),
                 "minecraft:vertical_half" => upper ? "top" : "bottom",
@@ -87,7 +87,7 @@ public static class BlockPlacement
         var placed = Resolve(block, states);
 
         var result = new List<(int, int, int, BlockType)> { (x, y, z, placed) };
-        if (placed.States.ContainsKey("upper_block_bit"))
+        if (placed.States.ContainsKey("upper_block_bit") && name != "minecraft:pale_moss_carpet")
         {
             if (!free(x, y + 1, z))
                 return [];
@@ -110,8 +110,9 @@ public static class BlockPlacement
     {
         if (block.States.TryGetValue("upper_block_bit", out var upper))
             return (x, Convert.ToInt32(upper) == 1 ? y - 1 : y + 1, z);
-        if (block.States.TryGetValue("head_piece_bit", out var head) && block.States.TryGetValue("direction", out var direction))
+        if (block.States.TryGetValue("head_piece_bit", out var head))
         {
+            var direction = block.States.GetValueOrDefault("direction") ?? Array.IndexOf(Cardinals, block.States["minecraft:cardinal_direction"]);
             var (dx, dz) = Offset(Convert.ToInt32(direction));
             return Convert.ToInt32(head) == 1 ? (x - dx, y, z - dz) : (x + dx, y, z + dz);
         }

@@ -21,54 +21,48 @@ public static class Smelting
 {
     public const int FurnaceCookTicks = 200, FastCookTicks = 100;
 
-    private static readonly FrozenDictionary<string, string> Results = new Dictionary<string, string>
-    {
-        ["raw_iron"] = "iron_ingot", ["raw_gold"] = "gold_ingot", ["raw_copper"] = "copper_ingot",
-        ["iron_ore"] = "iron_ingot", ["deepslate_iron_ore"] = "iron_ingot", ["gold_ore"] = "gold_ingot",
-        ["deepslate_gold_ore"] = "gold_ingot", ["nether_gold_ore"] = "gold_ingot", ["copper_ore"] = "copper_ingot",
-        ["deepslate_copper_ore"] = "copper_ingot", ["coal_ore"] = "coal", ["deepslate_coal_ore"] = "coal",
-        ["diamond_ore"] = "diamond", ["deepslate_diamond_ore"] = "diamond", ["emerald_ore"] = "emerald",
-        ["deepslate_emerald_ore"] = "emerald", ["lapis_ore"] = "lapis_lazuli", ["deepslate_lapis_ore"] = "lapis_lazuli",
-        ["redstone_ore"] = "redstone", ["deepslate_redstone_ore"] = "redstone", ["nether_quartz_ore"] = "quartz",
-        ["ancient_debris"] = "netherite_scrap",
-        ["iron_sword"] = "iron_nugget", ["iron_pickaxe"] = "iron_nugget", ["iron_axe"] = "iron_nugget",
-        ["golden_sword"] = "gold_nugget", ["golden_pickaxe"] = "gold_nugget", ["golden_axe"] = "gold_nugget",
-        ["sand"] = "glass", ["red_sand"] = "glass", ["cobblestone"] = "stone", ["stone"] = "smooth_stone",
-        ["cobbled_deepslate"] = "deepslate", ["clay_ball"] = "brick", ["clay"] = "hardened_clay", ["netherrack"] = "netherbrick",
-        ["cactus"] = "green_dye", ["wet_sponge"] = "sponge", ["sea_pickle"] = "lime_dye", ["chorus_fruit"] = "popped_chorus_fruit",
-        ["quartz_block"] = "smooth_quartz", ["sandstone"] = "smooth_sandstone", ["red_sandstone"] = "smooth_red_sandstone",
-        ["stone_bricks"] = "cracked_stone_bricks", ["basalt"] = "smooth_basalt", ["kelp"] = "dried_kelp",
-        ["beef"] = "cooked_beef", ["porkchop"] = "cooked_porkchop", ["chicken"] = "cooked_chicken", ["mutton"] = "cooked_mutton",
-        ["rabbit"] = "cooked_rabbit", ["cod"] = "cooked_cod", ["salmon"] = "cooked_salmon", ["potato"] = "baked_potato",
-    }.ToFrozenDictionary();
+    // The furnace recipes of the game's own data (crafting_data.nbt): furnace kind and input item -> output, and the input's data value.
+    private static readonly FrozenDictionary<(string Furnace, string Input), (string Output, Ingredient Input)> Results = LoadResults();
 
-    private static readonly FrozenSet<string> Food = new[]
+    private static FrozenDictionary<(string, string), (string, Ingredient)> LoadResults()
     {
-        "beef", "porkchop", "chicken", "mutton", "rabbit", "cod", "salmon", "potato", "kelp"
-    }.ToFrozenSet();
-
-    /// <summary>What <paramref name="item"/> becomes in this kind of furnace (Furnace, BlastFurnace, Smoker), or null.</summary>
-    public static string? Result(string furnace, ItemStack item)
-    {
-        if (!item.Type.Name.StartsWith("minecraft:"))
-            return null;
-        var name = item.Type.Name["minecraft:".Length..];
-        if (name.EndsWith("_log") || name.EndsWith("_wood") || name.EndsWith("_stem") || name.EndsWith("_hyphae"))
-            return furnace == "Furnace" ? "charcoal" : null;
-        if (!Results.TryGetValue(name, out var result))
-            return null;
-        var isFood = Food.Contains(name);
-        var isOre = name.Contains("ore") || name.StartsWith("raw_") || name == "ancient_debris" || name.EndsWith("_sword")
-                    || name.EndsWith("_pickaxe") || name.EndsWith("_axe");
-        return furnace switch
+        var results = new Dictionary<(string, string), (string, Ingredient)>();
+        foreach (var recipe in Recipes.All)
         {
-            "BlastFurnace" => isOre ? result : null,
-            "Smoker" => isFood ? result : null,
-            _ => result,
-        };
+            if (recipe.Block is not ("furnace" or "blast_furnace" or "smoker") || recipe.Inputs is not [var input] || recipe.Outputs is not [var output])
+                continue;
+            var kind = recipe.Block switch { "furnace" => "Furnace", "blast_furnace" => "BlastFurnace", _ => "Smoker" };
+            foreach (var name in input.Tag.Length > 0 ? Recipes.TagItems(input.Tag) : [input.Name])
+                results.TryAdd((kind, name), (output.Type.Name["minecraft:".Length..], input));
+        }
+        return results.ToFrozenDictionary();
     }
 
-    /// <summary>Burn time of a fuel in ticks, 0 if it does not burn.</summary>
+    /// <summary>What <paramref name="item"/> becomes in this kind of furnace (Furnace, BlastFurnace, Smoker), or null.</summary>
+    public static string? Result(string furnace, ItemStack item) =>
+        Results.TryGetValue((furnace, item.Type.Name), out var recipe) && recipe.Input.Matches(item) ? recipe.Output : null;
+
+    /// <summary>
+    /// Experience for smelting one <paramref name="result"/>: a whole part, and a chance of one more point (Dragonfly, MIT,
+    /// item/*.go SmeltInfo; it has none for leaf litter, resin, chorus fruit, basalt and cactus: vanilla's).
+    /// </summary>
+    public static double Experience(string result) => result switch
+    {
+        "netherite_scrap" => 2,
+        "gold_ingot" or "diamond" or "emerald" => 1,
+        "iron_ingot" or "copper_ingot" or "redstone" => 0.7,
+        "hardened_clay" or "baked_potato" => 0.35,
+        _ when result.StartsWith("cooked_") => 0.35,
+        "brick" => 0.3,
+        "lapis_lazuli" or "quartz" or "green_dye" => 0.2,
+        "charcoal" or "sponge" => 0.15,
+        _ => 0.1,
+    };
+
+    // Crimson and warped wood does not burn.
+    private static readonly string[] Woods = ["oak_", "spruce_", "birch_", "jungle_", "acacia_", "dark_oak_", "mangrove_", "cherry_", "pale_oak_", "poplar_", "bamboo_"];
+
+    /// <summary>Burn time of a fuel in ticks, 0 if it does not burn (Dragonfly FuelInfo; vanilla values for what it lacks).</summary>
     public static int BurnTicks(ItemStack item)
     {
         if (CustomItemRegistry.Get(item.Type.Name)?.GetComponent<FuelItemComponent>() is { } fuel)
@@ -83,15 +77,36 @@ public static class Smelting
             "lava_bucket" => 20000,
             "blaze_rod" => 2400,
             "dried_kelp_block" => 4000,
-            "stick" or "bowl" => 100,
-            "bamboo" => 50,
-            "crafting_table" or "chest" or "trapped_chest" or "bookshelf" or "barrel" or "jukebox" or "note_block" or "lectern" => 300,
-            _ when name.EndsWith("_log") || name.EndsWith("_wood") || name.EndsWith("_planks") || name.EndsWith("_fence")
-                   || name.EndsWith("_fence_gate") || name.EndsWith("_stairs") && name.Contains("oak") || name.EndsWith("_door") && !name.StartsWith("iron") => 300,
-            _ when name.EndsWith("_slab") && !name.Contains("stone") => 150,
-            _ when name.EndsWith("_sapling") || name.EndsWith("_wool") => 100,
-            _ when name.EndsWith("_carpet") => 67,
-            _ when name.StartsWith("wooden_") => 200,
+            "boat" or "chest_boat" => 1200,
+            "stick" or "azalea" or "flowering_azalea" or "mangrove_propagule" or "deadbush" or "leaf_litter" or "short_dry_grass" or "tall_dry_grass"
+                or "wool" or "sapling" => 100,
+            "bamboo" or "scaffolding" => 50,
+            "bowl" or "bow" => 200,
+            "crafting_table" or "cartography_table" or "fletching_table" or "smithing_table" or "loom" or "lectern" or "composter" or "barrel"
+                or "chest" or "trapped_chest" or "bookshelf" or "chiseled_bookshelf" or "jukebox" or "noteblock" or "daylight_detector"
+                or "bee_nest" or "beehive" or "ladder" or "banner" or "crossbow" or "fishing_rod" or "mangrove_roots"
+                or "fence_gate" or "trapdoor" or "wooden_pressure_plate" => 300,
+            "wooden_button" => 100,
+            "wooden_slab" => 150,
+            _ when name.StartsWith("wooden_") => 200, // tools and the oak door
+            _ when name.EndsWith("_wool") => 100,
+            _ when name.EndsWith("_carpet") && !name.EndsWith("moss_carpet") => 67,
+            _ => WoodBurnTicks(name.StartsWith("stripped_") ? name["stripped_".Length..] : name),
+        };
+    }
+
+    private static int WoodBurnTicks(string name)
+    {
+        if (Woods.FirstOrDefault(w => name.StartsWith(w)) is not { } wood)
+            return 0;
+        return name[wood.Length..] switch
+        {
+            "log" or "wood" or "planks" or "fence" or "fence_gate" or "stairs" or "trapdoor" or "pressure_plate" or "shelf" or "block"
+                or "mosaic" or "mosaic_stairs" => 300,
+            "slab" or "mosaic_slab" => 150,
+            "door" or "sign" or "hanging_sign" => 200,
+            "button" or "sapling" => 100,
+            "boat" or "chest_boat" or "raft" or "chest_raft" => 1200,
             _ => 0,
         };
     }

@@ -268,6 +268,8 @@ public static class Recipes
 
     public static IEnumerable<Recipe> All => ById.Values.Concat(Added.Values);
 
+    internal static IEnumerable<string> TagItems(string tag) => Tags.GetValueOrDefault(tag) ?? [];
+
     internal static bool TagContains(string tag, string item) => Tags.TryGetValue(tag, out var items) && items.Contains(item);
 
     // Inputs, outputs, uuid, block, priority, [assume symmetry], unlock requirement, network id.

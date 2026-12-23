@@ -1249,7 +1249,7 @@ public sealed partial class BedrockConnection
             return; // not placing a block: interaction only
         // Clicking a replaceable block (tall grass, a thin snow layer...) puts the new block in its place, as the client
         // predicts it: placing next to it left a second, ghost block on the client.
-        if (TryMergeSlab(bx, by, bz, face, heldBlock))
+        if (TryMergeSlab(bx, by, bz, face, heldBlock) || TryStack(bx, by, bz, face, heldBlock))
             return;
         var (px, py, pz) = World.GetBlock(bx, by, bz) is { IsAir: false } target && IsReplaceable(target) ? (bx, by, bz) : Side(bx, by, bz, face);
         PlaceBlock(px, py, pz, heldBlock, face, clickY - MathF.Floor(clickY));
@@ -1336,6 +1336,10 @@ public sealed partial class BedrockConnection
         }
         var parts = BlockPlacement.Place(block, x, y, z, face, clickY, Yaw, Pitch,
             (fx, fy, fz) => IsReplaceable(world.GetBlock(fx, fy, fz)) && !SpawnProtected(fx, fz));
+        if (parts.Count > 0 && VanillaPlacement.Orient(parts[0].Block, world.GetBlock, x, y, z, face, Yaw, Pitch, Sneaking) is { } turned)
+            parts[0] = (x, y, z, turned);
+        else
+            parts.Clear(); // nothing holds it there
         // Like Dragonfly, a solid block cannot go where a player stands (no room for the door top either).
         if (parts.Count == 0 || parts.Any(p => Entities.BlockPhysics.IsSolid(p.Block) && OccupiedByPlayer(p.X, p.Y, p.Z)))
         {
@@ -1379,7 +1383,10 @@ public sealed partial class BedrockConnection
         _server.ApplyGravity(x, y, z, World);
         World.Fluids.Wake(x, y, z);
         foreach (var (px, py, pz, _) in parts)
+        {
             _server.UpdateShapes(px, py, pz, World);
+            _server.CheckNeighbours(px, py, pz, World);
+        }
         if (Rails.IsRail(block))
             Rails.Connect(World, x, y, z, (rx, ry, rz, shaped) => _server.SetBlockAndUpdate(rx, ry, rz, shaped, World));
         if (survival)
@@ -1482,7 +1489,7 @@ public sealed partial class BedrockConnection
     {
         var held = Inventory.Held;
         var drops = DropRules.Drops(current, held, Random.Shared); // Silk Touch and Fortune included
-        return (drops, drops.Count > 0 && Enchanting.Level(held, "silk_touch") == 0 ? BlockExperience(current.Name) : 0);
+        return (drops, (drops.Count > 0 || current.Name.Contains("sculk")) && Enchanting.Level(held, "silk_touch") == 0 ? BlockExperience(current.Name) : 0);
     }
 
     /// <summary>

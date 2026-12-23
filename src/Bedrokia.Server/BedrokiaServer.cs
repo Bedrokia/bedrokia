@@ -641,6 +641,7 @@ public sealed partial class BedrokiaServer
             }
         }
 
+        DestroyItemsOnCactus(world);
         if (CurrentTick % 20 == 0)
         {
             foreach (var item in items.Expire(CurrentTick))
