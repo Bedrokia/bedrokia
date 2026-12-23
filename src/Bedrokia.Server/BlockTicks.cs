@@ -14,7 +14,6 @@ using Bedrokia.Server.Entities;
 using Bedrokia.Server.Events;
 using Bedrokia.Server.Game;
 using Bedrokia.Server.Game.Custom.Blocks;
-using Bedrokia.Server.Game.Generation;
 using Bedrokia.Server.Network;
 
 namespace Bedrokia.Server;
@@ -224,7 +223,7 @@ public sealed partial class BedrokiaServer
             var ticked = name is "minecraft:farmland" or "minecraft:grass_block" or "minecraft:mycelium" or "minecraft:nether_wart"
                              or "minecraft:fire" or "minecraft:wheat" or "minecraft:carrots" or "minecraft:potatoes" or "minecraft:beetroot"
                              or "minecraft:pumpkin_stem" or "minecraft:melon_stem" or "minecraft:reeds" or "minecraft:cactus"
-                         || name.EndsWith("_sapling");
+                         || name.EndsWith("_sapling") || Grows(Short(block));
             known = ticked ? (byte)2 : (byte)1;
         }
         return known == 2;
@@ -237,6 +236,8 @@ public sealed partial class BedrokiaServer
         if (world.GetBlock(x, y, z) is not { } block || !block.Name.StartsWith("minecraft:"))
             return false;
         var name = block.Name["minecraft:".Length..];
+        if (GrowPlant(world, x, y, z, block, name, boneMeal) is { } plantGrew)
+            return plantGrew;
         if (name is "wheat" or "carrots" or "potatoes" or "beetroot" or "pumpkin_stem" or "melon_stem"
             && block.States.TryGetValue("growth", out var g))
         {
@@ -264,13 +265,7 @@ public sealed partial class BedrokiaServer
         {
             if (!boneMeal && _blockRandom.Next(7) != 0 || boneMeal && _blockRandom.Next(100) >= 45)
                 return boneMeal; // bone meal is used up even when the tree does not grow yet
-            if (Events.HasBlockGrow)
-            {
-                var growEv = new BlockGrowEvent(new BlockPos(x, y, z), block, Blocks.Air);
-                if (!Events.OnBlockGrow(growEv))
-                    return false;
-            }
-            GrowTree(x, y, z, name, world);
+            GrowSapling(world, x, y, z, block, name);
             return true;
         }
         if (name is "reeds" or "cactus" && !boneMeal)
@@ -336,35 +331,6 @@ public sealed partial class BedrokiaServer
         }
         SetBlockAndUpdate(x, y, z, Blocks.Air, world);
         return true;
-    }
-
-    // Grows a tree with the world generator's shapes, then sends every block that changed.
-    private void GrowTree(int x, int y, int z, string sapling, World world)
-    {
-        var biome = sapling switch
-        {
-            "spruce_sapling" => 5, "birch_sapling" => 27, "jungle_sapling" => 21, "acacia_sapling" => 35, "dark_oak_sapling" => 29, _ => 4,
-        };
-        world.SetBlock(x, y, z, Blocks.Air);
-        const int radius = 5, height = 32;
-        var before = new Dictionary<(int, int, int), BlockType>();
-        for (var bx = x - radius; bx <= x + radius; bx++)
-        for (var bz = z - radius; bz <= z + radius; bz++)
-        for (var by = y - 1; by <= y + height; by++)
-            if (world.GetBlock(bx, by, bz) is { } b)
-                before[(bx, by, bz)] = b;
-        for (var cx = (x - radius) >> 4; cx <= (x + radius) >> 4; cx++)
-        for (var cz = (z - radius) >> 4; cz <= (z + radius) >> 4; cz++)
-            if (world.LoadedChunk(cx, cz) is { } chunk)
-            {
-                Trees.Place(new ChunkWriter(chunk, cx * 16, cz * 16), x, y, z, biome, 0.1, 0.6);
-                chunk.Dirty = true;
-            }
-        foreach (var ((bx, by, bz), old) in before)
-            if (world.GetBlock(bx, by, bz) is { } now && now != old)
-                BroadcastIn(world, Packets.UpdateBlock(bx, by, bz, now.NetworkId));
-        if (world.GetBlock(x, y, z) is { IsAir: true })
-            BroadcastIn(world, Packets.UpdateBlock(x, y, z, Blocks.Air.NetworkId));
     }
 
     // --- TNT and explosions ---
