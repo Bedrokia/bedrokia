@@ -190,7 +190,7 @@ public sealed partial class BedrockConnection : IEnchanter
     {
         "minecraft:coal_ore" => Random.Shared.Next(0, 3),
         "minecraft:diamond_ore" or "minecraft:emerald_ore" => Random.Shared.Next(3, 8),
-        "minecraft:lapis_ore" or "minecraft:nether_quartz_ore" => Random.Shared.Next(2, 6),
+        "minecraft:lapis_ore" or "minecraft:quartz_ore" => Random.Shared.Next(2, 6),
         "minecraft:redstone_ore" => Random.Shared.Next(1, 6),
         "minecraft:nether_gold_ore" => Random.Shared.Next(0, 2),
         _ => 0,

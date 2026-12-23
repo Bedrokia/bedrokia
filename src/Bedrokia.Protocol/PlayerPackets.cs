@@ -45,11 +45,12 @@ public static class PlayerPackets
     /// </summary>
     /// <param name="seatY">Riding: the height of the seat above the vehicle (riding flag and seat offset); null otherwise.</param>
     /// <param name="actionFlags">Sneaking, sprinting, swimming, gliding...: what the others see the player do.</param>
-    public static BedrockWriter PlayerMetadata(this BedrockWriter w, string name, bool showName = true, float? seatY = null, long actionFlags = 0)
+    public static BedrockWriter PlayerMetadata(this BedrockWriter w, string name, bool showName = true, float? seatY = null, long actionFlags = 0,
+        int air = 300, bool breathing = true)
     {
         const int typeInt16 = 1, typeFloat = 3, typeString = 4, typeInt64 = 7, typeVec3 = 8;
         const long nameFlags = 1L << 14; // show name (when looked at), not "always show name": it showed through everything
-        var flags = (showName ? nameFlags : 0) | (1L << 35) | (1L << 48) | (1L << 49) // breathing, collision, gravity
+        var flags = (showName ? nameFlags : 0) | (breathing ? 1L << 35 : 0) | (1L << 48) | (1L << 49) // breathing, collision, gravity
                     | (seatY is null ? 0 : 1L << 2) // riding
                     | actionFlags;
         void Key(uint key, uint type) => w.VarUInt32(key).VarUInt32(type).Byte((byte)type); // type + legacy type byte
@@ -61,7 +62,7 @@ public static class PlayerPackets
         }
         Key(0, typeInt64); w.VarInt64(flags);
         Key(4, typeString); w.String(showName ? name : ""); // a player's name shows even without the flags: hidden = no name
-        Key(7, typeInt16); w.Int16(300); // air supply
+        Key(7, typeInt16); w.Int16((short)air); // air supply
         Key(38, typeFloat); w.Float32(1); // scale
         Key(42, typeInt16); w.Int16(300); // max air supply
         Key(53, typeFloat); w.Float32(0.6f); // width
@@ -93,9 +94,10 @@ public static class PlayerPackets
     }
 
     /// <summary>SetActorData for an entity's metadata (here: a player, including the receiving client itself).</summary>
-    public static byte[] SetPlayerData(long entityId, string name, bool showName = true, float? seatY = null, long actionFlags = 0) => new BedrockWriter().VarUInt32(PacketId.SetActorData)
+    public static byte[] SetPlayerData(long entityId, string name, bool showName = true, float? seatY = null, long actionFlags = 0,
+        int air = 300, bool breathing = true) => new BedrockWriter().VarUInt32(PacketId.SetActorData)
         .VarUInt64((ulong)entityId)
-        .PlayerMetadata(name, showName, seatY, actionFlags)
+        .PlayerMetadata(name, showName, seatY, actionFlags, air, breathing)
         .VarUInt32(0).VarUInt32(0) // entity properties
         .VarUInt64(0) // tick
         .ToArray();

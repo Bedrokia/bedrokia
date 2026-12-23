@@ -154,6 +154,8 @@ public sealed class ItemStack
 
             "copper_sword" or "copper_shovel" or "copper_pickaxe" or "copper_axe" or "copper_hoe" or "copper_spear" => 190,
 
+            "wooden_spear" => 60, "golden_spear" => 30, "stone_spear" => 130, "iron_spear" => 250, "diamond_spear" => 1560, "netherite_spear" => 2030,
+
             "leather_helmet" => 55, "leather_chestplate" => 80, "leather_leggings" => 75, "leather_boots" => 65,
             "chainmail_helmet" => 165, "chainmail_chestplate" => 240, "chainmail_leggings" => 225, "chainmail_boots" => 195,
             "iron_helmet" => 165, "iron_chestplate" => 240, "iron_leggings" => 225, "iron_boots" => 195,

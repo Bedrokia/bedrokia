@@ -915,7 +915,7 @@ public sealed partial class BedrockConnection
     }
 
     // Player action ids (gophertunnel protocol/player.go).
-    private const int InputFlagSneaking = 8, InputFlagStartJumping = 31, InputFlagMissedSwing = 39, InputFlagStartFlying = 42, InputFlagStopFlying = 43, InputFlagStartCrawling = 46, InputFlagStopCrawling = 47,
+    private const int InputFlagSneaking = 8, InputFlagStartJumping = 31, InputFlagMissedSwing = 39, InputFlagStartFlying = 42, InputFlagStopFlying = 43, InputFlagStartCrawling = 40, InputFlagStopCrawling = 41,
         InputFlagVerticalCollision = 50, InputFlagStartSprinting = 25, InputFlagStopSprinting = 26, InputFlagStartSwimming = 29,
         InputFlagStopSwimming = 30, InputFlagStartGliding = 32, InputFlagStopGliding = 33; // gophertunnel packet/player_auth_input.go
         private bool _onGround, _flying, _crawling;
@@ -1044,8 +1044,10 @@ public sealed partial class BedrockConnection
             && Enchanting.Level(Inventory.Armour[0], "aqua_affinity") == 0)
             ticks *= 5;
         var progress = 1 / ticks;
-        if (_activeEffects.TryGetValue(EffectType.Haste, out var haste))
-            progress *= (1 + 0.2f * (haste.Amplifier + 1)) * MathF.Pow(1.2f, haste.Amplifier + 1);
+        // Conduit Power also digs as Haste does; the stronger of the two counts.
+        var haste = Math.Max(_activeEffects.GetValueOrDefault(EffectType.Haste)?.Amplifier ?? -1, _activeEffects.GetValueOrDefault(EffectType.ConduitPower)?.Amplifier ?? -1) + 1;
+        if (haste > 0)
+            progress *= (1 + 0.2f * haste) * MathF.Pow(1.2f, haste);
         if (_activeEffects.TryGetValue(EffectType.MiningFatigue, out var fatigue))
             progress *= MathF.Pow(0.21f, fatigue.Amplifier + 1);
         return progress;

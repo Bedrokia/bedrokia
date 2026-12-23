@@ -533,7 +533,7 @@ public sealed partial class BedrokiaServer
             return 1200;
         if (name == "ender_chest")
             return 600;
-        if (name == "end_stone" || name.StartsWith("end_stone_brick"))
+        if (name is "end_stone" or "end_bricks" or "end_brick_stairs" || name.StartsWith("end_stone_brick"))
             return 9;
         var hardness = DropRules.HardnessOf(block);
         // Stone, bricks, ores, metal blocks: 6 (their hardness is lower).

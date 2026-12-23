@@ -80,14 +80,14 @@ public sealed partial class BedrockConnection
     }
 
     // What the others see of this player: name, riding seat and actions (sneaking, sprinting, swimming, gliding).
-    internal byte[] DataPacket() => PlayerPackets.SetPlayerData(EntityId, NameTag, _nameTagVisible, _seatY, ActionFlags);
+    internal byte[] DataPacket() => PlayerPackets.SetPlayerData(EntityId, NameTag, _nameTagVisible, _seatY, ActionFlags, Math.Max(0, _air), _breathing);
 
     private float? _seatY;
     private bool _sprinting, _swimming, _gliding;
     private long _shownActionFlags;
 
-    // Entity flags (gophertunnel EntityDataFlag): sneaking 1, sprinting 3, gliding 32, swimming 57.
-    private long ActionFlags => (Sneaking ? 1L << 1 : 0) | (_sprinting ? 1L << 3 : 0) | (_gliding ? 1L << 32 : 0) | (_swimming ? 1L << 57 : 0);
+    // Entity flags (gophertunnel EntityDataFlag): on fire 0, sneaking 1, sprinting 3, gliding 32, swimming 57.
+    private long ActionFlags => (FireTicks > 0 ? 1L : 0) | (Sneaking ? 1L << 1 : 0) | (_sprinting ? 1L << 3 : 0) | (_gliding ? 1L << 32 : 0) | (_swimming ? 1L << 57 : 0);
 
     /// <summary>Whether the player is flying with an elytra.</summary>
     public bool Gliding => _gliding;
@@ -118,11 +118,11 @@ public sealed partial class BedrockConnection
     {
         if (ActionFlags == _shownActionFlags)
             return;
-        var glidingChanged = ((ActionFlags ^ _shownActionFlags) & 1L << 32) != 0;
+        var tellSelf = ((ActionFlags ^ _shownActionFlags) & (1L << 32 | 1L)) != 0;
         _shownActionFlags = ActionFlags;
         _server.BroadcastInExcept(World, this, DataPacket());
-        if (glidingChanged)
-            Send(DataPacket()); // as PocketMine: the glider is told too, or its client keeps flying on its own
+        if (tellSelf)
+            Send(DataPacket()); // the flames; and as PocketMine: the glider is told too, or its client keeps flying on its own
     }
 
     // PocketMine Player::toggleGlide: only with a working elytra (one durability point left is a broken one).

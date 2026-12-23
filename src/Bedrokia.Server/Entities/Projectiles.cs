@@ -55,6 +55,10 @@ public sealed class Projectile
     public int PowerLevel { get; internal init; }
     public bool Flame { get; internal init; }
 
+    /// <summary>Piercing level: how many players or mobs it goes through, and those it already went through.</summary>
+    internal int Piercing { get; init; }
+    internal readonly HashSet<object> Pierced = [];
+
     /// <summary>An arrow or trident that can be picked up where it lands (not from Infinity or creative).</summary>
     public bool Pickup { get; internal init; }
 
@@ -116,7 +120,7 @@ public sealed record ProjectileHit(Projectile Projectile, Vector3 At, BedrockCon
 /// potions with a right click, plugins with <see cref="Launch"/>; skeletons shoot arrows, ghasts fireballs (they explode)
 /// and blazes small fireballs (<see cref="Shoot"/>). Gravity and drag as vanilla: throwables 0.03, arrows 0.05,
 /// fireballs none; drag 0.01 (figures of Mojang's public bedrock-samples). Arrows and tridents stay stuck in blocks for a minute.
-/// ponytail: no potion effects on mobs; a player's trident drops as an item when it hits someone or after its minute, so that none is lost.
+/// ponytail: a player's trident drops as an item when it hits someone or after its minute, so that none is lost.
 /// </summary>
 public sealed class ProjectileManager(BedrokiaServer server)
 {
@@ -226,11 +230,11 @@ public sealed class ProjectileManager(BedrokiaServer server)
     /// blocks per tick, <paramref name="yawOffset"/> degrees aside (crossbow Multishot).
     /// </summary>
     public Projectile Fire(BedrockConnection player, string identifier, float speed, float damage, ItemStack? item = null,
-        int punch = 0, bool flame = false, bool pickup = false, float yawOffset = 0, short potion = 0) =>
+        int punch = 0, bool flame = false, bool pickup = false, float yawOffset = 0, short potion = 0, int piercing = 0) =>
         Add(new Projectile(server.NextEntityId(), identifier, player.World,
             player, new Vector3(player.Position.X, player.Position.Y - 0.1f, player.Position.Z), Look(player, yawOffset) * speed, potion)
         {
-            Damage = damage, Item = item, Punch = punch, Flame = flame, Pickup = pickup,
+            Damage = damage, Item = item, Punch = punch, Flame = flame, Pickup = pickup, Piercing = piercing,
         });
 
     /// <summary>The fishing hook a player has out, or null.</summary>
@@ -367,12 +371,15 @@ public sealed class ProjectileManager(BedrokiaServer server)
                 // Loyalty brings a trident back to its thrower.
                 var loyal = p.Item is not null && Enchanting.Level(p.Item, "loyalty") > 0 && p.Owner is { IsInGame: true, Dead: false };
                 var sticks = p.Identifier is Arrow or Trident && hit.Player is null && hit.Mob is null && !loyal;
-                if (!sticks)
+                var pierces = p.Pierced.Count < p.Piercing && ((object?)hit.Player ?? hit.Mob) is { } through && p.Pierced.Add(through);
+                if (!sticks && !pierces)
                     Remove(i);
                 Hitting = true; // endermen dodge what a projectile does, whoever threw it
                 OnHit(p, hit.At, hit.Player, hit.Mob);
                 Hitting = false;
-                if (sticks)
+                if (pierces)
+                    p.Position = hit.At;
+                else if (sticks)
                     Stick(p, hit.At);
                 else if (loyal)
                     p.Owner!.GiveItem(p.Item!);
@@ -487,11 +494,11 @@ public sealed class ProjectileManager(BedrokiaServer server)
         {
             Vector3 min = Vector3.Min(from, to), max = Vector3.Max(from, to);
             foreach (var player in server.PlayersList)
-                if (player.IsInGame && player.World == p.World && !player.Dead && !(player == p.Owner && p.Ticks < 5)
+                if (player.IsInGame && player.World == p.World && !player.Dead && !p.Pierced.Contains(player) && !(player == p.Owner && p.Ticks < 5)
                     && player.Position.X > min.X - 0.5f && player.Position.X < max.X + 0.5f && player.Position.Z > min.Z - 0.5f && player.Position.Z < max.Z + 0.5f)
                     _nearPlayers.Add(player);
             foreach (var mob in server.Mobs.All)
-                if (!mob.Dead && mob.World == p.World && (mob != p.Shooter || p.Ticks > 20) && mob != p.DeflectedBy
+                if (!mob.Dead && mob.World == p.World && (mob != p.Shooter || p.Ticks > 20) && mob != p.DeflectedBy && !p.Pierced.Contains(mob)
                     && mob.X > min.X - mob.Width / 2 - 0.2 && mob.X < max.X + mob.Width / 2 + 0.2 && mob.Z > min.Z - mob.Width / 2 - 0.2 && mob.Z < max.Z + mob.Width / 2 + 0.2)
                     _nearMobs.Add(mob);
         }
@@ -541,6 +548,8 @@ public sealed class ProjectileManager(BedrokiaServer server)
         {
             case Arrow or SmallFireball or Trident:
                 var arrowDmg = p.Damage > 0 ? p.Damage : 4f * (1f + 0.25f * (p.PowerLevel + (p.PowerLevel > 0 ? 1 : 0)));
+                if (p.Identifier == Trident && (player?.InWater ?? mob is not null && MobManager.IsWet(mob)))
+                    arrowDmg += 2.5f * Enchanting.Level(p.Item, "impaling");
                 // Players shoot players only with pvp on.
                 if (player is not null && (p.Owner is null || server.Config.Pvp))
                 {
@@ -557,13 +566,16 @@ public sealed class ProjectileManager(BedrokiaServer server)
                     && (p.Flame || p.Identifier == SmallFireball && mob.Kind != MobKind.Blaze))
                     mob.FireTicks = Math.Max(mob.FireTicks, 100);
                 // Tipped arrows give an eighth of the potion's time (and an instant effect as it is).
-                if (p.Identifier == Arrow && p.Potion > 0 && player is not null && (p.Owner is null || server.Config.Pvp)
-                    && StatusEffects.FromPotionMeta(p.Potion) is { } tip)
-                {
-                    if (!tip.IsInstant)
-                        tip.DurationTicks = Math.Max(1, tip.DurationTicks / 8);
-                    player.AddEffect(tip, EffectChangeCause.Potion);
-                }
+                if (p.Identifier == Arrow && p.Potion > 0)
+                    foreach (var tip in StatusEffects.AllFromPotionMeta(p.Potion))
+                    {
+                        if (!tip.IsInstant)
+                            tip.DurationTicks = Math.Max(1, tip.DurationTicks / 8);
+                        if (player is not null && (p.Owner is null || server.Config.Pvp))
+                            player.AddEffect(tip, EffectChangeCause.Potion);
+                        if (mob is not null)
+                            server.Mobs.AddEffect(mob, tip, by: p.Owner);
+                    }
                 server.PlaySound(p.Identifier == Trident ? "item.trident.hit" : "random.bowhit", at.X, at.Y, at.Z, p.World);
                 break;
             case XpBottle:
@@ -580,7 +592,7 @@ public sealed class ProjectileManager(BedrokiaServer server)
                 WindBurst(p, at, 3);
                 break;
             case LingeringPotion:
-                Splash(p, at, player, durationFactor: 0.25f);
+                Splash(p, at, player, mob, durationFactor: 0.25f);
                 break;
             case Fireball:
                 player?.Damage(6, p.Position.X, p.Position.Z, source: source);
@@ -610,16 +622,18 @@ public sealed class ProjectileManager(BedrokiaServer server)
                 }
                 break;
             case SplashPotion:
-                Splash(p, at, player);
+                Splash(p, at, player, mob);
                 break;
         }
     }
 
     // Wind charge: pushes everything around away, players included (a jump boost under one's feet).
-    private void WindBurst(Projectile p, Vector3 at, float radius = 2.5f)
+    private void WindBurst(Projectile p, Vector3 at, float radius = 2.5f) => WindBurst(p.World, at, radius, p.Identifier == BreezeWindCharge, p.Shooter);
+
+    internal void WindBurst(World world, Vector3 at, float radius, bool breeze, Mob? except)
     {
-        server.PlaySound(p.Identifier == BreezeWindCharge ? "breeze_wind_charge.burst" : "wind_charge.burst", at.X, at.Y, at.Z, p.World);
-        foreach (var player in server.Players.Where(pl => pl.IsInGame && pl.World == p.World && !pl.Dead).ToList())
+        server.PlaySound(breeze ? "breeze_wind_charge.burst" : "wind_charge.burst", at.X, at.Y, at.Z, world);
+        foreach (var player in server.Players.Where(pl => pl.IsInGame && pl.World == world && !pl.Dead).ToList())
         {
             var offset = new Vector3(player.Position.X, player.Position.Y - BedrockConnection.EyeHeight + 0.9f, player.Position.Z) - at;
             if (offset.Length() > radius)
@@ -627,7 +641,7 @@ public sealed class ProjectileManager(BedrokiaServer server)
             var push = offset.LengthSquared() < 0.01f ? Vector3.UnitY : Vector3.Normalize(offset);
             player.SetMotion(push.X * 1.1, Math.Max(0.6, push.Y * 1.1), push.Z * 1.1);
         }
-        foreach (var mob in server.Mobs.All.Where(m => m.World == p.World && !m.Dead && m != p.Shooter))
+        foreach (var mob in server.Mobs.All.Where(m => m.World == world && !m.Dead && m != except))
         {
             var offset = new Vector3((float)mob.X, (float)mob.Y + mob.Height / 2, (float)mob.Z) - at;
             if (offset.Length() > radius)
@@ -639,7 +653,7 @@ public sealed class ProjectileManager(BedrokiaServer server)
         }
     }
 
-    private void Splash(Projectile p, Vector3 at, BedrockConnection? hit, float durationFactor = 1)
+    private void Splash(Projectile p, Vector3 at, BedrockConnection? hit, Mob? hitMob, float durationFactor = 1)
     {
         var radius = SplashRadius;
         if (server.Events.HasPotionSplash)
@@ -650,8 +664,23 @@ public sealed class ProjectileManager(BedrokiaServer server)
             radius = splash.Radius;
         }
         server.PlaySound("random.glass", at.X, at.Y, at.Z, p.World);
-        if (StatusEffects.FromPotionMeta(p.Potion) is not { } effect)
-            return;
+        foreach (var effect in StatusEffects.AllFromPotionMeta(p.Potion))
+            Splash(p, at, hit, hitMob, effect, radius, durationFactor);
+    }
+
+    private void Splash(Projectile p, Vector3 at, BedrockConnection? hit, Mob? hitMob, EffectInstance effect, float radius, float durationFactor)
+    {
+        foreach (var mob in server.Mobs.All.Where(m => m.World == p.World && !m.Dead).ToList())
+        {
+            var distance = Vector3.Distance(at, new Vector3((float)mob.X, (float)mob.Y + mob.Height / 2, (float)mob.Z));
+            if (distance > radius && mob != hitMob)
+                continue;
+            var factor = mob == hitMob ? 1 : 1 - distance / radius;
+            var applied = effect.Clone();
+            if (!applied.IsInstant)
+                applied.DurationTicks = Math.Max(1, (int)(applied.DurationTicks * factor * durationFactor));
+            server.Mobs.AddEffect(mob, applied, factor, p.Owner);
+        }
         foreach (var player in server.Players.Where(pl => pl.IsInGame && pl.World == p.World && !pl.Dead).ToList())
         {
             // PocketMine SplashPotion::onHit: distance to the eyes, the player hit directly gets it all.

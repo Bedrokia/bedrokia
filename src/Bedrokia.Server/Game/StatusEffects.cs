@@ -41,8 +41,18 @@ public enum EffectType
     Saturation = 23,
     Levitation = 24,
     FatalPoison = 25,
+    ConduitPower = 26,
     SlowFalling = 27,
+    BadOmen = 28,
+    VillageHero = 29,
     Darkness = 30,
+    TrialOmen = 31,
+    WindCharged = 32,
+    Weaving = 33,
+    Oozing = 34,
+    Infested = 35,
+    RaidOmen = 36,
+    BreathOfTheNautilus = 37,
 }
 
 /// <summary>
@@ -115,8 +125,26 @@ public static class StatusEffects
         34 => new EffectInstance(EffectType.Weakness, 0, 1800),
         35 => new EffectInstance(EffectType.Weakness, 0, 4800),
         36 => new EffectInstance(EffectType.Wither, 0, 800),
+        37 => new EffectInstance(EffectType.Slowness, 3, 400),
+        38 => new EffectInstance(EffectType.Slowness, 3, 800),
+        39 => new EffectInstance(EffectType.Slowness, 5, 400),
         40 => new EffectInstance(EffectType.SlowFalling, 0, 1800),
         41 => new EffectInstance(EffectType.SlowFalling, 0, 4800),
+        42 => new EffectInstance(EffectType.Slowness, 3, 400),
+        43 => new EffectInstance(EffectType.WindCharged, 0, 3600),
+        44 => new EffectInstance(EffectType.Weaving, 0, 3600),
+        45 => new EffectInstance(EffectType.Oozing, 0, 3600),
+        46 => new EffectInstance(EffectType.Infested, 0, 3600),
         _ => null,
     };
+
+    /// <summary>Every effect of a potion: the Turtle Master (37 to 39) also gives Resistance.</summary>
+    public static IEnumerable<EffectInstance> AllFromPotionMeta(short meta)
+    {
+        if (FromPotionMeta(meta) is not { } effect)
+            yield break;
+        yield return effect;
+        if (meta is >= 37 and <= 39)
+            yield return new EffectInstance(EffectType.Resistance, meta == 39 ? 3 : 2, effect.DurationTicks);
+    }
 }

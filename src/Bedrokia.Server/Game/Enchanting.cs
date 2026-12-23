@@ -26,9 +26,11 @@ public static class Enchanting
 
     private static bool Armour(string n) => n.EndsWith("_helmet") || n.EndsWith("_chestplate") || n.EndsWith("_leggings") || n.EndsWith("_boots") || n == "turtle_helmet";
     private static bool Sword(string n) => n.EndsWith("_sword");
+    private static bool Spear(string n) => n.EndsWith("_spear");
+    private static bool Melee(string n) => Sword(n) || Spear(n);
     private static bool Axe(string n) => n.EndsWith("_axe");
     private static bool Digger(string n) => n.EndsWith("_pickaxe") || n.EndsWith("_shovel") || Axe(n) || n.EndsWith("_hoe");
-    private static bool Durable(string n) => Armour(n) || Sword(n) || Digger(n) || n is "bow" or "crossbow" or "trident" or "shears" or "fishing_rod" or "flint_and_steel" or "shield" or "elytra";
+    private static bool Durable(string n) => Armour(n) || Sword(n) || Digger(n) || Spear(n) || n is "mace" or "bow" or "crossbow" or "trident" or "shears" or "fishing_rod" or "flint_and_steel" or "shield" or "elytra";
 
     public static readonly Enchantment[] All =
     [
@@ -44,12 +46,12 @@ public static class Enchanting
         new(8, "aqua_affinity", 1, Rare, _ => (1, 41), n => n.EndsWith("_helmet")),
         
         // Épées et haches - Dégâts
-        new(9, "sharpness", 5, Common, l => (1 + (l - 1) * 11, 21 + (l - 1) * 11), n => Sword(n) || Axe(n), "damage"),
-        new(10, "smite", 5, Uncommon, l => (5 + (l - 1) * 8, 25 + (l - 1) * 8), n => Sword(n) || Axe(n), "damage"),
-        new(11, "bane_of_arthropods", 5, Uncommon, l => (5 + (l - 1) * 8, 25 + (l - 1) * 8), n => Sword(n) || Axe(n), "damage"),
-        new(12, "knockback", 2, Uncommon, l => (5 + (l - 1) * 20, 55 + (l - 1) * 20), Sword),
-        new(13, "fire_aspect", 2, Rare, l => (10 + (l - 1) * 20, 60 + (l - 1) * 20), Sword),
-        new(14, "looting", 3, Rare, l => (15 + (l - 1) * 9, 65 + (l - 1) * 9), Sword),
+        new(9, "sharpness", 5, Common, l => (1 + (l - 1) * 11, 21 + (l - 1) * 11), n => Melee(n) || Axe(n), "damage"),
+        new(10, "smite", 5, Uncommon, l => (5 + (l - 1) * 8, 25 + (l - 1) * 8), n => Melee(n) || Axe(n) || n == "mace", "damage"),
+        new(11, "bane_of_arthropods", 5, Uncommon, l => (5 + (l - 1) * 8, 25 + (l - 1) * 8), n => Melee(n) || Axe(n) || n == "mace", "damage"),
+        new(12, "knockback", 2, Uncommon, l => (5 + (l - 1) * 20, 55 + (l - 1) * 20), Melee),
+        new(13, "fire_aspect", 2, Rare, l => (10 + (l - 1) * 20, 60 + (l - 1) * 20), n => Melee(n) || n == "mace"),
+        new(14, "looting", 3, Rare, l => (15 + (l - 1) * 9, 65 + (l - 1) * 9), Melee),
         
         // Outils
         new(15, "efficiency", 5, Common, l => (1 + 10 * (l - 1), 51 + 10 * (l - 1)), Digger),
@@ -85,32 +87,37 @@ public static class Enchanting
         
         // Arbalète
         new(33, "multishot", 1, Rare, _ => (20, 50), n => n == "crossbow", "crossbow_exclusive"),
-        new(34, "piercing", 4, Common, l => (1 + (l - 1) * 10, 50), n => n == "crossbow"),
+        new(34, "piercing", 4, Common, l => (1 + (l - 1) * 10, 50), n => n == "crossbow", "crossbow_exclusive"),
         new(35, "quick_charge", 3, Uncommon, l => (12 + (l - 1) * 20, 50), n => n == "crossbow"),
         
         // Bottes - Âme
         new(36, "soul_speed", 3, VeryRare, l => (10 * l, 10 * l + 15), n => n.EndsWith("_boots"), null, Treasure: true),
         
-        // Haches - Sweeping (Java uniquement mais inclus pour compatibilité)
-        new(37, "sweeping", 3, Rare, l => (5 + (l - 1) * 9, 20 + (l - 1) * 9), Sword),
-        
         // Nouveaux enchantements 1.19+
-        new(38, "swift_sneak", 3, VeryRare, l => (25 * l, 25 * l + 50), n => n.EndsWith("_leggings"), null, Treasure: true),
+        new(37, "swift_sneak", 3, VeryRare, l => (25 * l, 25 * l + 50), n => n.EndsWith("_leggings"), null, Treasure: true),
         
-        // Enchantements Bedrock Edition spécifiques (IDs potentiellement différents)
-        new(39, "wind_burst", 3, VeryRare, l => (10 + (l - 1) * 10, 40 + (l - 1) * 10), n => n == "mace", null, Treasure: true),
-        new(40, "density", 5, Common, l => (1 + (l - 1) * 10, 21 + (l - 1) * 10), n => n == "mace"),
-        new(41, "breach", 4, Rare, l => (15 + (l - 1) * 9, 65 + (l - 1) * 9), n => n == "mace"),
+        // Masse et lance (ids de Mojang)
+        new(38, "wind_burst", 3, Rare, l => (15 + (l - 1) * 9, 65 + (l - 1) * 9), n => n == "mace", null, Treasure: true),
+        new(39, "density", 5, Uncommon, l => (5 + (l - 1) * 8, 25 + (l - 1) * 8), n => n == "mace", "damage"),
+        new(40, "breach", 4, Rare, l => (15 + (l - 1) * 9, 65 + (l - 1) * 9), n => n == "mace", "damage"),
+        new(41, "lunge", 3, Uncommon, l => (5 + (l - 1) * 8, 25 + (l - 1) * 8), Spear),
     ];
 
     public static Enchantment? ById(int id) => All.FirstOrDefault(e => e.Id == id);
 
     public static Enchantment? ByName(string name)
     {
-        name = name.ToLowerInvariant().Replace("minecraft:", "");
+        name = OurName(name.ToLowerInvariant().Replace("minecraft:", ""));
         return All.FirstOrDefault(e => e.Name.Equals(name, StringComparison.OrdinalIgnoreCase)
             || e.Name.Replace("_", "").Equals(name.Replace("_", ""), StringComparison.OrdinalIgnoreCase));
     }
+
+    // Mojang's names of the two curses.
+    private static string OurName(string name) => name switch { "binding" => "binding_curse", "vanishing" => "vanishing_curse", _ => name };
+
+    // Ids 38 to 41 were shifted by one until "sweeping" (not in Bedrock) was removed. Only what cannot be a real id on
+    // that item is moved back; the others already are what the client showed.
+    private static int RealId(int id, string item) => id == 38 && item.EndsWith("_leggings") ? 37 : id == 41 && item == "minecraft:mace" ? 40 : id;
 
     public static Enchantment? ByIdOrName(string idOrName) =>
         int.TryParse(idOrName, out var id) ? ById(id) : ByName(idOrName);
@@ -121,12 +128,12 @@ public static class Enchanting
         var result = new List<(int, int)>();
         if (stack?.Nbt is { } nbt && nbt.TryGetValue("ench", out var list) && list is NbtList ench)
             foreach (var entry in ench.Values.OfType<OrderedDictionary<string, object>>())
-                result.Add((Convert.ToInt32(entry["id"]), Convert.ToInt32(entry["lvl"])));
+                result.Add((RealId(Convert.ToInt32(entry["id"]), stack.Type.Name), Convert.ToInt32(entry["lvl"])));
         return result;
     }
 
     public static int Level(ItemStack? stack, string name) =>
-        Of(stack).Where(e => ById(e.Id)?.Name == name).Select(e => e.Level).DefaultIfEmpty(0).Max();
+        Of(stack).Where(e => ById(e.Id)?.Name == OurName(name)).Select(e => e.Level).DefaultIfEmpty(0).Max();
 
     /// <summary>A copy of the stack carrying these enchantments (written as Bedrock's "ench" list).</summary>
     public static ItemStack With(ItemStack stack, IEnumerable<(int Id, int Level)> enchantments)
@@ -165,12 +172,12 @@ public static class Enchanting
         if (name == "book")
             return 1;
         var armour = Armour(name);
-        if (!armour && !Sword(name) && !Digger(name) && name is not ("bow" or "crossbow" or "trident" or "fishing_rod"))
+        if (!armour && !Sword(name) && !Digger(name) && !Spear(name) && name is not ("mace" or "bow" or "crossbow" or "trident" or "fishing_rod"))
             return 0;
         return name.Split('_')[0] switch
         {
             "wooden" => 15, "stone" => 5, "copper" => armour ? 8 : 13, "iron" => armour ? 9 : 14, "golden" => armour ? 25 : 22, "diamond" => 10,
-            "netherite" => 15, "leather" => 15, "chainmail" => 12, "turtle" => 9, _ => 1,
+            "netherite" => 15, "leather" => 15, "chainmail" => 12, "turtle" => 9, "mace" => 15, _ => 1,
         };
     }
 

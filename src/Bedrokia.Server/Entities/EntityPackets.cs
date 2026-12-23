@@ -105,6 +105,15 @@ internal static class EntityPackets
             .VarUInt32(1).VarUInt32(key).VarUInt32(2).Byte(2).VarInt32(value)
             .VarUInt32(0).VarUInt32(0).VarUInt64(0).ToArray();
 
+    /// <summary>How frozen a player looks, 0 to 1 (gophertunnel EntityDataKeyFreezingEffectStrength, MIT).</summary>
+    public const uint KeyFreezing = 120;
+
+    /// <summary>SetActorData with one float.</summary>
+    public static byte[] SetFloat(long entityId, uint key, float value) =>
+        new BedrockWriter().VarUInt32(SetActorDataId).VarUInt64((ulong)entityId)
+            .VarUInt32(1).VarUInt32(key).VarUInt32(3).Byte(3).Float32(value)
+            .VarUInt32(0).VarUInt32(0).VarUInt64(0).ToArray();
+
     /// <summary>SpawnParticleEffect at a position (layout from gophertunnel packet/spawn_particle_effect.go, MIT).</summary>
     public static byte[] Particle(string name, int dimension, double x, double y, double z) =>
         new BedrockWriter().VarUInt32(118).Byte((byte)dimension).VarInt64(-1).Vec3((float)x, (float)y, (float)z).String(name).Bool(false).ToArray();

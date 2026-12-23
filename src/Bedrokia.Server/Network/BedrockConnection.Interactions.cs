@@ -159,7 +159,7 @@ public sealed partial class BedrockConnection
         if (UseSpecialItemOn(item, clicked, x, y, z, face))
             return true;
 
-        if (item.EndsWith("_hoe") && clicked.Name is "minecraft:grass_block" or "minecraft:dirt" or "minecraft:dirt_path"
+        if (item.EndsWith("_hoe") && clicked.Name is "minecraft:grass_block" or "minecraft:dirt" or "minecraft:grass_path"
             && face != 0 && world.GetBlock(x, y + 1, z) is { IsAir: true })
         {
             _server.SetBlockAndUpdate(x, y, z, Blocks.ByName("farmland")!, World);
@@ -168,7 +168,7 @@ public sealed partial class BedrockConnection
         }
         if (item.EndsWith("_shovel") && clicked.Name == "minecraft:grass_block" && face != 0 && world.GetBlock(x, y + 1, z) is { IsAir: true })
         {
-            _server.SetBlockAndUpdate(x, y, z, Blocks.ByName("grass_path") ?? Blocks.ByName("dirt_path") ?? clicked, World);
+            _server.SetBlockAndUpdate(x, y, z, Blocks.ByName("grass_path")!, World);
             WearHeld(1);
             return true;
         }

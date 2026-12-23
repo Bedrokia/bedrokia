@@ -22,7 +22,7 @@ namespace Bedrokia.Server.Network;
 /// fish buckets, totem of undying, shield, mace; and the wear of tools, weapons and armour (vanilla durability).
 /// </summary>
 /// <remarks>
-/// ponytail: no Riptide, Channeling, Piercing or Impaling.
+/// ponytail: no Channeling (the server has no thunderstorm), nor charge attack for spears.
 /// </remarks>
 public sealed partial class BedrockConnection
 {
@@ -186,7 +186,7 @@ public sealed partial class BedrockConnection
         var potion = (short)Math.Max(0, Convert.ToInt32(charged?.GetValueOrDefault("Damage") ?? 0) - 1);
         var multishot = Enchanting.Level(crossbow, "multishot") > 0;
         foreach (var offset in multishot ? new[] { -10f, 0f, 10f } : [0f])
-            _server.Projectiles.Fire(this, ProjectileManager.Arrow, 3.15f, 6 + Random.Shared.Next(6), yawOffset: offset,
+            _server.Projectiles.Fire(this, ProjectileManager.Arrow, 3.15f, 6 + Random.Shared.Next(6), yawOffset: offset, piercing: Enchanting.Level(crossbow, "piercing"),
                 pickup: GameMode != GameMode.Creative && offset == 0, potion: potion);
         _server.PlaySound("crossbow.shoot", Position.X, Position.Y, Position.Z, World);
         var nbt = new OrderedDictionary<string, object>(crossbow.Nbt!);
@@ -204,6 +204,8 @@ public sealed partial class BedrockConnection
     // Trident: thrown from the hand (kept in creative), 8 damage; it sticks where it lands or comes back with Loyalty.
     private void ThrowTrident(ItemStack trident)
     {
+        if (Riptide(trident))
+            return;
         ItemStack? thrown = null;
         if (GameMode != GameMode.Creative)
         {
@@ -519,6 +521,7 @@ public sealed partial class BedrockConnection
     /// </summary>
     private float MaceBonus(ItemStack? held)
     {
+        _smashing = false;
         if (held?.Type.Name != "minecraft:mace" || float.IsNaN(_fallPeak))
             return 0;
         var fallen = _fallPeak - Position.Y;
@@ -526,13 +529,16 @@ public sealed partial class BedrockConnection
             return 0;
         _fallPeak = float.NaN;
         _server.PlaySound("mace.smash_ground", Position.X, Position.Y, Position.Z, World);
-        return 4 * Math.Min(fallen, 3) + 2 * Math.Clamp(fallen - 3, 0, 5) + Math.Max(0, fallen - 8);
+        _smashing = true;
+        return 4 * Math.Min(fallen, 3) + 2 * Math.Clamp(fallen - 3, 0, 5) + Math.Max(0, fallen - 8)
+            + 0.5f * Enchanting.Level(held, "density") * fallen;
     }
 
-    // Wear of the weapon after a hit: swords, axes, tridents and maces 1, other tools 2.
+    // Wear of the weapon after a hit: swords, spears, axes, tridents and maces 1, other tools 2.
     private void WearWeapon()
     {
+        WindBurstAfterSmash();
         var name = Inventory.Held?.Type.Name ?? "";
-        WearHeld(name.EndsWith("_sword") || name.EndsWith("_axe") || name is "minecraft:trident" or "minecraft:mace" ? 1 : 2);
+        WearHeld(name.EndsWith("_sword") || name.EndsWith("_spear") || name.EndsWith("_axe") || name is "minecraft:trident" or "minecraft:mace" ? 1 : 2);
     }
 }

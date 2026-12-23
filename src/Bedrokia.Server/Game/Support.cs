@@ -35,7 +35,7 @@ public static class Support
     // Columns: each block stands on another of its kind or on the ground it grows on.
     private static readonly FrozenDictionary<string, string[]> Columns = new Dictionary<string, string[]>
     {
-        ["reeds"] = ["reeds", "grass_block", "dirt", "coarse_dirt", "podzol", "mycelium", "sand", "red_sand", "mud", "moss_block", "rooted_dirt", "suspicious_sand"],
+        ["reeds"] = ["reeds", "grass_block", "dirt", "coarse_dirt", "podzol", "mycelium", "sand", "red_sand", "mud", "moss_block", "dirt_with_roots", "suspicious_sand"],
         ["cactus"] = ["cactus", "sand", "red_sand", "suspicious_sand"],
         ["bamboo"] = ["bamboo"], // or any solid block
         ["kelp"] = ["kelp"], // or any solid block
