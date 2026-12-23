@@ -20,12 +20,27 @@ public sealed class MobState
     public int Oxidation { get; set; }
     public bool Waxed { get; set; }
     public int OxidizeTicks { get; set; }
+
+    /// <summary>Villager: its trade table, level (1 to 5), experience, job block and offers. A wandering trader has only offers.</summary>
+    public string? Profession { get; set; }
+    public int Level { get; set; } = 1;
+    public int TradeExperience { get; set; }
+    public int[]? Job { get; set; }
+    public List<TradeOffer> Offers { get; set; } = [];
+    public long RestockDay { get; set; }
+    public long RestockedAt { get; set; }
+    public int Restocks { get; set; }
 }
 
 public sealed partial class Mob
 {
     /// <summary>What only this kind of mob has (golems, villagers...).</summary>
     public MobState State { get; internal set; } = new();
+
+    /// <summary>The player whose trade window with it is open.</summary>
+    internal Network.BedrockConnection? Trader;
+
+    internal int AdmireTicks;
 
     /// <summary>What it holds in its hand, taken or given (copper golem). Dropped when it dies.</summary>
     public ItemStack? Carried { get; internal set; }

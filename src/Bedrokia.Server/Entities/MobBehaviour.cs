@@ -31,6 +31,11 @@ public sealed partial class MobManager
         }
         if (mob.Kind == MobKind.Enderman)
             WatchStares(mob, player, distance, day);
+        if (mob.Trader is { } trader && trader.TradingWith == mob || mob.AdmireTicks > 0)
+        {
+            Stop(mob, mob.Trader?.Position.X, mob.Trader?.Position.Z);
+            return true;
+        }
         if (mob.Kind == MobKind.CopperGolem && mob.LeashHolder is null && mob.PanicTicks == 0)
             return SortChests(mob, speed);
         return mob.Owner is not null && mob.LeashHolder is null && FollowOwner(mob, speed);

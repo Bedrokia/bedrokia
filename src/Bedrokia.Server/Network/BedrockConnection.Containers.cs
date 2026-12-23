@@ -236,6 +236,7 @@ public sealed partial class BedrockConnection
         }
         if (notifyClient && OpenContainerAt is not null)
             CloseWindowFromServer(WindowContainer, 0);
+        CloseTrade(notifyClient);
         var (closed, kind) = (OpenContainerAt, Inventory.OpenContainer?.Kind);
         OpenContainerAt = null;
         OpenCart = null;

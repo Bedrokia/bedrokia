@@ -562,6 +562,10 @@ public sealed partial class MobManager(BedrokiaServer server)
             Live(mob, tick);
             if (mob.Kind == MobKind.CopperGolem && !mob.Dead)
                 Oxidize(mob);
+            if (mob.Kind == MobKind.Villager && (tick + mob.EntityId) % 100 == 0)
+                Work(mob);
+            if (mob.Kind == MobKind.Piglin)
+                Barter(mob, tick);
             if (mob.Dead)
                 continue;
 
@@ -1554,7 +1558,7 @@ public sealed partial class MobManager(BedrokiaServer server)
         }
         if (InteractPet(player, mob, name, creative) is { } done)
             return done;
-        if (InteractGolem(player, mob, name, creative))
+        if (InteractGolem(player, mob, name, creative) || InteractTrader(player, mob, name, creative))
             return true;
         // Saddles, then riding.
         if (name == "minecraft:saddle" && Saddleable(mob.Kind) && !mob.Saddled && !mob.Baby)
@@ -2198,7 +2202,7 @@ public sealed partial class MobManager(BedrokiaServer server)
         MoveTowards(mob, mob.X - Math.Sin(rad) * 4, mob.Y, mob.Z + Math.Cos(rad) * 4, mob.Kind.Speed * 0.45 * 1.2, pathfind: false);
     }
 
-    private static double Distance2(Mob mob, BedrockConnection player)
+    internal static double Distance2(Mob mob, BedrockConnection player)
     {
         var dy = player.Position.Y - BedrockConnection.EyeHeight - mob.Y;
         return Distance2(mob, player.Position.X, player.Position.Z) + dy * dy;

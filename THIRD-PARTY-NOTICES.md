@@ -12,6 +12,7 @@ Code from PocketMine-MP, PowerNukkitX (LGPL) and Bedrock Dedicated Server (propr
 |---|---|---|---|
 | [Dragonfly](https://github.com/df-mc/dragonfly) | Game logic: blocks, items, inventory, enchanting, entities physics, vanilla data files in `src/Bedrokia.Server/Data` | MIT | Copyright (c) 2019 Dragonfly Tech |
 | [gophertunnel](https://github.com/Sandertv/gophertunnel) | Bedrock protocol: packet layouts, login, NetherNet | MIT | Copyright (c) 2019 Sandertv |
+| [Geyser](https://github.com/GeyserMC/Geyser) | NBT and synced properties as Bedrock clients read them: spawners, vaults, trades, bundles, statues, copper golem | MIT | Copyright (c) 2019-2026 GeyserMC. http://geysermc.org |
 | [Glowstone](https://github.com/GlowstoneMC/Glowstone) | World generation: biome layers, terrain density | MIT | Glowstone Copyright (C) 2015-2022 The Glowstone Project. Glowstone Copyright (C) 2011-2014 Tad Hardesty. Lightstone Copyright (C) 2010-2011 Graham Edgecombe. |
 | [minecraft-data (PrismarineJS)](https://github.com/PrismarineJS/minecraft-data) | Biome data | MIT | See the LICENSE file of the repository |
 | [Cuberite](https://github.com/cuberite/cuberite) | Generation details | Apache License 2.0 | The Cuberite Team |

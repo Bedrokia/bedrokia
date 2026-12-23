@@ -143,4 +143,100 @@ public class SpawnersAndMobsTests
         Assert.Equal("minecraft:oxidized_copper_golem_statue", world.GetBlock(12, Floor + 1, 12)!.Name);
         Assert.IsType<int>(RoundTrip(world.GetBlockEntity(12, Floor + 1, 12)!.NetworkNbt(12, Floor + 1, 12))["Pose"]);
     }
+
+    private static void Request(BedrockConnection player, int id, params Action<BedrockWriter>[] actions)
+    {
+        var w = new BedrockWriter().VarInt32(id).VarUInt32((uint)actions.Length);
+        foreach (var action in actions)
+            action(w);
+        var reader = new BedrockReader(w.VarUInt32(0).Int32(0).ToArray());
+        player.Inventory.HandleRequest(ref reader, GameMode.Survival, _ => { });
+    }
+
+    private static Action<BedrockWriter> Craft(uint recipe, byte times = 1) => w => w.VarUInt32(10).Byte(0).VarUInt32(recipe).Byte(times);
+
+    private static Action<BedrockWriter> Take(int count, byte container, byte slot, int id, byte toContainer, byte toSlot, int toId = 0, int? dynamic = null, int? toDynamic = null) => w =>
+    {
+        w.VarUInt32(0).Byte(0).Byte((byte)count);
+        Name(container, dynamic).Byte(slot).Int32(id);
+        Name(toContainer, toDynamic).Byte(toSlot).Int32(toId);
+        BedrockWriter Name(byte c, int? d) => d is { } value ? w.Byte(c).Bool(true).Int32(value) : w.Byte(c).Bool(false);
+    };
+
+    [Fact]
+    public void Every_trade_and_loot_item_exists()
+    {
+        foreach (var row in Loot.Rows("trades.tsv"))
+            foreach (var item in new[] { row[7], row[8], row[9] }.SelectMany(i => i.Split('|')).Where(i => i != ""))
+                Assert.True(Loot.Make(item, Random.Shared) is not null, item);
+        foreach (var item in Loot.Rows("loot.tsv").Select(r => r[5]).Where(i => i[0] != '@'))
+            Assert.True(Loot.Make(item, Random.Shared) is not null, item);
+    }
+
+    [Fact]
+    public void A_villager_takes_a_job_and_trades_without_duplication()
+    {
+        var (server, player) = Arena();
+        server.World.SetBlock(5, Floor, 5, Blocks.ByName("smithing_table")!);
+        var villager = server.Mobs.Spawn(MobKind.Villager, 7, Floor, 4, server.World)!;
+        for (var i = 0; i < 101; i++)
+        {
+            (villager.X, villager.Y, villager.Z) = (7, Floor, 4); // it would walk away
+            server.Mobs.Tick(server.CurrentTick++);
+        }
+        Assert.Equal("tool_smith", villager.State.Profession);
+        Assert.Equal(10, villager.Variant);
+
+        var offer = new TradeOffer
+        {
+            BuyA = Mob.SaveStack(ItemStack.Of("coal", 15))!, Sell = Mob.SaveStack(ItemStack.Of("emerald"))!, MaxUses = 2, Experience = 10, Multiplier = 0.05f,
+        };
+        villager.State.Offers = [offer];
+        Assert.True(server.Mobs.Interact(player, villager));
+        Assert.Same(villager, player.TradingWith);
+
+        var ui = player.Inventory.Ui;
+        ui[4] = ItemStack.Of("coal", 20);
+        Request(player, -1, Craft(1), Take(1, 60, 50, -1, 59, 0));
+        Assert.Equal((5, 1, 1), (ui[4]!.Count, ui[0]!.Count, offer.Uses));
+        Request(player, -3, Craft(1), Take(1, 60, 50, -3, 59, 0, ui[0]!.NetworkId)); // too little coal
+        Assert.Equal((5, 1, 1), (ui[4]!.Count, ui[0]!.Count, offer.Uses));
+        ui[4] = ItemStack.Of("coal", 64);
+        Request(player, -5, Craft(1, 2)); // more than what is left in stock
+        Request(player, -7, Craft(1), Take(1, 60, 50, 12345, 59, 0)); // refused after the trade itself: all of it is undone
+        Request(player, -9, Craft(2));
+        Assert.Equal((64, 1, 1), (ui[4]!.Count, ui[0]!.Count, offer.Uses));
+
+        player.CloseContainer(notifyClient: false);
+        Assert.Null(player.TradingWith);
+        Assert.Equal(2, villager.State.Level);
+        Assert.True(villager.State.Offers.Count > 1);
+        var saved = System.Text.Json.JsonSerializer.Deserialize<MobState>(System.Text.Json.JsonSerializer.Serialize(villager.State))!;
+        Assert.Equal(15, saved.Offers[0].First!.Count);
+
+        var nbt = RoundTrip(Trades.OffersNbt(villager.State.Offers, 2, progress: true));
+        var recipes = ((NbtList)nbt["Recipes"]).Values.Cast<OrderedDictionary<string, object>>().ToList();
+        Assert.Equal(villager.State.Offers.Count + 1, recipes.Count);
+        Assert.Equal(1, recipes[0]["netId"]);
+        Assert.IsType<float>(recipes[0]["priceMultiplierA"]);
+        Assert.Equal((byte)1, recipes[0]["rewardExp"]);
+        Assert.Equal((byte)15, ((OrderedDictionary<string, object>)recipes[0]["buyA"])["Count"]);
+        Assert.IsType<short>(((OrderedDictionary<string, object>)recipes[0]["sell"])["Damage"]);
+        Assert.Empty((OrderedDictionary<string, object>)recipes[0]["buyB"]);
+        Assert.Equal(5, ((NbtList)nbt["TierExpRequirements"]).Values.Count);
+    }
+
+    [Fact]
+    public void A_piglin_barters_for_a_gold_ingot()
+    {
+        var (server, player) = Arena();
+        var piglin = server.Mobs.Spawn(MobKind.Piglin, 7, Floor, 4, server.World)!;
+        player.Inventory.Main[0] = ItemStack.Of("gold_ingot", 2);
+        Assert.True(server.Mobs.Interact(player, piglin));
+        Assert.Equal(1, player.Inventory.Main[0]!.Count);
+        for (var i = 0; i < 170; i++)
+            server.Mobs.Tick(server.CurrentTick++);
+        Assert.Null(piglin.Carried);
+        Assert.NotEmpty(server.World.DroppedItems.All);
+    }
 }

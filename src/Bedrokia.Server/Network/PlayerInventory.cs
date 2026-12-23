@@ -42,6 +42,12 @@ public sealed class PlayerInventory
     // Brewing stand: 0 ingredient, 1-3 bottles, 4 blaze powder.
     private const byte ContainerBrewingInput = 9, ContainerBrewingResult = 10, ContainerBrewingFuel = 11, ContainerShulkerBox = 30;
 
+    private const byte ContainerTradeFirst = 47, ContainerTradeSecond = 48, ContainerTradeResult = 49;
+    private const int TradeFirstSlot = 4, TradeSecondSlot = 5;
+
+    /// <summary>The villager or trader whose window is open, or null.</summary>
+    public Entities.Mob? Trader { get; set; }
+
     private const int CreatedOutputSlot = 50;
     private const int RememberedRequests = 64;
 
@@ -334,6 +340,7 @@ public sealed class PlayerInventory
             or ContainerStonecutterInput or ContainerStonecutterResultPreview
             or ContainerSmithingInput or ContainerSmithingMaterial or ContainerSmithingTemplate
             or ContainerLoomInput or ContainerLoomDye or ContainerLoomMaterial => (Ui, slot.Slot),
+        ContainerTradeFirst or ContainerTradeSecond or ContainerTradeResult when Trader is not null => (Ui, slot.Slot),
         ContainerAnvilInput or ContainerAnvilMaterial when AnvilUsed is not null || AnvilOpen => (Ui, slot.Slot),
         // The open chest, barrel or ender chest; furnaces: ingredient 0, fuel 1, result 2.
         ContainerLevelEntity or ContainerBarrel or ContainerShulkerBox when OpenContainer is { } open => (open.Items, slot.Slot),
@@ -395,6 +402,22 @@ public sealed class PlayerInventory
                 throw new InvalidOperationException("menu click refused");
         }
         List<ItemStack?> pending = [];
+        List<Action> accepted = [], refused = []; // what a trade changes outside the inventories
+        void Pay(ItemStack price, int count, bool auto)
+        {
+            var sources = new[] { (ContainerTradeFirst, Ui, TradeFirstSlot), (ContainerTradeSecond, Ui, TradeSecondSlot) }
+                .Concat(auto ? Enumerable.Range(0, Main.Size).Select(s => (ContainerCombined, Main, s)) : []);
+            foreach (var (container, inventory, slot) in sources)
+            {
+                if (count == 0 || inventory[slot] is not { } has || !has.StacksWith(price))
+                    continue;
+                var taken = Math.Min(count, has.Count);
+                Take(container, inventory, slot, taken);
+                count -= taken;
+            }
+            if (count > 0)
+                throw new InvalidOperationException($"not enough {price.Type.Name} for this trade");
+        }
         void CreateResult(ItemStack? result)
         {
             if (result is null)
@@ -595,6 +618,34 @@ public sealed class PlayerInventory
                         }
                         CreateResult(repaired);
                         AnvilUsed();
+                        break;
+                    }
+                    case Craft c when Trader is { } trader:
+                    {
+                        // The recipe is the offer's place in the list + 1; price, stock and result all come from the server's own offer.
+                        var times = Math.Max(1, c.Times);
+                        var offers = trader.State.Offers;
+                        if (Player is null || trader.Dead || trader.World != Player.World || Entities.MobManager.Distance2(trader, Player) > 8 * 8
+                            || c.RecipeId < 1 || c.RecipeId > offers.Count)
+                            throw new InvalidOperationException("no such trade");
+                        var offer = offers[(int)c.RecipeId - 1];
+                        if (offer.First is not { } first || offer.Result is not { } sold || offer.BuyB is not null && offer.Second is null
+                            || offer.Uses + times > offer.MaxUses || sold.Count * times > sold.MaxCount)
+                            throw new InvalidOperationException("this trade is out of stock");
+                        var tradeEv = new VillagerTradeEvent(Player, (ulong)trader.EntityId, (int)c.RecipeId - 1, times, sold, 3 + Random.Shared.Next(4));
+                        if (Player.Server.Events.HasVillagerTrade && !Player.Server.Events.OnVillagerTrade(tradeEv))
+                            throw new InvalidOperationException("trade cancelled");
+                        Pay(first, offer.Price(first) * times, c.Auto);
+                        if (offer.Second is { } second)
+                            Pay(second, second.Count * times, c.Auto);
+                        offer.Uses += times;
+                        refused.Add(() => offer.Uses -= times);
+                        accepted.Add(() =>
+                        {
+                            trader.State.TradeExperience += offer.Experience * times;
+                            Player.Server.DropExperience(tradeEv.Experience, trader.X, trader.Y + 0.5, trader.Z, trader.World);
+                        });
+                        CreateResult(sold.Split(sold.Count * times));
                         break;
                     }
                     case Craft c when Enchanter is not null && c.RecipeId <= 2:
@@ -799,11 +850,13 @@ public sealed class PlayerInventory
                 stack?.SetCount(count);
                 inventory[slot] = stack;
             }
+            refused.ForEach(undo => undo());
             _results.Remove(requestId);
             ok = false;
             return InventoryPackets.ItemStackResponse(requestId, false, []);
         }
 
+        accepted.ForEach(then => then());
         foreach (var stack in dropped)
             drop(stack);
         var result = changes.ToDictionary(c => (c.Value.Inventory, c.Value.Slot), c => c.Value.Inventory[c.Value.Slot]?.NetworkId ?? 0);
@@ -849,6 +902,7 @@ public sealed class PlayerInventory
             .Append(AnvilInputSlot).Append(AnvilMaterialSlot)
             .Append(GrindstoneFirstInputSlot).Append(GrindstoneSecondInputSlot)
             .Append(StonecutterInputSlot)
+            .Append(TradeFirstSlot).Append(TradeSecondSlot)
             .Append(SmithingInputSlot).Append(SmithingMaterialSlot).Append(SmithingTemplateSlot)
             .Append(LoomInputSlot).Append(LoomDyeSlot).Append(LoomMaterialSlot))
         {
