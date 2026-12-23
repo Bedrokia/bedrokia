@@ -61,6 +61,8 @@ public sealed class BlockEntity(string id, int slots)
             "smoker" or "lit_smoker" => new BlockEntity("Smoker", 3),
             "bed" => new BlockEntity("Bed", 0),
             "hopper" => new BlockEntity("Hopper", 5),
+            "noteblock" => new BlockEntity("Music", 0), // Data: "note", its pitch
+            "piston" or "sticky_piston" => new BlockEntity("PistonArm", 0) { Data = Redstone.PistonData(0, block.Name == "minecraft:sticky_piston") },
             "dispenser" => new BlockEntity("Dispenser", 9),
             "dropper" => new BlockEntity("Dropper", 9),
             "brewing_stand" => new BlockEntity("BrewingStand", 5),

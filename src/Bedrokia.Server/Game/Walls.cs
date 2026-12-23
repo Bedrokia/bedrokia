@@ -28,6 +28,7 @@ public static class Walls
     public static BlockType Shape(BlockType block, Func<int, int, int, BlockType?> get, int x, int y, int z) =>
         IsWall(block) ? Connect(block, get, x, y, z)
         : block.Name == "minecraft:redstone_wire" ? ConnectWire(block, get, x, y, z)
+        : block.Name == "minecraft:trip_wire" ? ConnectString(block, get, x, y, z)
         : block.Name == "minecraft:fire" ? ConnectFire(block, get, x, y, z)
         : block;
 
@@ -49,6 +50,15 @@ public static class Walls
         var states = new OrderedDictionary<string, object>(wire.States);
         for (var i = 0; i < 4; i++)
             states["redstone_" + Sides[i].Side] = up[i] ? "up" : count == 0 || linked[i] || count == 1 && linked[(i + 2) % 4] ? "side" : "none";
+        return Blocks.ByKey(new BlockType(0, wire.Name, states).Key) ?? wire;
+    }
+
+    // Dragonfly block/string.go: joined to the string beside it, hanging unless it lies on a solid block.
+    private static BlockType ConnectString(BlockType wire, Func<int, int, int, BlockType?> get, int x, int y, int z)
+    {
+        var states = new OrderedDictionary<string, object>(wire.States) { ["suspended_bit"] = (byte)(BlockPhysics.IsSolid(get(x, y - 1, z)) ? 0 : 1) };
+        foreach (var (side, dx, dz) in Sides)
+            states["minecraft:connection_" + side] = (byte)(get(x + dx, y, z + dz)?.Name == wire.Name ? 1 : 0);
         return Blocks.ByKey(new BlockType(0, wire.Name, states).Key) ?? wire;
     }
 

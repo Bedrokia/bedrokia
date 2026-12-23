@@ -54,9 +54,10 @@ public static class BlockPlacement
                 "weirdo_direction" => look switch { 0 => 2, 1 => 1, 2 => 3, _ => 0 }, // stairs climb away from the player
                 "upside_down_bit" => (byte)(upper ? 1 : 0),
                 "minecraft:vertical_half" => upper ? "top" : "bottom",
-                "torch_facing_direction" => face switch { 2 => "north", 3 => "south", 4 => "west", 5 => "east", _ => "top" },
+                "torch_facing_direction" => face switch { 2 => "south", 3 => "north", 4 => "east", 5 => "west", _ => "top" }, // the block that holds it
                 "facing_direction" => FacingDirection(block, face, look, pitch),
                 "minecraft:facing_direction" => pitch > 45 ? "up" : pitch < -45 ? "down" : Cardinals[(look + 2) & 3],
+                "direction" when name == "minecraft:tripwire_hook" && side => face switch { 2 => 2, 3 => 0, 4 => 1, _ => 3 }, // away from its wall
                 "direction" => name.Contains("trapdoor") ? look switch { 0 => 3, 1 => 0, 2 => 2, _ => 1 }
                     : name is "minecraft:loom" or "minecraft:beehive" or "minecraft:bee_nest" or "minecraft:grindstone" ? (look + 2) & 3 // they face the player
                     : look,

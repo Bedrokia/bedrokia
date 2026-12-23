@@ -26,7 +26,7 @@ public class BlockSystemsTests
         Assert.Equal(2, Place("oak_stairs", 1, 0, 0).Single().Block.States["weirdo_direction"]); // climbs away (south)
         Assert.Equal((byte)1, Place("oak_stairs", 2, 0.8f, 0).Single().Block.States["upside_down_bit"]);
         Assert.Equal("top", Place("oak_slab", 3, 0.7f, 0).Single().Block.States["minecraft:vertical_half"]);
-        Assert.Equal("east", Place("torch", 5, 0.5f, 0).Single().Block.States["torch_facing_direction"]);
+        Assert.Equal("west", Place("torch", 5, 0.5f, 0).Single().Block.States["torch_facing_direction"]);
         Assert.Equal(3, Place("ladder", 3, 0.5f, 0).Single().Block.States["facing_direction"]);
     }
 
