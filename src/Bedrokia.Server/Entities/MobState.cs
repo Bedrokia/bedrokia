@@ -1,0 +1,46 @@
+// ┌───────────────────────────────────────────────────────────────────┐
+// │  ____  _____ ____  ____   ___  _  __ ___    _                     │
+// │ | __ )| ____|  _ \|  _ \ / _ \| |/ /|_ _|  / \                    │
+// │ |  _ \|  _| | | | | |_) | | | | ' /  | |  / _ \                   │
+// │ | |_) | |___| |_| |  _ <| |_| | . \  | | / ___ \                  │
+// │ |____/|_____|____/|_| \_\\___/|_|\_\|___/_/   \_\                 │
+// │                                                                   │
+// │  Bedrokia - Minecraft: Bedrock Edition server software            │
+// │  Licensed under the Apache License 2.0 - see LICENSE              │
+// └───────────────────────────────────────────────────────────────────┘
+
+using Bedrokia.Server.Game;
+
+namespace Bedrokia.Server.Entities;
+
+/// <summary>What only some mobs have, saved as it is in entities.json. New fields need a default: old saves lack them.</summary>
+public sealed class MobState
+{
+    /// <summary>Copper golem: 0 clean, 1 exposed, 2 weathered, 3 oxidized; the ticks before the next stage.</summary>
+    public int Oxidation { get; set; }
+    public bool Waxed { get; set; }
+    public int OxidizeTicks { get; set; }
+}
+
+public sealed partial class Mob
+{
+    /// <summary>What only this kind of mob has (golems, villagers...).</summary>
+    public MobState State { get; internal set; } = new();
+
+    /// <summary>What it holds in its hand, taken or given (copper golem). Dropped when it dies.</summary>
+    public ItemStack? Carried { get; internal set; }
+
+    // Values of its synced properties, in the order of ActorProperties; null: none.
+    private (uint, int)[]? Properties => Kind == MobKind.CopperGolem ? [(0, ChestUse), (1, 0), (2, State.Oxidation)] : null;
+
+    internal static List<PlayerData.SavedStack>? SaveStack(ItemStack? stack) => stack is null ? null : PlayerData.Save(new Inventory(1) { [0] = stack });
+
+    internal static ItemStack? LoadStack(List<PlayerData.SavedStack>? saved)
+    {
+        if (saved is null)
+            return null;
+        var one = new Inventory(1);
+        PlayerData.Load(one, saved);
+        return one[0];
+    }
+}

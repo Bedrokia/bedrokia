@@ -114,4 +114,33 @@ public class SpawnersAndMobsTests
         foreach (var key in new[] { "DisplayEntityWidth", "DisplayEntityHeight", "DisplayEntityScale" })
             Assert.IsType<float>(nbt[key]);
     }
+
+    [Fact]
+    public void Golems_are_built_from_blocks()
+    {
+        var (server, _) = Arena();
+        var world = server.World;
+        world.SetBlock(3, Floor, 3, Blocks.ByName("snow")!);
+        world.SetBlock(3, Floor + 1, 3, Blocks.ByName("snow")!);
+        world.SetBlock(3, Floor + 2, 3, Blocks.ByName("carved_pumpkin")!);
+        Assert.True(server.TryBuildGolem(world, 3, Floor + 2, 3));
+
+        foreach (var (x, y) in new[] { (8, 0), (8, 1), (7, 1), (9, 1) })
+            world.SetBlock(x, Floor + y, 8, Blocks.ByName("iron_block")!);
+        world.SetBlock(8, Floor + 2, 8, Blocks.ByName("lit_pumpkin")!);
+        Assert.True(server.TryBuildGolem(world, 8, Floor + 2, 8));
+
+        world.SetBlock(12, Floor, 12, Blocks.ByName("waxed_weathered_copper")!);
+        world.SetBlock(12, Floor + 1, 12, Blocks.ByName("carved_pumpkin")!);
+        Assert.True(server.TryBuildGolem(world, 12, Floor + 1, 12));
+
+        Assert.Equal([MobKind.SnowGolem, MobKind.IronGolem, MobKind.CopperGolem], server.Mobs.All.Select(m => m.Kind));
+        Assert.True(world.GetBlock(7, Floor + 1, 8)!.IsAir);
+        Assert.Equal("minecraft:weathered_copper_chest", world.GetBlock(12, Floor, 12)!.Name);
+        var golem = server.Mobs.All[2];
+        Assert.Equal(2, golem.State.Oxidation);
+        Assert.True(server.Mobs.Petrify(golem));
+        Assert.Equal("minecraft:oxidized_copper_golem_statue", world.GetBlock(12, Floor + 1, 12)!.Name);
+        Assert.IsType<int>(RoundTrip(world.GetBlockEntity(12, Floor + 1, 12)!.NetworkNbt(12, Floor + 1, 12))["Pose"]);
+    }
 }

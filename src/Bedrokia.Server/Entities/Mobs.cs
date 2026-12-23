@@ -320,13 +320,14 @@ public sealed partial class Mob(long entityId, MobKind kind, double x, double y,
 
     public byte[] AddPacket() =>
         EntityPackets.AddActor(EntityId, Kind.Id, X, Y, Z, Yaw, Health, MaxHealth, (float)Kind.Speed, Kind.Width * Size, Kind.Height * Size, Flags, Colour,
-            variant: Variant, markVariant: MarkVariant, colour2: Colour2, scale: Scale, nameTag: NameTag, leashHolder: LeashHolderId, flagsTwo: FlagsTwo);
+            variant: Variant, markVariant: MarkVariant, colour2: Colour2, scale: Scale, nameTag: NameTag, leashHolder: LeashHolderId, flagsTwo: FlagsTwo,
+            intProperties: Properties);
 
     private long FlagsTwo => Aiming ? EntityPackets.FlagTwoFacingTargetToRangeAttack : 0;
 
     // Unscaled box: the client multiplies it by the scale.
     internal byte[] DataPacket() => EntityPackets.SetData(EntityId, Flags, Kind.Width * Size, Kind.Height * Size, Colour, Scale, NameTag, LeashHolderId, variant: Variant,
-        markVariant: MarkVariant, colour2: Colour2, flagsTwo: FlagsTwo);
+        markVariant: MarkVariant, colour2: Colour2, flagsTwo: FlagsTwo, intProperties: Properties);
 }
 
 /// <summary>A lead tied to a fence: the mobs on it stay around it.</summary>
@@ -430,7 +431,8 @@ public sealed partial class MobManager(BedrokiaServer server)
     /// <summary>A mob kept on disk or while its chunk is unloaded.</summary>
     private sealed record SavedMob(string Kind, double X, double Y, double Z, float Yaw, float Health, int? Colour, bool Baby, int Age, bool Sheared,
         string? NameTag = null, int? Variant = null, int? Mark = null, int? Colour2 = null, float MaxHealth = 0,
-        bool Saddled = false, bool Tamed = false, string? Owner = null, bool Sitting = false, int Temper = 0, bool Trident = false);
+        bool Saddled = false, bool Tamed = false, string? Owner = null, bool Sitting = false, int Temper = 0, bool Trident = false,
+        MobState? State = null, List<PlayerData.SavedStack>? Carried = null);
 
     public IReadOnlyList<Mob> All => _mobs;
 
@@ -558,6 +560,8 @@ public sealed partial class MobManager(BedrokiaServer server)
             else if (!steered && active && (nearestDist2 <= 32 * 32 || mob.Kind == MobKind.Wither || mob.Kind == MobKind.EnderDragon || ((tick + mob.EntityId) & 3) == 0))
                 Think(mob, nearest, Math.Sqrt(nearestDist2), tick);
             Live(mob, tick);
+            if (mob.Kind == MobKind.CopperGolem && !mob.Dead)
+                Oxidize(mob);
             if (mob.Dead)
                 continue;
 
@@ -1550,6 +1554,8 @@ public sealed partial class MobManager(BedrokiaServer server)
         }
         if (InteractPet(player, mob, name, creative) is { } done)
             return done;
+        if (InteractGolem(player, mob, name, creative))
+            return true;
         // Saddles, then riding.
         if (name == "minecraft:saddle" && Saddleable(mob.Kind) && !mob.Saddled && !mob.Baby)
         {
@@ -1701,7 +1707,7 @@ public sealed partial class MobManager(BedrokiaServer server)
     {
         var fallen = mob.FallDistance;
         mob.FallDistance = 0;
-        if (fallen > 3 && !inWater && mob.Kind != MobKind.Chicken && mob.Kind != MobKind.Breeze)
+        if (fallen > 3 && !inWater && mob.Kind != MobKind.Chicken && mob.Kind != MobKind.Breeze && !IsGolem(mob.Kind))
             Damage(mob, (float)Math.Floor(fallen - 3), null, source: DamageSource.Fall((float)fallen));
     }
 
@@ -1840,6 +1846,8 @@ public sealed partial class MobManager(BedrokiaServer server)
             Unleash(mob, drop: true);
         if (mob.Saddled && ItemStack.Of("saddle") is { } saddle)
             drops.Add(saddle);
+        if (mob.Carried is { } carried)
+            drops.Add(carried);
         if (!mob.Baby)
         {
             foreach (var (item, min, max) in mob.Kind.Loot)
@@ -1946,7 +1954,8 @@ public sealed partial class MobManager(BedrokiaServer server)
         _dormant.TryGetValue(world, out var list) ? list : _dormant[world] = [];
 
     private static SavedMob Snapshot(Mob m) => new(m.Kind.Id, m.X, m.Y, m.Z, m.Yaw, m.Health, m.Colour, m.Baby, m.AgeTicks, m.Sheared, m.NameTag,
-        m.Variant, m.MarkVariant, m.Colour2, m.MaxHealth, m.Saddled, m.Tamed, m.Owner, m.Sitting, m.Temper, m.Trident);
+        m.Variant, m.MarkVariant, m.Colour2, m.MaxHealth, m.Saddled, m.Tamed, m.Owner, m.Sitting, m.Temper, m.Trident,
+        m.State, Mob.SaveStack(m.Carried));
 
     // Out of the simulation: persistent mobs wait on the side (and in entities.json), the others are gone.
     private void Sleep(Mob mob)
@@ -1972,6 +1981,7 @@ public sealed partial class MobManager(BedrokiaServer server)
                 World = world, Yaw = s.Yaw, Health = s.Health, Colour = s.Colour, Baby = s.Baby, AgeTicks = s.Age, Sheared = s.Sheared, NameTag = s.NameTag,
                 Persistent = true, EggTicks = 6000 + _random.Next(6000),
                 Saddled = s.Saddled, Tamed = s.Tamed, Owner = s.Owner, Sitting = s.Sitting, Temper = s.Temper, Trident = s.Trident,
+                State = s.State ?? new(), Carried = Mob.LoadStack(s.Carried),
                 Variant = s.Variant ?? ByFullId[s.Kind].Variant, MarkVariant = s.Mark, Colour2 = s.Colour2, MaxHealth = s.MaxHealth > 0 ? s.MaxHealth : ByFullId[s.Kind].MaxHealth,
             });
         }
@@ -2003,7 +2013,7 @@ public sealed partial class MobManager(BedrokiaServer server)
             {
                 player.Send(mob.AddPacket());
                 ShowBoss(mob, player);
-                if ((mob.Trident ? Trident.Value : WeaponOf(mob.Kind)) is { } weapon) // what it holds: the bow is what the skeleton draws
+                if ((mob.Carried ?? (mob.Trident ? Trident.Value : WeaponOf(mob.Kind))) is { } weapon) // what it holds: the bow is what the skeleton draws
                     player.Send(Network.InventoryPackets.MobEquipment(mob.EntityId, weapon, 0, 0));
                 if (mob.ShownTarget != 0)
                     player.Send(EntityPackets.SetTarget(mob.EntityId, mob.ShownTarget));

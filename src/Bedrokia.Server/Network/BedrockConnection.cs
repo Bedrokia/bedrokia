@@ -717,6 +717,7 @@ public sealed partial class BedrockConnection
                     Items.RegistryPacket,
                     Entities.ActorIdentifiers.Packet,
                     Biome.DefinitionListPacket);
+                Send(Entities.ActorProperties.Packets);
                 // Only with properties: the client rejects an empty compound and disconnects.
                 if (Game.Custom.Entities.CustomEntityRegistry.GetSyncPropertiesNbt() is { Count: > 0 } properties)
                     Send(Packets.SyncActorProperty(properties));
@@ -1370,6 +1371,8 @@ public sealed partial class BedrockConnection
             Send(Inventory.ConsumeHeld());
         if (block.Name == "minecraft:wither_skeleton_skull")
             _server.TryBuildWither(world, x, y, z);
+        if (block.Name is "minecraft:carved_pumpkin" or "minecraft:lit_pumpkin")
+            _server.TryBuildGolem(world, x, y, z);
     }
 
     // True when a player's box (0.6 wide, 1.8 high from the feet) overlaps the block at (x, y, z).
