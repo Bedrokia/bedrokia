@@ -1254,7 +1254,8 @@ public sealed partial class BedrockConnection
         // predicts it: placing next to it left a second, ghost block on the client.
         if (TryMergeSlab(bx, by, bz, face, heldBlock) || TryStack(bx, by, bz, face, heldBlock))
             return;
-        var (px, py, pz) = World.GetBlock(bx, by, bz) is { IsAir: false } target && IsReplaceable(target) ? (bx, by, bz) : Side(bx, by, bz, face);
+        var (px, py, pz) = World.GetBlock(bx, by, bz) is { IsAir: false } target && IsReplaceable(target)
+            && !(heldBlock.Name == "minecraft:waterlily" && target.Name.EndsWith("water")) ? (bx, by, bz) : Side(bx, by, bz, face);
         PlaceBlock(px, py, pz, heldBlock, face, clickY - MathF.Floor(clickY));
     }
 

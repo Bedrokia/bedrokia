@@ -1340,7 +1340,7 @@ public sealed partial class BedrokiaServer
             }
         });
         Alias("gm", "gamemode", "<mode:survival|creative|adventure|spectator> [player:player]", "bedrokia.command.gamemode");
-        Add("give", "Gives items to a player.", "<player:player> <item> [amount:int]", "bedrokia.command.give", (sender, args) =>
+        Add("give", "Gives items to a player.", "<player:player> <item:item> [amount:int]", "bedrokia.command.give", (sender, args) =>
         {
             if (args.Length is < 2 or > 3)
                 throw new CommandUsageException();

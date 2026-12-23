@@ -69,6 +69,14 @@ public class CommandPermissionTests
 public class CommandUsageTests
 {
     [Fact]
+    public void Tab_proposes_every_item()
+    {
+        var item = CommandManager.ParseUsage("<joueur:player> <objet:item>")[0][1];
+        Assert.Contains("diamond", item.Options!);
+        Assert.DoesNotContain(item.Options!, o => o.Any(char.IsUpper) || o.StartsWith("minecraft:"));
+    }
+
+    [Fact]
     public void Usages_become_typed_overloads_for_tab_completion()
     {
         var overloads = CommandManager.ParseUsage("add <joueur:player> <montant:float> [raison...] || mode <mode:survival|creative>");

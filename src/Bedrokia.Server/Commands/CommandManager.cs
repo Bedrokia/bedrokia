@@ -315,7 +315,7 @@ public sealed class CommandManager(Logger logger)
     /// <summary>
     /// Reads a usage into overloads. Overloads are separated by "||"; a parameter is &lt;name&gt; (required) or
     /// [name] (optional), with an optional type after a colon: player (online players on Tab), int, float, bool,
-    /// text (the rest of the line), pos (x y z), or choices "a|b|c". A bare word is a fixed subcommand.
+    /// text (the rest of the line), pos (x y z), item (every item), or choices "a|b|c". A bare word is a fixed subcommand.
     /// "&lt;message...&gt;" is the rest of the line too. Without a type the parameter is a string.
     /// Example: "add &lt;joueur:player&gt; &lt;montant:float&gt; || mode &lt;mode:survival|creative&gt;".
     /// </summary>
@@ -343,7 +343,7 @@ public sealed class CommandManager(Logger logger)
                 else if (colon < 0 && name.Contains('|'))
                     (name, type) = ("value", name); // "<on|off>": choices without a name
                 IReadOnlyList<string>? options = type.Contains('|') ? type.Split('|', StringSplitOptions.RemoveEmptyEntries)
-                    : type == "bool" ? ["true", "false"] : null;
+                    : type switch { "bool" => ["true", "false"], "item" => Game.Items.Names, _ => null };
                 parameters.Add(new UsageParameter(name, type switch
                 {
                     "player" or "target" => typeTarget,

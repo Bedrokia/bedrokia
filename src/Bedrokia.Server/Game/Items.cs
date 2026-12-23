@@ -126,6 +126,10 @@ public static class Items
 
     internal static short ShieldRuntimeId { get; }
 
+    /// <summary>The name of every item, without "minecraft:", for Tab in the commands.</summary>
+    public static IReadOnlyList<string> Names =>
+        [.. ByNameMap.Keys.Select(n => n.StartsWith("minecraft:") ? n["minecraft:".Length..] : n).Where(n => !n.StartsWith("item.")).Order(StringComparer.Ordinal)];
+
     public static ItemType? ByName(string name) => ByNameMap.GetValueOrDefault(name.Contains(':') ? name : "minecraft:" + name);
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]

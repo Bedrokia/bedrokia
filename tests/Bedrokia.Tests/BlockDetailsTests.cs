@@ -452,6 +452,40 @@ public class BlockDetailsTests
         .Byte(1).VarInt32(0).Byte(0).Int16(0).UInt16(0).VarUInt32(0).Bool(false).VarUInt32(0).VarUInt32(0));
 
     [Fact]
+    public void Every_block_of_the_creative_menu_can_be_placed()
+    {
+        var (server, player) = Arena();
+        server.Config.SpawnProtection = 0;
+        player.SetGameMode(GameMode.Creative);
+        List<string> missing = [];
+        foreach (var item in Items.CreativeTemplates)
+        {
+            var name = item.Type.Name["minecraft:".Length..];
+            var placed = BedrockConnection.PlacedBlock(item);
+            if (!name.EndsWith("_cushion") && (placed is null || placed.IsAir))
+                continue;
+            var done = false;
+            // On the ground it wants, against a wall, under a ceiling, on water.
+            foreach (var (ground, face) in new[] { ("grass_block", 1), ("grass_block", 3), ("grass_block", 0), ("sand", 1), ("farmland", 1), ("soul_sand", 1), ("water", 1), ("end_stone", 1), ("crimson_nylium", 1), ("warped_nylium", 1), ("jungle_log", 3), ("netherrack", 1) })
+            {
+                for (var x = 2; x < 7; x++) for (var z = 2; z < 7; z++) for (var y = Floor; y < Floor + 6; y++) server.World.SetBlock(x, y, z, Blocks.Air);
+                server.World.SetBlock(4, Floor + 2, 4, Blocks.ByName(ground)!);
+                if (name == "kelp") server.World.SetBlock(4, Floor + 3, 4, Blocks.ByName("water")!);
+                if (ground == "sand") server.World.SetBlock(3, Floor + 2, 4, Blocks.ByName("water")!);
+                player.Position = (8f, Floor + BedrockConnection.EyeHeight, 8f);
+                player.Inventory.Main[player.Inventory.SelectedSlot] = item.Split(1);
+                string World() => string.Join(",", from x in Enumerable.Range(2, 5) from y in Enumerable.Range(Floor, 6) from z in Enumerable.Range(2, 5) select server.World.GetBlock(x, y, z)!.NetworkId);
+                var (before, vehicles) = (World(), server.Vehicles.All.Count);
+                Receive(player, Bedrokia.Protocol.PacketId.InventoryTransaction, w => w.VarInt32(0).Bool(false).VarUInt32(2).VarUInt32(0).VarInt32(0).Byte(0)
+                    .BlockPos(4, Floor + 2, 4).Byte((byte)face).VarInt32(0).Byte(0).Int16(item.Type.RuntimeId).UInt16(1).VarUInt32(0).Bool(false).VarUInt32(item.Block?.NetworkId ?? 0).VarUInt32(0));
+                if (World() != before || server.Vehicles.All.Count != vehicles) { done = true; break; }
+            }
+            if (!done) missing.Add(name);
+        }
+        Assert.True(missing.Count == 0, string.Join(' ', missing));
+    }
+
+    [Fact]
     public void One_press_on_a_block_opens_its_menu_or_form_once()
     {
         var (server, player) = Arena();
