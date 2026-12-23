@@ -71,6 +71,46 @@ public sealed class BlockEntity(string id, int slots)
             _ => null,
         };
 
+    /// <summary>The item of a broken shulker box or banner: it keeps the contents, or the patterns.</summary>
+    internal ItemStack OnItem(ItemStack item)
+    {
+        var nbt = item.Nbt is null ? new OrderedDictionary<string, object>() : new OrderedDictionary<string, object>(item.Nbt);
+        if (Id == "Banner")
+        {
+            if (Data.TryGetValue("Patterns", out var patterns))
+                nbt["Patterns"] = patterns;
+            return new ItemStack(item.Type, item.Count, (short)Convert.ToInt32(Data.GetValueOrDefault("Base", 0)), item.BlockRuntimeId, nbt.Count > 0 ? nbt : null);
+        }
+        if (Id != "ShulkerBox" || PlayerData.Save(Items!) is not { Count: > 0 } saved)
+            return item;
+        // "Items" is what clients read for the tooltip; the block state travels as this server's own key.
+        nbt["Items"] = new NbtList(10, [.. saved.Select(object (s) =>
+        {
+            var entry = new OrderedDictionary<string, object> { ["Name"] = s.Item, ["Count"] = (byte)s.Count, ["Damage"] = s.Meta, ["Slot"] = (byte)s.Slot };
+            if (Items![s.Slot]!.Nbt is { Count: > 0 } tag)
+                entry["tag"] = tag;
+            if (s.Block is not null)
+                entry["bedrokia_block"] = s.Block;
+            return entry;
+        })]);
+        return new ItemStack(item.Type, item.Count, item.Meta, item.BlockRuntimeId, nbt);
+    }
+
+    /// <summary>Contents of a shulker box item, back into this placed box.</summary>
+    internal void LoadItemNbt(ItemStack item)
+    {
+        if (Items is null || item.Nbt?.GetValueOrDefault("Items") is not NbtList list)
+            return;
+        foreach (var entry in list.Values.OfType<OrderedDictionary<string, object>>())
+        {
+            if (entry.GetValueOrDefault("Name") is not string name || Game.Items.ByName(name) is not { } type)
+                continue;
+            var block = entry.GetValueOrDefault("bedrokia_block") is string key ? Blocks.ByKeyOrClosest(key) : Blocks.ByName(name);
+            Items[Convert.ToInt32(entry.GetValueOrDefault("Slot", 0))] = new ItemStack(type, Convert.ToInt32(entry.GetValueOrDefault("Count", 1)),
+                Convert.ToInt16(entry.GetValueOrDefault("Damage", 0)), block?.NetworkId ?? 0, entry.GetValueOrDefault("tag") as OrderedDictionary<string, object>);
+        }
+    }
+
     /// <summary>Whether a player or a hopper may put <paramref name="stack"/> in this slot of a container.</summary>
     public static bool Accepts(string kind, int slot, ItemStack stack) => kind switch
     {

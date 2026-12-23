@@ -727,7 +727,10 @@ public sealed partial class BedrokiaServer
                         world.FallingBlocks.Tick();
 
                 using (Timings.Track(Timings.Furnaces))
+                {
                     TickFurnaces();
+                    TickHoppers();
+                }
 
                 using (Timings.Track(Timings.Blocks))
                     TickBlocks();

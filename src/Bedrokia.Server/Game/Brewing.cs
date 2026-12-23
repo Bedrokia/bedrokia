@@ -26,7 +26,7 @@ public static class Brewing
     static Brewing()
     {
         var results = new Dictionary<(string, int, string), (string, int)>();
-        var root = Nbt.ReadAll(Recipes.Resource("potion_data.nbt"), network: true)[0];
+        var root = Nbt.ReadAll(Data(), network: true)[0];
         foreach (OrderedDictionary<string, object> entry in ((NbtList)root["potions"]).Values)
         {
             var (input, reagent, output) = (Item(entry, "input"), Item(entry, "reagent"), Item(entry, "output"));
@@ -36,6 +36,15 @@ public static class Brewing
             results[((string)entry["input"], -1, Item(entry, "reagent").Name)] = ((string)entry["output"], -1);
         Results = results.ToFrozenDictionary();
         Ingredients = results.Keys.Select(k => k.Item3).ToFrozenSet();
+    }
+
+    // Read here, not through Recipes: its static constructor needs this class (two threads could wait for each other).
+    private static byte[] Data()
+    {
+        using var stream = typeof(Brewing).Assembly.GetManifestResourceStream("potion_data.nbt")!;
+        using var buffer = new MemoryStream();
+        stream.CopyTo(buffer);
+        return buffer.ToArray();
     }
 
     private static (string Name, int Meta) Item(OrderedDictionary<string, object> entry, string key)

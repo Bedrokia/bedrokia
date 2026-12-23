@@ -98,7 +98,6 @@ public static class Recipes
         }
         MultiIds = multiIds.ToFrozenSet();
 
-        ById = byIdTemp.ToFrozenDictionary();
         ByResultItem = byResultTemp.ToFrozenDictionary(k => k.Key, k => k.Value.ToArray());
 
         VanillaShapelessCount = shapelessCount;
@@ -135,6 +134,7 @@ public static class Recipes
         VanillaShapedCount = shapedCount;
         VanillaShaped = shaped.ToArray();
         AfterShapeless = rest.ToArray();
+        ById = byIdTemp.ToFrozenDictionary();
         _nextAddedId = next;
         Count = ById.Count;
     }
@@ -351,7 +351,7 @@ public static class Recipes
         return tags.ToFrozenDictionary(t => t.Key, t => t.Value.ToFrozenSet());
     }
 
-    internal static byte[] Resource(string name)
+    private static byte[] Resource(string name)
     {
         using var stream = typeof(Recipes).Assembly.GetManifestResourceStream(name)
                            ?? throw new InvalidOperationException($"{name} resource is missing.");

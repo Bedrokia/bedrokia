@@ -168,13 +168,15 @@ public sealed class ProjectileManager(BedrokiaServer server)
 
     /// <summary>A projectile from anywhere (a dispenser, a trap...), with its velocity in blocks per tick.</summary>
     public Projectile Spawn(string identifier, World world, Vector3 position, Vector3 velocity, BedrockConnection? owner = null, short potion = 0,
-        ThrowableType? type = null, int power = 0, int punch = 0, bool flame = false) =>
+        ThrowableType? type = null, int power = 0, int punch = 0, bool flame = false, float damage = 0, bool pickup = false) =>
         Add(new Projectile(server.NextEntityId(), type?.Entity ?? identifier, world, owner, position, velocity, potion)
         {
             Type = type,
             PowerLevel = power,
             Punch = punch,
             Flame = flame,
+            Damage = damage,
+            Pickup = pickup,
         });
 
     private static Vector3 Look(BedrockConnection player, float yawOffset = 0)

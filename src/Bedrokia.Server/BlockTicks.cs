@@ -609,16 +609,17 @@ public sealed partial class BedrokiaServer
                 var (bx, by, bz) = (pos.X, pos.Y, pos.Z);
                 if (world.GetBlock(bx, by, bz) is not { IsAir: false } block)
                     continue;
-                if (dropItems && world.GetBlockEntity(bx, by, bz)?.Items is { } contents)
+                var blockEntity = world.GetBlockEntity(bx, by, bz);
+                if (dropItems && blockEntity is { Items: { } contents, Id: not "ShulkerBox" })
                     for (var slot = 0; slot < contents.Size; slot++)
                         if (contents[slot] is { } stack)
                             DropItem(stack, bx + 0.5f, by + 0.5f, bz + 0.5f, world: world);
                 SetBlockAndUpdate(bx, by, bz, Blocks.Air, world);
                 if (block.Name == "minecraft:tnt")
                     PrimeTnt(bx, by, bz, 10 + _blockRandom.Next(20), world);
-                else if (dropItems && (block.Name is "minecraft:obsidian" or "minecraft:crying_obsidian" || _blockRandom.NextDouble() < 1 / Math.Max(1, size)))
+                else if (dropItems && (block.Name.EndsWith("shulker_box") || block.Name is "minecraft:obsidian" or "minecraft:crying_obsidian" || _blockRandom.NextDouble() < 1 / Math.Max(1, size)))
                     foreach (var drop in DropRules.Drops(block, null, Random.Shared))
-                        DropItem(drop, bx + 0.5f, by + 0.5f, bz + 0.5f, world: world);
+                        DropItem(blockEntity?.OnItem(drop) ?? drop, bx + 0.5f, by + 0.5f, bz + 0.5f, world: world);
             }
             foreach (var pos in affected)
                 ApplyGravity(pos.X, pos.Y + 1, pos.Z, world);

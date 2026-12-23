@@ -658,19 +658,19 @@ public sealed class PlayerInventory
                         if (Ui[SmithingInputSlot] is not { } input || Ui[SmithingMaterialSlot] is not { } material || Ui[SmithingTemplateSlot] is not { } template
                             || !recipe.Inputs[0].Matches(input) || !recipe.Inputs[1].Matches(material) || !recipe.Inputs[2].Matches(template))
                             throw new InvalidOperationException("missing smithing ingredient");
-                        var result = Recipes.SmithingResult(recipe, input, material, template);
+                        var made = Recipes.SmithingResult(recipe, input, material, template);
                         if (Player is not null)
                         {
-                            var smithingEv = new SmithingUseEvent(Player, input, result);
+                            var smithingEv = new SmithingUseEvent(Player, input, made);
                             if (Player.Server.Events.HasSmithingUse && !Player.Server.Events.OnSmithingUse(smithingEv))
                                 throw new InvalidOperationException("smithing cancelled");
-                            result = smithingEv.Result;
+                            made = smithingEv.Result;
                             Player.Server.PlaySound("smithing_table.use", table.X + 0.5, table.Y + 0.5, table.Z + 0.5, Player.World);
                         }
                         Take(ContainerSmithingInput, Ui, SmithingInputSlot, 1);
                         Take(ContainerSmithingMaterial, Ui, SmithingMaterialSlot, 1);
                         Take(ContainerSmithingTemplate, Ui, SmithingTemplateSlot, 1);
-                        CreateResult(result);
+                        CreateResult(made);
                         break;
                     }
                     case LoomCraft l when LoomPos is { } loom:

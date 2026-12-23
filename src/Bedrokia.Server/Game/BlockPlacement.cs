@@ -40,6 +40,8 @@ public static class BlockPlacement
         // Standing items placed on a wall become their wall variant.
         if (side && name.EndsWith("standing_sign") && Blocks.ByName(name.Replace("standing_sign", "wall_sign")) is { } wallSign)
             block = wallSign;
+        if (side && name == "minecraft:standing_banner" && Blocks.ByName("wall_banner") is { } wallBanner)
+            block = wallBanner;
 
         var states = new OrderedDictionary<string, object>(block.States);
         foreach (var key in block.States.Keys)
@@ -117,7 +119,7 @@ public static class BlockPlacement
     private static int FacingDirection(BlockType block, int face, int look, float pitch)
     {
         var name = block.Name;
-        if (name.Contains("ladder") || name.Contains("wall_sign") || name.Contains("button") || name.Contains("end_rod")
+        if (name.Contains("ladder") || name.Contains("wall_sign") || name.Contains("wall_banner") || name.Contains("button") || name.Contains("end_rod")
             || name.Contains("lightning_rod") || name.Contains("wall_banner") || name.Contains("hanging_sign"))
             return face;
         if (name == "minecraft:hopper")

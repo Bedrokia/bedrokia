@@ -351,10 +351,8 @@ public sealed partial class BedrockConnection
     {
         if (reader.Remaining == 0)
             return;
-        reader.VarInt32();
-        reader.VarUInt32();
-        reader.VarInt32();
-        _ = reader.Bytes(reader.Remaining);
+        var (x, y, z) = (reader.VarInt32(), reader.VarInt32(), reader.VarInt32());
+        OnSignText(x, y, z, reader.Bytes(reader.Remaining));
     }
 
     private void OnBlockPickRequest(ref BedrockReader reader)
@@ -1089,7 +1087,8 @@ public sealed partial class BedrockConnection
             var (bx, by, bz) = face < 0 ? (x, y, z) : Side(x, y, z, face);
             if (World.GetBlock(bx, by, bz) is not { } block)
                 continue;
-            Send(Packets.UpdateBlock(bx, by, bz, block.NetworkId));
+            Send(Packets.UpdateBlock(bx, by, bz, block.NetworkId),
+                Packets.UpdateBlock(bx, by, bz, World.IsWaterlogged(bx, by, bz) ? Fluids.Source("water").NetworkId : Blocks.Air.NetworkId, layer: 1));
             if (World.GetBlockEntity(bx, by, bz) is { } entity)
                 Send(BlockEntity.DataPacket(bx, by, bz, entity)); // a sign keeps its text
         }
@@ -1228,6 +1227,8 @@ public sealed partial class BedrockConnection
             return; // not placing a block: interaction only
         // Clicking a replaceable block (tall grass, a thin snow layer...) puts the new block in its place, as the client
         // predicts it: placing next to it left a second, ghost block on the client.
+        if (TryMergeSlab(bx, by, bz, face, heldBlock))
+            return;
         var (px, py, pz) = World.GetBlock(bx, by, bz) is { IsAir: false } target && IsReplaceable(target) ? (bx, by, bz) : Side(bx, by, bz, face);
         PlaceBlock(px, py, pz, heldBlock, face, clickY - MathF.Floor(clickY));
     }
@@ -1329,10 +1330,28 @@ public sealed partial class BedrockConnection
             {
                 if (entity.Id == "Bed" && held is not null)
                     entity.Colour = (byte)held.Meta;
+                if (entity.Id == "Banner" && held is not null)
+                {
+                    entity.Data["Base"] = (int)held.Meta;
+                    if (held.Nbt?.GetValueOrDefault("Patterns") is { } patterns)
+                        entity.Data["Patterns"] = patterns;
+                }
+                if (entity.Id == "ShulkerBox" && held is not null)
+                {
+                    _server.PlaceShulker(world, px, py, pz, held, (byte)face);
+                    continue;
+                }
                 world.SetBlockEntity(px, py, pz, entity);
                 _server.BroadcastIn(World, BlockEntity.DataPacket(px, py, pz, entity));
+                if (entity.Id == "Chest")
+                    world.PairChest(px, py, pz);
+                if (entity.Id is "Sign" or "HangingSign")
+                    EditSign(px, py, pz, front: true);
             }
         }
+        if (Fluids.IsSource(current) && current.Name.EndsWith("water") && Fluids.Waterloggable(parts[0].Block))
+            _server.SetWaterlogged(world, x, y, z, true);
+        _server.BroadcastInExcept(World, this, LevelSound("place", x + 0.5f, y + 0.5f, z + 0.5f, unchecked((int)parts[0].Block.NetworkId)));
         _server.ApplyGravity(x, y, z, World);
         World.Fluids.Wake(x, y, z);
         foreach (var (px, py, pz, _) in parts)
@@ -1369,6 +1388,14 @@ public sealed partial class BedrockConnection
         var breakEvent = new BlockEvent(this, x, y, z, current!);
         if (allowed && GameMode == GameMode.Survival)
             (breakEvent.Drops, breakEvent.Xp) = BreakDrops(current!);
+        // Shulker boxes keep their contents (even broken in creative), banners their patterns.
+        var broken = world.GetBlockEntity(x, y, z);
+        if (allowed && broken is { Id: "ShulkerBox" or "Banner" })
+        {
+            var item = ItemStack.Of(broken.Id == "Banner" ? "banner" : current!.Name) is { } bare ? broken.OnItem(bare) : null;
+            if (item is not null && (GameMode == GameMode.Survival || broken.Id == "ShulkerBox" && item.Nbt is not null))
+                breakEvent.Drops = [item];
+        }
         allowed = allowed && _server.Events.OnBreak(breakEvent);
         if (!allowed)
         {
@@ -1376,7 +1403,7 @@ public sealed partial class BedrockConnection
             return;
         }
         // Containers spill their contents (in every game mode, like vanilla) and close for their viewers.
-        if (world.GetBlockEntity(x, y, z)?.Items is { } contents)
+        if (broken is { Items: { } contents, Id: not "ShulkerBox" })
         {
             _server.CloseContainerFor((x, y, z), World);
             for (var slot = 0; slot < contents.Size; slot++)
@@ -1408,7 +1435,12 @@ public sealed partial class BedrockConnection
             Send(Packets.LevelEvent(LevelEventDestroyParticles, x, y, z, unchecked((int)current.NetworkId)),
                 LevelSound("break", x + 0.5f, y + 0.5f, z + 0.5f, unchecked((int)current.NetworkId)));
         if (GameMode != GameMode.Survival)
+        {
+            if (broken?.Id == "ShulkerBox")
+                foreach (var drop in breakEvent.Drops)
+                    _server.DropItem(drop, x + 0.5f, y + 0.25f, z + 0.5f, world: World);
             return;
+        }
         // Tools wear out on blocks that are not broken instantly (swords twice as fast).
         if (DropRules.HardnessOf(current) > 0)
             WearHeld(Inventory.Held?.Type.Name.EndsWith("_sword") == true ? 2 : 1);

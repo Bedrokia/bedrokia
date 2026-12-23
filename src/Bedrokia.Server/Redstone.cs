@@ -836,10 +836,4 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
     }
 }
 
-public sealed partial class BedrokiaServer
-{
-    /// <summary>A dispenser or dropper got powered (4 ticks ago, as vanilla): it shoots or drops once.</summary>
-    internal void OnRedstoneActivated(World world, int x, int y, int z, BlockType block)
-    {
-    }
-}
+
