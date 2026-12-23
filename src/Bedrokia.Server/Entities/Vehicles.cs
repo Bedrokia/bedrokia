@@ -44,7 +44,10 @@ public sealed class Vehicle(long entityId, string identifier, string item, World
     public bool IsMinecart => Identifier.Contains("minecart");
 
     /// <summary>Only plain boats, chest boats and minecarts carry a player.</summary>
-    public bool Rideable => Identifier is "minecraft:boat" or "minecraft:chest_boat" or "minecraft:minecart";
+    public bool Rideable => Identifier is "minecraft:boat" or "minecraft:chest_boat" or "minecraft:minecart" or Cushion;
+
+    /// <summary>A seat for one player; its variant is its dye colour. Sizes and seat from bedrock-samples' cushion.json, colour as Geyser (MIT) sends it.</summary>
+    public const string Cushion = "minecraft:cushion";
 
     /// <summary>What a hopper minecart (5 slots), a chest minecart or a chest boat (27) carries, null for the others.</summary>
     public Inventory? Items { get; } = identifier switch
@@ -70,11 +73,11 @@ public sealed class Vehicle(long entityId, string identifier, string item, World
     internal readonly HashSet<BedrockConnection> Viewers = [];
 
     public float Width => IsBoat ? 1.4f : 0.98f;
-    public float Height => IsBoat ? 0.455f : 0.7f;
+    public float Height => IsBoat ? 0.455f : Identifier == Cushion ? 0.249f : 0.7f;
 
     public byte[] AddPacket() =>
         EntityPackets.AddActor(EntityId, Identifier, X, Y, Z, Yaw, 1, 1, 0, Width, Height, Flags,
-            variant: IsBoat ? Variant : null);
+            variant: IsBoat || Identifier == Cushion ? Variant : null);
 }
 
 /// <summary>
@@ -88,7 +91,7 @@ public sealed class VehicleManager(BedrokiaServer server)
 {
     private const uint SetActorLinkId = 41;
     private const double MaxCartSpeed = 0.4, SlopeAcceleration = 0.0078125;
-    public const float BoatSeat = 1.02f, CartSeat = 1.02f;
+    public const float BoatSeat = 1.02f, CartSeat = 1.02f, CushionSeat = 1.28f;
 
     private readonly List<Vehicle> _vehicles = [];
     private readonly Random _random = new();
@@ -110,6 +113,9 @@ public sealed class VehicleManager(BedrokiaServer server)
             case "bamboo_chest_raft":
                 return ("minecraft:chest_boat", 7);
         }
+        if (name.EndsWith("_cushion"))
+            return Array.IndexOf<string>(["black", "red", "green", "brown", "blue", "purple", "cyan", "light_gray", "gray", "pink", "lime", "yellow", "light_blue",
+                "magenta", "orange", "white"], name[..^"_cushion".Length]) is >= 0 and var colour ? (Vehicle.Cushion, colour) : null;
         var chest = name.EndsWith("_chest_boat");
         if (!chest && !name.EndsWith("_boat"))
             return null;
@@ -162,7 +168,7 @@ public sealed class VehicleManager(BedrokiaServer server)
             case Vehicle v when v.Rideable && v.Rider is null && v.World == player.World:
                 v.Rider = player;
                 id = v.EntityId;
-                seat = v.IsBoat ? BoatSeat : CartSeat;
+                seat = v.IsBoat ? BoatSeat : v.Identifier == Vehicle.Cushion ? CushionSeat : CartSeat;
                 break;
             case Mob m when m.Rider is null && m.World == player.World:
                 m.Rider = player;
@@ -230,6 +236,7 @@ public sealed class VehicleManager(BedrokiaServer server)
                 cart.Speed = Math.Min(MaxCartSpeed, cart.Speed + 0.01 * Math.Sign(along));
                 break;
             case Mob mob:
+                (mob.DriveForward, mob.DriveUp) = (moveZ, 0);
                 server.Mobs.RiderInput(mob, player, x, y, z, yaw);
                 break;
         }

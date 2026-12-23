@@ -29,8 +29,20 @@ public sealed partial class MobManager
             Hop(mob, Target(mob, player, distance, day));
             return true;
         }
+        if (mob.Kind == MobKind.SulfurCube && mob.PanicTicks == 0 && mob.LeashHolder is null)
+        {
+            Hop(mob, null);
+            return true;
+        }
         if (mob.Kind == MobKind.Enderman)
             WatchStares(mob, player, distance, day);
+        if (mob.Trader is { } trader && trader.TradingWith == mob || mob.AdmireTicks > 0)
+        {
+            Stop(mob, mob.Trader?.Position.X, mob.Trader?.Position.Z);
+            return true;
+        }
+        if (mob.Kind == MobKind.CopperGolem && mob.LeashHolder is null && mob.PanicTicks == 0)
+            return SortChests(mob, speed);
         return mob.Owner is not null && mob.LeashHolder is null && FollowOwner(mob, speed);
     }
 
@@ -76,7 +88,7 @@ public sealed partial class MobManager
         }
         mob.OnGround = false;
         (mob.Vx, mob.Vy, mob.Vz) = (dx, magma ? 0.42 + size * 0.1 : 0.42, dz); // Java's jump strength
-        server.PlaySound((magma ? "mob.magmacube." : "mob.slime.") + (size > 1 ? "big" : "small"), mob.X, mob.Y, mob.Z, mob.World);
+        server.PlaySound(mob.Kind == MobKind.SulfurCube ? "mob.sulfur_cube.jump" : (magma ? "mob.magmacube." : "mob.slime.") + (size > 1 ? "big" : "small"), mob.X, mob.Y, mob.Z, mob.World);
     }
 
     // A slime that dies leaves 2 to 4 of half its size.
@@ -274,7 +286,7 @@ public sealed partial class MobManager
     private static bool TamedByRiding(MobKind kind) => kind == MobKind.Horse || kind == MobKind.Donkey || kind == MobKind.Mule;
 
     // Who owns it, kept in the save: the account when there is one, else the name.
-    private static string OwnerKey(BedrockConnection player) => player.Identity?.Xuid is { Length: > 0 } xuid ? xuid : player.Name;
+    internal static string OwnerKey(BedrockConnection player) => player.Identity?.Xuid is { Length: > 0 } xuid ? xuid : player.Name;
 
     private BedrockConnection? OwnerOf(Mob mob)
     {

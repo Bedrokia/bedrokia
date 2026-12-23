@@ -46,7 +46,7 @@ public sealed partial class BedrockConnection
         // Mobs on a lead get tied to the fence.
         if (name.EndsWith("_fence") && _server.Mobs.TieToFence(this, x, y, z))
             return true;
-        if (TryOpenContainer(block, x, y, z))
+        if (TryOpenContainer(block, x, y, z) || PoseStatue(block, x, y, z) || UseVault(block, x, y, z))
             return true;
         if (UseMachine(block, x, y, z, face))
             return true;

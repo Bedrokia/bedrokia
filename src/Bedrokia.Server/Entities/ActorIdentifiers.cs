@@ -50,6 +50,12 @@ public static class ActorIdentifiers
         stream.CopyTo(buffer);
         var root = Nbt.ReadAll(buffer.ToArray(), network: true)[0];
         var list = (NbtList)root["idlist"];
+        // Entities of 1.26.70 the file lacks: values of CloudburstMC/Data (Apache-2.0) entity_identifiers.nbt.
+        foreach (var (id, egg, rid) in new[] { ("minecraft:cushion", 0, 154), ("minecraft:frostbite", 1, 155), ("minecraft:ice_ball", 0, 156) })
+            list.Values.Add(new OrderedDictionary<string, object>
+            {
+                ["bid"] = "", ["hasspawnegg"] = (byte)egg, ["id"] = id, ["rid"] = rid, ["summonable"] = (byte)1,
+            });
         foreach (var id in Custom)
             list.Values.Add(new OrderedDictionary<string, object>
             {

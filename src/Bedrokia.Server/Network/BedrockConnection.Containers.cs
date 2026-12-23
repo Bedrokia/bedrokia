@@ -268,6 +268,7 @@ public sealed partial class BedrockConnection
             CloseWindowFromServer(WindowContainer, 0);
             _closeAskedTick = _server.CurrentTick;
         }
+        CloseTrade(notifyClient);
         var (closed, kind) = (OpenContainerAt, Inventory.OpenContainer?.Kind);
         OpenContainerAt = null;
         OpenCart = null;

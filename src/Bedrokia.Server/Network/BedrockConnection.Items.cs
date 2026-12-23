@@ -278,7 +278,7 @@ public sealed partial class BedrockConnection
     // A boat item aimed at water: the boat floats on it.
     private bool PlaceBoatOnWater(ItemStack held)
     {
-        if (VehicleManager.ForItem(held.Type.Name) is not { } kind || kind.Identifier.Contains("minecart") || WaterInSight() is not var (x, y, z))
+        if (VehicleManager.ForItem(held.Type.Name) is not { } kind || !kind.Identifier.Contains("boat") || WaterInSight() is not var (x, y, z))
             return false;
         _server.Vehicles.Place(held.Type.Name, World, x + 0.5, y + 0.9, z + 0.5, Yaw);
         if (GameMode != GameMode.Creative)
@@ -314,8 +314,11 @@ public sealed partial class BedrockConnection
             if (ItemStack.Of("pumpkin_seeds", 4) is { } seeds)
                 _server.DropItem(seeds, x + 0.5f + fx * 0.6f, y + 0.5f + fy * 0.6f, z + 0.5f + fz * 0.6f, world: World);
             WearHeld(1);
+            _server.TryBuildGolem(World, x, y, z);
             return true;
         }
+        if (item.EndsWith("_axe") && UseAxeOnStatue(clicked, x, y, z))
+            return true;
         // Fire charge: like flint and steel, used up instead of worn.
         if (item == "fire_charge")
         {

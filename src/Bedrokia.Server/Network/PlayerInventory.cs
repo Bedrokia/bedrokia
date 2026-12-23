@@ -50,6 +50,12 @@ public sealed class PlayerInventory
     // Brewing stand: 0 ingredient, 1-3 bottles, 4 blaze powder.
     private const byte ContainerBrewingInput = 9, ContainerBrewingResult = 10, ContainerBrewingFuel = 11, ContainerShulkerBox = 30;
 
+    private const byte ContainerTradeFirst = 47, ContainerTradeSecond = 48, ContainerTradeResult = 49;
+    private const int TradeFirstSlot = 4, TradeSecondSlot = 5;
+
+    /// <summary>The villager or trader whose window is open, or null.</summary>
+    public Entities.Mob? Trader { get; set; }
+
     private const int CreatedOutputSlot = 50;
     private const int RememberedRequests = 64;
 
@@ -91,7 +97,20 @@ public sealed class PlayerInventory
             yield return InventoryPackets.InventoryContent(BedrockConnection.WindowContainer, open.Items);
     }
 
-    private sealed record SlotRef(byte Container, byte Slot, int ClientStackId);
+    internal const byte ContainerDynamic = 63;
+
+    // Bundle: for the dynamic container, the id of the bundle the slot is in.
+    private sealed record SlotRef(byte Container, byte Slot, int ClientStackId, int Bundle = 0);
+
+    /// <summary>Where the bundle with this id is: the inventory, the offhand, the cursor or the open container; null when it is nowhere.</summary>
+    private (Inventory Inventory, int Slot)? FindBundle(int id)
+    {
+        foreach (var inventory in new[] { Main, Offhand, Ui, OpenContainer is { Kind: not "Menu" } open ? open.Items : null })
+            for (var slot = 0; slot < (inventory == Ui ? 1 : inventory?.Size ?? 0); slot++)
+                if (inventory![slot] is { } stack && Bundles.IsBundle(stack) && Bundles.IdOf(stack) == id)
+                    return (inventory, slot);
+        return null;
+    }
 
     private abstract record Op;
     private sealed record Transfer(int Count, SlotRef From, SlotRef To) : Op;
@@ -330,9 +349,8 @@ public sealed class PlayerInventory
     private static SlotRef ReadSlot(ref BedrockReader r)
     {
         var container = r.Byte();
-        if (r.Bool())
-            r.Int32();
-        return new SlotRef(container, r.Byte(), r.Int32());
+        var bundle = r.Bool() ? r.Int32() : 0;
+        return new SlotRef(container, r.Byte(), r.Int32(), bundle);
     }
 
     private (Inventory Inventory, int Slot)? Resolve(SlotRef slot) => slot.Container switch
@@ -346,6 +364,7 @@ public sealed class PlayerInventory
             or ContainerSmithingInput or ContainerSmithingMaterial or ContainerSmithingTemplate
             or ContainerLoomInput or ContainerLoomDye or ContainerLoomMaterial
             or ContainerBeaconPayment or ContainerCartographyInput or ContainerCartographyAdditional or ContainerCartographyResultPreview => (Ui, slot.Slot),
+        ContainerTradeFirst or ContainerTradeSecond or ContainerTradeResult when Trader is not null => (Ui, slot.Slot),
         ContainerAnvilInput or ContainerAnvilMaterial when AnvilUsed is not null || AnvilOpen => (Ui, slot.Slot),
         // The open chest, barrel or ender chest; furnaces: ingredient 0, fuel 1, result 2.
         ContainerLevelEntity or ContainerBarrel or ContainerShulkerBox or ContainerCrafter when OpenContainer is { } open => (open.Items, slot.Slot),
@@ -407,7 +426,56 @@ public sealed class PlayerInventory
                 throw new InvalidOperationException("menu click refused");
         }
         List<ItemStack?> pending = [];
-        Action? accepted = null; // what the request does outside the inventory, once all of it is accepted
+        List<Action> accepted = [], refused = []; // what a trade, a bundle or a beacon changes outside the inventories
+        var beaconPaid = false;
+        // Puts items in a bundle or takes one out; the server's own contents decide what fits and what comes out.
+        void MoveBundled(Transfer t)
+        {
+            var into = t.To.Container == ContainerDynamic;
+            var at = FindBundle((into ? t.To : t.From).Bundle) ?? throw new InvalidOperationException("unknown bundle");
+            var bundle = at.Inventory[at.Slot]!;
+            var other = Slot(into ? t.From : t.To);
+            var there = other.Inventory[other.Slot];
+            var moved = into ? there : t.From.Slot < bundle.Contents.Count ? bundle.Contents[t.From.Slot] : null;
+            if (moved is null || other == at || t.Count <= 0 || t.Count > moved.Count || !into && t.From.ClientStackId != moved.NetworkId)
+                throw new InvalidOperationException("nothing to move");
+            if (into ? t.Count > Bundles.Room(bundle, moved) : there is not null && (!there.StacksWith(moved) || there.Count + t.Count > there.MaxCount))
+                throw new InvalidOperationException("no room");
+            CheckMenu(other, into ? null : moved);
+            if (Player is not null && !Player.Server.Events.OnInventoryTransaction(new InventoryTransactionEvent(Player, InventoryTransactionType.Transfer, moved, t.Count,
+                    (t.From.Container, t.From.Slot), (t.To.Container, t.To.Slot))))
+                throw new InvalidOperationException("inventory transaction cancelled");
+            Remember(at);
+            Remember(other);
+            if (into)
+            {
+                at.Inventory[at.Slot] = Bundles.Insert(bundle, moved, t.Count);
+                moved.SetCount(moved.Count - t.Count);
+                Set(t.From, other, moved.Count > 0 ? moved : null);
+            }
+            else
+            {
+                at.Inventory[at.Slot] = Bundles.Remove(bundle, t.From.Slot, t.Count);
+                there?.SetCount(there.Count + t.Count);
+                Set(t.To, other, there ?? moved.Split(t.Count));
+            }
+            accepted.Add(() => Player?.Server.PlaySound(into ? "bundle.insert" : "bundle.remove_one", Player.Position.X, Player.Position.Y, Player.Position.Z, Player.World));
+        }
+        void Pay(ItemStack price, int count, bool auto)
+        {
+            var sources = new[] { (ContainerTradeFirst, Ui, TradeFirstSlot), (ContainerTradeSecond, Ui, TradeSecondSlot) }
+                .Concat(auto ? Enumerable.Range(0, Main.Size).Select(s => (ContainerCombined, Main, s)) : []);
+            foreach (var (container, inventory, slot) in sources)
+            {
+                if (count == 0 || inventory[slot] is not { } has || !has.StacksWith(price))
+                    continue;
+                var taken = Math.Min(count, has.Count);
+                Take(container, inventory, slot, taken);
+                count -= taken;
+            }
+            if (count > 0)
+                throw new InvalidOperationException($"not enough {price.Type.Name} for this trade");
+        }
         void CreateResult(ItemStack? result)
         {
             if (result is null)
@@ -417,6 +485,8 @@ public sealed class PlayerInventory
         void Take(byte container, Inventory inventory, int slot, int count)
         {
             var stack = inventory[slot]!;
+            if (Bundles.IsBundle(stack) && stack.Contents.Count > 0)
+                throw new InvalidOperationException("this bundle is not empty"); // dyeing it would lose what it holds
             Remember((inventory, slot));
             stack.SetCount(stack.Count - count);
             Set(new SlotRef(container, (byte)slot, 0), (inventory, slot), stack.Count > 0 ? stack : null);
@@ -464,6 +534,12 @@ public sealed class PlayerInventory
             {
                 switch (action)
                 {
+                    // The client tidies the inside of a bundle: the server keeps its own order and sends it back.
+                    case Transfer { From.Container: ContainerDynamic, To.Container: ContainerDynamic } or Swap { A.Container: ContainerDynamic, B.Container: ContainerDynamic }:
+                        break;
+                    case Transfer t when t.From.Container == ContainerDynamic || t.To.Container == ContainerDynamic:
+                        MoveBundled(t);
+                        break;
                     case Transfer t:
                     {
                         var from = Slot(t.From);
@@ -542,7 +618,7 @@ public sealed class PlayerInventory
                         Set(d.From, from, source.Count > 0 ? source : null);
                         break;
                     }
-                    case Destroy when accepted is not null:
+                    case Destroy when beaconPaid:
                         break; // the client destroys the ingot it paid the beacon with, which is gone already
                     case Destroy x:
                     {
@@ -629,6 +705,34 @@ public sealed class PlayerInventory
                         }
                         CreateResult(repaired);
                         AnvilUsed();
+                        break;
+                    }
+                    case Craft c when Trader is { } trader:
+                    {
+                        // The recipe is the offer's place in the list + 1; price, stock and result all come from the server's own offer.
+                        var times = Math.Max(1, c.Times);
+                        var offers = trader.State.Offers;
+                        if (Player is null || trader.Dead || trader.World != Player.World || Entities.MobManager.Distance2(trader, Player) > 8 * 8
+                            || c.RecipeId < 1 || c.RecipeId > offers.Count)
+                            throw new InvalidOperationException("no such trade");
+                        var offer = offers[(int)c.RecipeId - 1];
+                        if (offer.First is not { } first || offer.Result is not { } sold || offer.BuyB is not null && offer.Second is null
+                            || offer.Uses + times > offer.MaxUses || sold.Count * times > sold.MaxCount)
+                            throw new InvalidOperationException("this trade is out of stock");
+                        var tradeEv = new VillagerTradeEvent(Player, (ulong)trader.EntityId, (int)c.RecipeId - 1, times, sold, 3 + Random.Shared.Next(4));
+                        if (Player.Server.Events.HasVillagerTrade && !Player.Server.Events.OnVillagerTrade(tradeEv))
+                            throw new InvalidOperationException("trade cancelled");
+                        Pay(first, offer.Price(first) * times, c.Auto);
+                        if (offer.Second is { } second)
+                            Pay(second, second.Count * times, c.Auto);
+                        offer.Uses += times;
+                        refused.Add(() => offer.Uses -= times);
+                        accepted.Add(() =>
+                        {
+                            trader.State.TradeExperience += offer.Experience * times;
+                            Player.Server.DropExperience(tradeEv.Experience, trader.X, trader.Y + 0.5, trader.Z, trader.World);
+                        });
+                        CreateResult(sold.Split(sold.Count * times));
                         break;
                     }
                     case Craft c when Enchanter is not null && c.RecipeId <= 2:
@@ -728,7 +832,8 @@ public sealed class PlayerInventory
                         if (!Player.Server.BeaconAllows(beaconWorld, beacon.X, beacon.Y, beacon.Z, b.Primary, b.Secondary))
                             throw new InvalidOperationException($"effects {b.Primary} and {b.Secondary} are not allowed for this beacon");
                         Take(ContainerBeaconPayment, Ui, BeaconPaymentSlot, 1);
-                        accepted = () => Player.Server.SetBeacon(beaconWorld, beacon.X, beacon.Y, beacon.Z, b.Primary, b.Secondary);
+                        accepted.Add(() => Player.Server.SetBeacon(beaconWorld, beacon.X, beacon.Y, beacon.Z, b.Primary, b.Secondary));
+                        beaconPaid = true;
                         break;
                     }
                     case BeaconPay:
@@ -847,18 +952,20 @@ public sealed class PlayerInventory
                 stack?.SetCount(count);
                 inventory[slot] = stack;
             }
+            refused.ForEach(undo => undo());
+            Player?.ResendBundles();
             _results.Remove(requestId);
             ok = false;
             return InventoryPackets.ItemStackResponse(requestId, false, []);
         }
 
+        accepted.ForEach(then => then());
         foreach (var stack in dropped)
             drop(stack);
         // The result slot of a furnace gave something: its experience comes with it.
         if (OpenContainer is { } furnace && before.TryGetValue((furnace.Items, 2), out var had) && had.Stack is not null
             && (furnace.Items[2] is not { } left || left != had.Stack || left.Count < had.Count))
             Player?.TakeFurnaceExperience();
-        accepted?.Invoke();
         var result = changes.ToDictionary(c => (c.Value.Inventory, c.Value.Slot), c => c.Value.Inventory[c.Value.Slot]?.NetworkId ?? 0);
         _results[requestId] = result;
         _resultOrder.Enqueue(requestId);
@@ -904,6 +1011,7 @@ public sealed class PlayerInventory
             .Append(AnvilInputSlot).Append(AnvilMaterialSlot)
             .Append(GrindstoneFirstInputSlot).Append(GrindstoneSecondInputSlot)
             .Append(StonecutterInputSlot)
+            .Append(TradeFirstSlot).Append(TradeSecondSlot)
             .Append(SmithingInputSlot).Append(SmithingMaterialSlot).Append(SmithingTemplateSlot)
             .Append(LoomInputSlot).Append(LoomDyeSlot).Append(LoomMaterialSlot)
             .Append(BeaconPaymentSlot).Append(CartographyInputSlot).Append(CartographyAdditionalSlot))

@@ -42,6 +42,9 @@ public sealed class BlockEntity(string id, int slots)
     // Brewing stands: ticks left to brew, brews left and the total of the current blaze powder.
     public int CookTicks, BurnTicks, BurnDuration;
 
+    // The running fight of a trial spawner; not saved: it starts again.
+    internal BedrokiaServer.Trial? Trial;
+
     // Custom blocks that work as furnaces (plugins, e.g. AntaCore's tiered furnaces): their cooking speed.
     private static readonly Dictionary<string, float> FurnaceSpeeds = [];
 
@@ -83,6 +86,11 @@ public sealed class BlockEntity(string id, int slots)
             "crafter" => new BlockEntity("Crafter", 9),
             "chiseled_bookshelf" => new BlockEntity("ChiseledBookshelf", 6),
             "conduit" => new BlockEntity("Conduit", 0),
+            "mob_spawner" => new BlockEntity("MobSpawner", 0),
+            "trial_spawner" => new BlockEntity("TrialSpawner", 0),
+            "vault" => new BlockEntity("Vault", 0),
+            // Data as Geyser (MIT) sends it (CopperBlockEntityTranslator.java). Pose: 0 standing, 1 sitting, 2 running, 3 star.
+            var n when n.EndsWith("copper_golem_statue") => new BlockEntity("CopperGolemStatue", 0) { Data = new() { ["isMovable"] = (byte)0, ["Pose"] = 0 } },
             "standing_banner" or "wall_banner" => new BlockEntity("Banner", 0),
             // Data: "Rotation" in degrees when on the ground (Dragonfly, MIT, block/skull.go; 255: the block tells the type).
             var n when n.EndsWith("_skull") || n.EndsWith("_head") => new BlockEntity("Skull", 0) { Data = new() { ["SkullType"] = (byte)255, ["Rotation"] = 0f } },
@@ -149,13 +157,15 @@ public sealed class BlockEntity(string id, int slots)
     /// <summary>What the client receives (no contents: those are sent when the container is opened).</summary>
     public OrderedDictionary<string, object> NetworkNbt(int x, int y, int z)
     {
-        var nbt = new OrderedDictionary<string, object> { ["id"] = Id, ["x"] = x, ["y"] = y, ["z"] = z, ["isMovable"] = (byte)1 };
+        // A vault has neither id nor position (Geyser, VaultBlockEntityTranslator.java).
+        OrderedDictionary<string, object> nbt = Id == "Vault" ? [] : new() { ["id"] = Id, ["x"] = x, ["y"] = y, ["z"] = z, ["isMovable"] = (byte)1 };
         if (Id == "Bed")
             nbt["color"] = Colour;
         if (Id == "Chest")
             nbt["Findable"] = (byte)0;
         foreach (var (key, value) in Data)
-            nbt[key] = value;
+            if (key[0] != '_') // the server's own: who opened a vault, what is left to eject
+                nbt[key] = value;
         return nbt;
     }
 

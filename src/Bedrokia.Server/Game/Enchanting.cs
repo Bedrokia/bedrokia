@@ -195,7 +195,7 @@ public static class Enchanting
         return options.All(o => o.Count == 0) ? null : (costs, options);
     }
 
-    private static List<(int, int)> Pick(Random random, string item, int value, int level)
+    internal static List<(int, int)> Pick(Random random, string item, int value, int level)
     {
         var bonus = (random.NextDouble() + random.NextDouble() - 1.0) * 0.15;
         var cost = level + 1 + random.Next(value / 4 + 1) + random.Next(value / 4 + 1);

@@ -38,7 +38,14 @@ public sealed class ItemStack
     public short Meta { get; }
     public uint BlockRuntimeId { get; }
     public OrderedDictionary<string, object>? Nbt { get; }
-    public int NetworkId { get; }
+    public int NetworkId { get; private init; }
+
+    /// <summary>What a bundle holds, oldest first (<see cref="Bundles"/>); empty for other items.</summary>
+    public IReadOnlyList<ItemStack> Contents => _contents ??= Bundles.Read(Nbt);
+    private List<ItemStack>? _contents;
+
+    internal ItemStack WithContents(OrderedDictionary<string, object> nbt, List<ItemStack> contents) =>
+        new(Type, Count, Meta, BlockRuntimeId, nbt) { NetworkId = NetworkId, _contents = contents };
 
     public int MaxCount => MaxStackSizes.GetValueOrDefault(Type.Name, 64);
 
@@ -163,7 +170,7 @@ public sealed class ItemStack
             "diamond_helmet" => 363, "diamond_chestplate" => 528, "diamond_leggings" => 495, "diamond_boots" => 429,
             "netherite_helmet" => 407, "netherite_chestplate" => 592, "netherite_leggings" => 555, "netherite_boots" => 481,
             "copper_helmet" => 121, "copper_chestplate" => 176, "copper_leggings" => 165, "copper_boots" => 143,
-            "turtle_helmet" => 275,
+            "turtle_helmet" => 275, "wolf_armor" => 64,
 
             "bow" => 384, "crossbow" => 465, "trident" => 250, "shield" => 336,
             "fishing_rod" => 64, "shears" => 238, "flint_and_steel" => 64, "elytra" => 432, "mace" => 500,
@@ -191,7 +198,7 @@ public sealed class ItemStack
         w.Int16(stack.Type.RuntimeId).UInt16((ushort)stack.Count).VarUInt32((ushort)stack.Meta)
             .Bool(true).VarInt32(stack.NetworkId)
             .VarUInt32(stack.BlockRuntimeId);
-        Items.WriteUserData(w, stack.Nbt, stack.Type.RuntimeId == Items.ShieldRuntimeId);
+        Items.WriteUserData(w, Bundles.IsBundle(stack) ? Bundles.ClientNbt(stack) : stack.Nbt, stack.Type.RuntimeId == Items.ShieldRuntimeId);
     }
 
     private static Dictionary<string, int> LoadStackSizes()

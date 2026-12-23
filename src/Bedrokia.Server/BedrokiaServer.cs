@@ -751,6 +751,9 @@ public sealed partial class BedrokiaServer
                     TickFurnaces();
                     TickHoppers();
                     TickMachines();
+                    TickSpawners();
+                    foreach (var player in _players.Where(p => p.IsInGame))
+                        player.SyncBundles();
                 }
 
                 using (Timings.Track(Timings.Blocks))

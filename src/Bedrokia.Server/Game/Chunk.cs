@@ -72,6 +72,10 @@ public sealed class Chunk
             _machines.Add(key);
         else
             _machines.Remove(key);
+        if (entity?.Id is "MobSpawner" or "TrialSpawner" or "Vault")
+            _spawners.Add(key);
+        else
+            _spawners.Remove(key);
         _networkPayload = null;
         _networkBatch = null; // else who comes later still gets the old text of a sign, the old item of a frame
         Dirty = true;
@@ -88,6 +92,9 @@ public sealed class Chunk
     /// <summary>Beacons, campfires and conduits of this chunk (see BedrokiaServer.TickMachines).</summary>
     internal HashSet<long> Machines => _machines;
     private readonly HashSet<long> _machines = [];
+    /// <summary>Spawners and vaults of this chunk (they work while a player is near).</summary>
+    internal IReadOnlyCollection<long> Spawners => _spawners;
+    private readonly HashSet<long> _spawners = [];
 
     public bool IsWaterlogged(int x, int y, int z) => _water is not null && _water.Contains(BlockPos.Pack(x, y, z));
 

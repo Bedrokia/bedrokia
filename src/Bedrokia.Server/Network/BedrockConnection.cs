@@ -711,6 +711,7 @@ public sealed partial class BedrockConnection
                     Items.RegistryPacket,
                     Entities.ActorIdentifiers.Packet,
                     Biome.DefinitionListPacket);
+                Send(Entities.ActorProperties.Packets);
                 // Only with properties: the client rejects an empty compound and disconnects.
                 if (Game.Custom.Entities.CustomEntityRegistry.GetSyncPropertiesNbt() is { Count: > 0 } properties)
                     Send(Packets.SyncActorProperty(properties));
@@ -795,6 +796,7 @@ public sealed partial class BedrockConnection
                         _server.Events.OnPlayerToggleAction(new PlayerToggleActionEvent(this, ToggleActionType.Jump, true));
                     break;
                 case InputFlagMissedSwing: missedSwing = true; break;
+                case 6 when Riding is Entities.Mob mount: mount.DriveUp = 1; break; // InputFlagJumping
                 case InputFlagVerticalCollision: _onGround = true; break;
                 case InputFlagStartFlying:
                     if (!_flying)
@@ -1394,6 +1396,8 @@ public sealed partial class BedrockConnection
             Send(Inventory.ConsumeHeld());
         if (block.Name == "minecraft:wither_skeleton_skull")
             _server.TryBuildWither(world, x, y, z);
+        if (block.Name is "minecraft:carved_pumpkin" or "minecraft:lit_pumpkin")
+            _server.TryBuildGolem(world, x, y, z);
     }
 
     // True when a player's box (0.6 wide, 1.8 high from the feet) overlaps the block at (x, y, z).
@@ -1501,6 +1505,8 @@ public sealed partial class BedrockConnection
     {
         var held = Inventory.Held;
         var drops = DropRules.Drops(current, held, Random.Shared); // Silk Touch and Fortune included
+        if (current.Name == "minecraft:mob_spawner" && DropRules.CanHarvest("mob_spawner", held))
+            return (drops, Random.Shared.Next(15, 44)); // no item, only experience
         return (drops, (drops.Count > 0 || current.Name.Contains("sculk")) && Enchanting.Level(held, "silk_touch") == 0 ? BlockExperience(current.Name) : 0);
     }
 
@@ -1851,7 +1857,7 @@ public sealed partial class BedrockConnection
             Send(InventoryPackets.InventorySlot(InventoryPackets.WindowInventory, Inventory.SelectedSlot, Inventory.Held));
             return;
         }
-        if (UseHeldInAir())
+        if (UseHeldInAir() || EmptyBundle())
             return;
         if (Entities.ProjectileManager.IsThrowable(Inventory.Held))
         {

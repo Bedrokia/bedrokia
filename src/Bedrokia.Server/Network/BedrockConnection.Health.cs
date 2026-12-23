@@ -908,6 +908,12 @@ public sealed partial class BedrockConnection
             SendMessage($"§cThis mob ({mobName}) is not available yet.");
             return;
         }
+        if (World.GetBlock(x, y, z)?.Name is "minecraft:mob_spawner" or "minecraft:trial_spawner")
+        {
+            if (!SpawnProtected(x, z) && _server.SetSpawner(World, x, y, z, kind) && GameMode != GameMode.Creative)
+                Send(Inventory.ConsumeHeld());
+            return;
+        }
         // A plugin can cancel the spawn (EntitySpawn): then the egg is not used up.
         if (_server.Mobs.Spawn(kind, x + dx + 0.5, y + dy, z + dz + 0.5, World) is not null && GameMode != GameMode.Creative)
             Send(Inventory.ConsumeHeld());
