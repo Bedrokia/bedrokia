@@ -41,8 +41,18 @@ public enum EffectType
     Saturation = 23,
     Levitation = 24,
     FatalPoison = 25,
+    ConduitPower = 26,
     SlowFalling = 27,
+    BadOmen = 28,
+    VillageHero = 29,
     Darkness = 30,
+    TrialOmen = 31,
+    WindCharged = 32,
+    Weaving = 33,
+    Oozing = 34,
+    Infested = 35,
+    RaidOmen = 36,
+    BreathOfTheNautilus = 37,
 }
 
 /// <summary>

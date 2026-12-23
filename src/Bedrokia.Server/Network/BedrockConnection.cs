@@ -913,7 +913,7 @@ public sealed partial class BedrockConnection
     }
 
     // Player action ids (gophertunnel protocol/player.go).
-    private const int InputFlagSneaking = 8, InputFlagStartJumping = 31, InputFlagMissedSwing = 39, InputFlagStartFlying = 42, InputFlagStopFlying = 43, InputFlagStartCrawling = 46, InputFlagStopCrawling = 47,
+    private const int InputFlagSneaking = 8, InputFlagStartJumping = 31, InputFlagMissedSwing = 39, InputFlagStartFlying = 42, InputFlagStopFlying = 43, InputFlagStartCrawling = 40, InputFlagStopCrawling = 41,
         InputFlagVerticalCollision = 50, InputFlagStartSprinting = 25, InputFlagStopSprinting = 26, InputFlagStartSwimming = 29,
         InputFlagStopSwimming = 30, InputFlagStartGliding = 32, InputFlagStopGliding = 33; // gophertunnel packet/player_auth_input.go
         private bool _onGround, _flying, _crawling;

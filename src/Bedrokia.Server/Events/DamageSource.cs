@@ -31,7 +31,10 @@ public enum DamageCause
     Explosion,
     Magic,
     Projectile,
-    Custom
+    Custom,
+    /// <summary>A block that hurts who touches it: cactus, sweet berry bush.</summary>
+    Contact,
+    Freezing,
 }
 
 /// <summary>
@@ -58,5 +61,12 @@ public sealed record DamageSource(DamageCause Cause, object? Attacker = null, st
     public static DamageSource Poison() => new(DamageCause.Magic, null, "Killed by poison");
     public static DamageSource Wither() => new(DamageCause.Magic, null, "Withered away");
     public static DamageSource Projectile(object? shooter = null) => new(DamageCause.Projectile, shooter, "Hit by projectile");
+    public static DamageSource Suffocation() => new(DamageCause.Suffocation, null, "Suffocated in a wall");
+    public static DamageSource Cactus() => new(DamageCause.Contact, null, "Pricked to death");
+    public static DamageSource SweetBerryBush() => new(DamageCause.Contact, null, "Poked to death by a sweet berry bush");
+    public static DamageSource Freezing() => new(DamageCause.Freezing, null, "Froze to death");
+    /// <summary>Hot blocks count as fire: Fire Resistance and Fire Protection stop them.</summary>
+    public static DamageSource Magma() => new(DamageCause.Fire, null, "Walked on magma");
+    public static DamageSource Campfire() => new(DamageCause.Fire, null, "Walked into a campfire");
     public static DamageSource Custom(string name = "custom") => new(DamageCause.Custom, null, name);
 }

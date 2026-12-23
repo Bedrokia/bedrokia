@@ -24,7 +24,6 @@ namespace Bedrokia.Server.Network;
 /// Survival health and hunger: damage, fall damage, food, saturation and exhaustion (rules from Dragonfly,
 /// MIT, server/player/hunger.go), regeneration, starvation, eating, melee attacks, death and respawn.
 /// </summary>
-/// <remarks>ponytail: no armour protection, no drowning or fire damage for players yet.</remarks>
 public sealed partial class BedrockConnection
 {
     public const float MaxHealth = 20;
@@ -559,6 +558,7 @@ public sealed partial class BedrockConnection
         Food = MaxFood;
         Saturation = 5;
         _exhaustion = 0;
+        ResetHazards();
         SendVitals();
         ChangeDimension(_server.World!, rx, ry - EyeHeight, rz, respawn: true); // dying in the Nether brings the player back to the overworld
         // Others still see the corpse: re-add the player.
@@ -585,12 +585,7 @@ public sealed partial class BedrockConnection
         SyncActionFlags();
         _positionHistory[(int)(_server.CurrentTick % PositionHistoryTicks)] = Position;
 
-        if (FireTicks > 0)
-        {
-            FireTicks--;
-            if (FireTicks % 20 == 0 && !Dead && GameMode != GameMode.Creative)
-                Damage(1, Position.X, Position.Z, armour: false, source: DamageSource.Fire());
-        }
+        TickHazards();
 
         if (Dead || GameMode == GameMode.Creative)
             return;
