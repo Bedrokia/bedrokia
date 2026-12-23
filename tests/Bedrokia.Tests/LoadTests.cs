@@ -11,6 +11,7 @@
 
 using System.Diagnostics;
 using System.Net;
+using System.Reflection;
 using System.Security.Cryptography;
 using Bedrokia.Protocol;
 using Bedrokia.Server;
@@ -21,8 +22,8 @@ using Xunit.Abstractions;
 namespace Bedrokia.Tests;
 
 /// <summary>
-/// Load test: N players spread over a map, each moving every tick and seeing the players of the chunks around it.
-/// Prints the tick time per part. Runs only with BEDROKIA_LOAD=players (e.g. 1000): too long for every test run.
+/// Load tests: N players spread over a map, moving every tick or all receiving their chunks at once. They print the
+/// tick time per part. Run only with BEDROKIA_LOAD=players (e.g. 1000): too long for every test run.
 /// </summary>
 public class LoadTests(ITestOutputHelper output)
 {
@@ -35,12 +36,19 @@ public class LoadTests(ITestOutputHelper output)
         public void Disconnect(string reason) { }
     }
 
+    private const BindingFlags Private = BindingFlags.NonPublic | BindingFlags.Instance;
+
     [Fact]
-    public async Task Many_players_moving()
+    public Task Many_players_moving() => Run(joining: false);
+
+    [Fact]
+    public Task Many_players_receiving_chunks() => Run(joining: true);
+
+    private async Task Run(bool joining)
     {
         if (!int.TryParse(Environment.GetEnvironmentVariable("BEDROKIA_LOAD"), out var count) || count <= 0)
             return;
-        var server = new BedrokiaServer(new ServerConfig { WorldsDirectory = TestWorlds.NewDirectory(), Port = 0, OnlineMode = false, Mobs = false },
+        var server = new BedrokiaServer(new ServerConfig { WorldsDirectory = TestWorlds.NewDirectory(), Port = 0, Seed = 1, OnlineMode = false, Mobs = false },
             new Logger(LogLevel.Error, null));
         server.InitWorldForTesting();
         var world = server.World;
@@ -51,7 +59,7 @@ public class LoadTests(ITestOutputHelper output)
             chunks.Add(await world.GetChunkAsync(cx, cz));
         var random = new Random(1);
         var players = new List<(BedrockConnection Player, CountingTransport Transport)>();
-        var connections = (List<BedrockConnection>)typeof(BedrokiaServer).GetField("_connections", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(server)!;
+        var connections = (List<BedrockConnection>)typeof(BedrokiaServer).GetField("_connections", Private)!.GetValue(server)!;
         for (var i = 0; i < count; i++)
         {
             var transport = new CountingTransport();
@@ -60,9 +68,16 @@ public class LoadTests(ITestOutputHelper output)
                 Position = (random.Next(span * 16), 100 + BedrockConnection.EyeHeight, random.Next(span * 16)),
                 IsInGame = true,
             };
+            player.Codec.EnableCompression(256); // as after NetworkSettings
             server.AddPlayer(player);
             connections.Add(player); // flushed every tick, as the network connections
-            var seen = (HashSet<long>)typeof(BedrockConnection).GetField("_sentChunks", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(player)!;
+            players.Add((player, transport));
+            if (joining)
+            {
+                typeof(BedrockConnection).GetMethod("OnRequestChunkRadius", Private)!.Invoke(player, [view]);
+                continue;
+            }
+            var seen = (HashSet<long>)typeof(BedrockConnection).GetField("_sentChunks", Private)!.GetValue(player)!;
             var (pcx, pcz) = player.ChunkPosition;
             for (var cx = pcx - view; cx <= pcx + view; cx++)
             for (var cz = pcz - view; cz <= pcz + view; cz++)
@@ -70,14 +85,15 @@ public class LoadTests(ITestOutputHelper output)
                 world.LoadedChunk(cx, cz)?.Viewers.Add(player);
                 seen.Add(Bedrokia.Server.Game.World.ChunkKey(cx, cz));
             }
-            players.Add((player, transport));
         }
         server.Timings.Start();
-        var ticks = 40;
+        var ticks = joining ? 7 : 40; // 49 chunks each, 8 a tick
+        GC.Collect();
+        var allocated = GC.GetTotalAllocatedBytes(precise: true);
         var watch = Stopwatch.StartNew();
         for (var t = 0; t < ticks; t++)
         {
-            foreach (var (player, _) in players)
+            foreach (var (player, _) in joining ? [] : players)
             {
                 var (x, y, z) = player.Position;
                 var w = new BedrockWriter().Float32(0).Float32(random.NextSingle() * 360).Float32(x + random.NextSingle() * 0.4f - 0.2f).Float32(y)
@@ -92,9 +108,10 @@ public class LoadTests(ITestOutputHelper output)
             server.Tick();
         }
         watch.Stop();
+        allocated = GC.GetTotalAllocatedBytes(precise: true) - allocated;
         var sent = players.Sum(p => p.Transport.Bytes);
-        output.WriteLine($"{count} players, {ticks} ticks: {watch.Elapsed.TotalMilliseconds / ticks:F1} ms a tick (budget 50 ms), " +
-                         $"{sent / ticks / 1024.0:F0} KiB sent a tick ({sent / ticks / count} bytes a player)");
+        output.WriteLine($"{(joining ? "Chunks" : "Moving")}: {count} players, {ticks} ticks: {watch.Elapsed.TotalMilliseconds / ticks:F1} ms a tick (budget 50 ms), " +
+                         $"{sent / ticks / 1024.0:F0} KiB sent a tick ({sent / ticks / count} bytes a player), {allocated / ticks / 1024.0:F0} KiB allocated a tick");
         output.WriteLine(server.Timings.GenerateReport().Replace("§", "&"));
     }
 }
