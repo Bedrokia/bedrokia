@@ -289,6 +289,7 @@ public sealed partial class BedrockConnection
         }
 
         _lastDamageSource = source;
+        _server.Mobs.DefendMaster(this, source);
 
         if (armour)
         {
