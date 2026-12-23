@@ -1419,23 +1419,8 @@ public sealed partial class BedrockConnection
     private (List<ItemStack> Drops, int Xp) BreakDrops(BlockType current)
     {
         var held = Inventory.Held;
-        var drops = DropRules.Drops(current, held, Random.Shared);
-        var xp = 0;
-        if (Enchanting.Level(held, "silk_touch") > 0 && (drops.Count > 0 || current.Name.Contains("glass") || current.Name.Contains("ice")) && ItemStack.Of(current.Name) is { } itself)
-            drops = [itself]; // ponytail: blocks with no item form (crops, beds...) keep their normal drops
-        else
-        {
-            if (drops.Count > 0)
-                xp = BlockExperience(current.Name);
-            var fortune = Enchanting.Level(held, "fortune");
-            if (fortune > 0 && current.Name.EndsWith("_ore"))
-            {
-                var bonus = Math.Max(0, Random.Shared.Next(fortune + 2) - 1); // vanilla ore fortune: x(bonus + 1)
-                foreach (var drop in drops)
-                    drop.SetCount(drop.Count * (bonus + 1));
-            }
-        }
-        return (drops, xp);
+        var drops = DropRules.Drops(current, held, Random.Shared); // Silk Touch and Fortune included
+        return (drops, drops.Count > 0 && Enchanting.Level(held, "silk_touch") == 0 ? BlockExperience(current.Name) : 0);
     }
 
     /// <summary>

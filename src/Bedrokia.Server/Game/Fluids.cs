@@ -191,7 +191,11 @@ public sealed class Fluids(BedrokiaServer server, World world)
             var current = Depth(target);
             return current != 0 && (current >= 8 ? 0 : current) > (depth >= 8 ? 0 : depth) && depth < 8;
         }
-        return target.IsAir || !Entities.BlockPhysics.IsSolid(target) && !target.Name.EndsWith("_door") && target.Name != "minecraft:ladder";
+        // Vanilla: no collision box is not enough, signs, ladders, sugar cane... hold the water back.
+        return target.IsAir || !Entities.BlockPhysics.IsSolid(target) && !target.Name.EndsWith("_door") && !target.Name.EndsWith("_sign")
+            && !target.Name.EndsWith("_pressure_plate") && target.Name is not ("minecraft:ladder" or "minecraft:reeds" or "minecraft:kelp"
+                or "minecraft:portal" or "minecraft:end_gateway" or "minecraft:bubble_column" or "minecraft:structure_void" or "minecraft:powder_snow"
+                or "minecraft:moving_block" or "minecraft:seagrass");
     }
 
     private void Flow(int fromX, int fromY, int fromZ, int x, int y, int z, string kind, int depth, BlockType? target)

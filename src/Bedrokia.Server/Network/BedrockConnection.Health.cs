@@ -343,6 +343,7 @@ public sealed partial class BedrockConnection
             [var material, var part] => (material, part) switch
             {
                 ("leather", "helmet") => 1, ("leather", "chestplate") => 3, ("leather", "leggings") => 2, ("leather", "boots") => 1,
+                ("copper", "helmet") => 2, ("copper", "chestplate") => 4, ("copper", "leggings") => 3, ("copper", "boots") => 1,
                 ("chainmail", "helmet") => 2, ("chainmail", "chestplate") => 5, ("chainmail", "leggings") => 4, ("chainmail", "boots") => 1,
                 ("iron", "helmet") => 2, ("iron", "chestplate") => 6, ("iron", "leggings") => 5, ("iron", "boots") => 2,
                 ("golden", "helmet") => 2, ("golden", "chestplate") => 5, ("golden", "leggings") => 3, ("golden", "boots") => 1,
@@ -1053,7 +1054,7 @@ public sealed partial class BedrockConnection
         var tier = name.Split(':')[^1].Split('_')[0] switch
         {
             "wooden" or "golden" => 0,
-            "stone" => 1,
+            "stone" or "copper" => 1,
             "iron" => 2,
             "diamond" => 3,
             "netherite" => 4,

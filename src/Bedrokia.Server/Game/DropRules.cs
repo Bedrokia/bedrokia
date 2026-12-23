@@ -20,19 +20,11 @@ namespace Bedrokia.Server.Game;
 /// <remarks>ponytail: curated subset of vanilla loot tables; extend the tables when a block drops the wrong thing.</remarks>
 public static class DropRules
 {
-    /// <summary>Tool tier: 0 = any pickaxe (wood), 1 = stone, 2 = iron, 3 = diamond.</summary>
-    private static readonly FrozenDictionary<string, int> PickaxeTier = new Dictionary<string, int>
-    {
-        ["stone"] = 0, ["cobblestone"] = 0, ["deepslate"] = 0, ["cobbled_deepslate"] = 0, ["granite"] = 0, ["diorite"] = 0,
-        ["andesite"] = 0, ["sandstone"] = 0, ["red_sandstone"] = 0, ["tuff"] = 0, ["calcite"] = 0, ["netherrack"] = 0,
-        ["coal_ore"] = 0, ["deepslate_coal_ore"] = 0, ["nether_gold_ore"] = 0, ["nether_quartz_ore"] = 0, ["furnace"] = 0,
-        ["iron_ore"] = 1, ["deepslate_iron_ore"] = 1, ["copper_ore"] = 1, ["deepslate_copper_ore"] = 1,
-        ["lapis_ore"] = 1, ["deepslate_lapis_ore"] = 1, ["iron_block"] = 1, ["lapis_block"] = 1, ["copper_block"] = 1,
-        ["gold_ore"] = 2, ["deepslate_gold_ore"] = 2, ["diamond_ore"] = 2, ["deepslate_diamond_ore"] = 2,
-        ["emerald_ore"] = 2, ["deepslate_emerald_ore"] = 2, ["redstone_ore"] = 2, ["deepslate_redstone_ore"] = 2,
-        ["lit_redstone_ore"] = 2, ["lit_deepslate_redstone_ore"] = 2, ["gold_block"] = 2, ["diamond_block"] = 2,
-        ["emerald_block"] = 2, ["obsidian"] = 3, ["crying_obsidian"] = 3, ["ancient_debris"] = 3, ["netherite_block"] = 3,
-    }.ToFrozenDictionary();
+    /// <summary>
+    /// Block name → the tools that mine it faster, and the lowest tier that harvests it (0 wood and gold, 1 stone and
+    /// copper, 2 iron, 3 diamond, -1: it drops whatever breaks it).
+    /// </summary>
+    private static readonly FrozenDictionary<string, (string[] Kinds, int Tier)> Tools = LoadTools().ToFrozenDictionary();
 
     /// <summary>Block name → (item, min count, max count); an empty item means "drops nothing".</summary>
     private static readonly FrozenDictionary<string, (string Item, int Min, int Max)> Special = new Dictionary<string, (string Item, int Min, int Max)>
@@ -57,7 +49,7 @@ public static class DropRules
         ["blue_ice"] = ("", 0, 0), ["short_grass"] = ("", 0, 0), ["tall_grass"] = ("", 0, 0), ["fern"] = ("", 0, 0),
         ["large_fern"] = ("", 0, 0), ["deadbush"] = ("stick", 0, 2), ["vine"] = ("", 0, 0), ["fire"] = ("", 0, 0),
         ["water"] = ("", 0, 0), ["lava"] = ("", 0, 0), ["flowing_water"] = ("", 0, 0), ["flowing_lava"] = ("", 0, 0),
-        ["budding_amethyst"] = ("", 0, 0), ["spawner"] = ("", 0, 0), ["infested_stone"] = ("", 0, 0),
+        ["budding_amethyst"] = ("", 0, 0), ["mob_spawner"] = ("", 0, 0), ["brittle_ice"] = ("", 0, 0), ["grass_path"] = ("dirt", 1, 1), ["infested_stone"] = ("", 0, 0),
     }.ToFrozenDictionary();
 
     /// <summary>Leaves: sapling (5 %) and, for oak and dark oak, apple (0.5 %).</summary>
@@ -67,6 +59,7 @@ public static class DropRules
         ["jungle_leaves"] = "jungle_sapling", ["acacia_leaves"] = "acacia_sapling", ["dark_oak_leaves"] = "dark_oak_sapling",
         ["cherry_leaves"] = "cherry_sapling", ["mangrove_leaves"] = "", ["azalea_leaves"] = "azalea",
         ["azalea_leaves_flowered"] = "flowering_azalea", ["pale_oak_leaves"] = "pale_oak_sapling",
+        ["red_poplar_leaves"] = "poplar_sapling", ["orange_poplar_leaves"] = "poplar_sapling", ["yellow_poplar_leaves"] = "poplar_sapling",
     }.ToFrozenDictionary();
 
     /// <summary>Items dropped when <paramref name="block"/> is broken in survival with <paramref name="tool"/> held.</summary>
@@ -88,20 +81,22 @@ public static class DropRules
             return drops;
         }
 
-        if (PickaxeTier.TryGetValue(name, out var tier) && PickaxeLevel(tool) < tier)
+        if (name == "web" && ToolKind(tool) == "sword")
+        {
+            Add(drops, "string", 1);
+            return drops;
+        }
+        if (!CanHarvest(name, tool))
             return drops; // wrong or no tool: vanilla drops nothing
 
         var silkTouch = Enchanting.Level(tool, "silk_touch");
         var fortune = Enchanting.Level(tool, "fortune");
 
-        // Silk Touch takes precedence over Fortune and normal drops
-        if (silkTouch > 0)
+        // Silk Touch takes precedence over Fortune and normal drops, for the blocks that do not drop themselves.
+        if (silkTouch > 0 && SilkTouchable(name))
         {
-            if (name is not ("spawner" or "budding_amethyst" or "infested_stone" or "fire" or "water" or "flowing_water" or "lava" or "flowing_lava"))
-            {
-                Add(drops, name, 1);
-                return drops;
-            }
+            Add(drops, name.StartsWith("lit_") ? name[4..] : name, 1);
+            return drops;
         }
 
         if (LeafSaplings.TryGetValue(name, out var sapling))
@@ -181,6 +176,16 @@ public static class DropRules
         "hanging_roots", "nether_sprouts", "twisting_vines", "weeping_vines", "cave_vines",
     }.ToFrozenSet();
 
+    // What Silk Touch changes: the blocks that drop something else, or nothing. The others already drop themselves.
+    private static readonly FrozenSet<string> NoSilkTouch = new[]
+    {
+        "farmland", "dirt_path", "grass_path", "infested_stone", "lit_furnace", "redstone_wire", "fire", "soul_fire", "water", "lava", "flowing_water", "flowing_lava",
+        "budding_amethyst", "mob_spawner", "trial_spawner", "vault", "snow_layer",
+    }.ToFrozenSet();
+
+    private static bool SilkTouchable(string name) => Special.ContainsKey(name) && !NoSilkTouch.Contains(name)
+        || LeafSaplings.ContainsKey(name) || name == "gravel" || name.EndsWith("_stained_glass") || name.EndsWith("_stained_glass_pane");
+
     private static int State(BlockType block, string key) => block.States.TryGetValue(key, out var v) ? Convert.ToInt32(v) : 0;
 
     // Crops give their harvest when grown, their seed (or one crop) before.
@@ -213,7 +218,7 @@ public static class DropRules
         "standing_banner" or "wall_banner" => "banner",
         "unpowered_repeater" or "powered_repeater" => "repeater",
         "unpowered_comparator" or "powered_comparator" => "comparator",
-        "tripwire" => "string",
+        "tripwire" or "trip_wire" => "string",
         "lit_redstone_lamp" => "redstone_lamp",
         "unlit_redstone_torch" => "redstone_torch",
         "daylight_detector_inverted" => "daylight_detector",
@@ -233,37 +238,30 @@ public static class DropRules
     /// Ticks needed to break <paramref name="block"/> with <paramref name="tool"/> (0 = instant).
     /// Formula from Dragonfly (MIT) block/break_info.go: tool speed / hardness, / 30 if harvestable else / 100.
     /// </summary>
-    /// <remarks>ponytail: no enchantments, effects, underwater or airborne slowdowns.</remarks>
     public static int BreakTicks(BlockType block, ItemStack? tool)
     {
         var hardness = Hardness.GetValueOrDefault(block.Name, 1.5f);
         if (hardness <= 0)
             return 0;
         var name = block.Name.StartsWith("minecraft:") ? block.Name["minecraft:".Length..] : block.Name;
-        var canHarvest = !PickaxeTier.TryGetValue(name, out var tier) || PickaxeLevel(tool) >= tier;
-        var speed = ToolKind(tool) == EffectiveTool(name) && ToolKind(tool) != "" && canHarvest ? ToolSpeed(tool) : 1.0;
+        var kind = ToolKind(tool);
+        if (kind == "sword" && name is "bamboo" or "bamboo_sapling")
+            return 0;
+        var canHarvest = CanHarvest(name, tool);
+        var speed = kind != "" && canHarvest && Tools.TryGetValue(name, out var tools) && tools.Kinds.Contains(kind) ? ToolSpeed(kind, tool, name) : 1.0;
         if (speed > 1 && Enchanting.Level(tool, "efficiency") is var efficiency and > 0)
             speed += efficiency * efficiency + 1;
         var damage = speed / hardness / (canHarvest ? 30.0 : 100.0);
         return damage >= 1 ? 0 : (int)Math.Ceiling(1 / damage);
     }
 
-    /// <summary>The tool that mines a vanilla block fastest: pickaxe, axe, shovel, hoe, or "" for none.</summary>
+    /// <summary>The tool that mines a vanilla block fastest: pickaxe, axe, shovel, hoe, shears, sword, or "" for none.</summary>
     public static string EffectiveTool(BlockType block) =>
-        block.Name.StartsWith("minecraft:") ? EffectiveTool(block.Name["minecraft:".Length..]) : "";
+        block.Name.StartsWith("minecraft:") && Tools.TryGetValue(block.Name["minecraft:".Length..], out var tools) ? tools.Kinds[0] : "";
 
-    private static string EffectiveTool(string block) => block switch
-    {
-        _ when PickaxeTier.ContainsKey(block) || block.Contains("stone") || block.Contains("brick") || block.Contains("ore")
-               || block.Contains("deepslate") || block.Contains("terracotta") || (block.Contains("concrete") && !block.Contains("powder"))
-               || block.Contains("copper") || block is "furnace" or "anvil" or "cauldron" or "hopper" or "ice" or "packed_ice" => "pickaxe",
-        _ when block.Contains("log") || block.Contains("planks") || block.Contains("wood") || block.Contains("fence")
-               || block.Contains("door") || block is "crafting_table" or "chest" or "bookshelf" or "barrel" => "axe",
-        "dirt" or "grass_block" or "sand" or "red_sand" or "gravel" or "clay" or "snow" or "snow_layer" or "mud"
-            or "soul_sand" or "soul_soil" or "farmland" or "podzol" or "mycelium" or "coarse_dirt" or "dirt_path" => "shovel",
-        _ when block.Contains("leaves") || block is "hay_block" or "sponge" or "moss_block" => "hoe",
-        _ => "",
-    };
+    private static bool CanHarvest(string block, ItemStack? tool) =>
+        !Tools.TryGetValue(block, out var needed) || needed.Tier < 0
+        || ToolInfo(tool) is var (kind, level) && level >= needed.Tier && needed.Kinds.Contains(kind);
 
     // Custom tools (plugins): kind (pickaxe, axe, shovel, hoe, sword), harvest level (0 wood .. 3 diamond, 4 netherite) and speed.
     private static readonly Dictionary<string, (string Kind, int Level, double Speed)> CustomTools = [];
@@ -272,7 +270,7 @@ public static class DropRules
     public static void RegisterTool(string itemName, string kind, int level, double speed) => CustomTools[itemName] = (kind, level, speed);
 
     /// <summary>
-    /// What a held item is as a tool: kind (pickaxe, axe, shovel, hoe, sword, or "" for none) and harvest level
+    /// What a held item is as a tool: kind (pickaxe, axe, shovel, hoe, sword, shears, or "" for none) and harvest level
     /// (0 wood/gold, 1 stone, 2 iron, 3 diamond, 4 netherite, -1 for none). Custom tools from <see cref="RegisterTool"/>.
     /// </summary>
     public static (string Kind, int Level) ToolInfo(ItemStack? tool)
@@ -284,8 +282,8 @@ public static class DropRules
             return ("", -1);
         return (kind, tool!.Type.Name.Split(':')[1].Split('_')[0] switch
         {
-            "wooden" or "golden" => 0,
-            "stone" => 1,
+            "wooden" or "golden" or "shears" => 0,
+            "stone" or "copper" => 1,
             "iron" => 2,
             "diamond" => 3,
             "netherite" => 4,
@@ -301,20 +299,35 @@ public static class DropRules
         foreach (var kind in new[] { "pickaxe", "axe", "shovel", "hoe", "sword" })
             if (name.EndsWith("_" + kind))
                 return kind;
-        return "";
+        return name == "minecraft:shears" ? "shears" : "";
     }
 
-    private static double ToolSpeed(ItemStack? tool) => tool is not null && CustomTools.TryGetValue(tool.Type.Name, out var custom) ? custom.Speed
+    private static double ToolSpeed(string kind, ItemStack? tool, string block) =>
+        tool is not null && CustomTools.TryGetValue(tool.Type.Name, out var custom) ? custom.Speed
+        : kind is "sword" or "shears" ? block == "web" || kind == "shears" && block.Contains("leaves") ? 15 : kind == "shears" && block.Contains("wool") ? 5 : 1.5
         : tool?.Type.Name.Split(':')[1].Split('_')[0] switch
     {
         "wooden" => 2,
         "stone" => 4,
+        "copper" => 5,
         "iron" => 6,
         "diamond" => 8,
         "netherite" => 9,
         "golden" => 12,
         _ => 1,
     };
+
+    private static Dictionary<string, (string[], int)> LoadTools()
+    {
+        using var stream = typeof(DropRules).Assembly.GetManifestResourceStream("block_tools.tsv")
+                           ?? throw new InvalidOperationException("block_tools.tsv resource is missing.");
+        using var reader = new StreamReader(stream);
+        var tools = new Dictionary<string, (string[], int)>();
+        while (reader.ReadLine() is { } line)
+            if (line.Split('\t') is [var name, var kinds, var tier] && name.StartsWith("minecraft:"))
+                tools[name["minecraft:".Length..]] = (kinds.Split(' '), tier.Length == 0 ? -1 : int.Parse(tier));
+        return tools;
+    }
 
     private static Dictionary<string, float> LoadHardness()
     {
@@ -330,15 +343,4 @@ public static class DropRules
         }
         return values;
     }
-
-    private static int PickaxeLevel(ItemStack? tool) => tool is not null && CustomTools.TryGetValue(tool.Type.Name, out var custom)
-        ? custom.Kind == "pickaxe" ? custom.Level : -1
-        : tool?.Type.Name switch
-    {
-        "minecraft:wooden_pickaxe" or "minecraft:golden_pickaxe" => 0,
-        "minecraft:stone_pickaxe" => 1,
-        "minecraft:iron_pickaxe" => 2,
-        "minecraft:diamond_pickaxe" or "minecraft:netherite_pickaxe" => 3,
-        _ => -1,
-    };
 }

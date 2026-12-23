@@ -2237,6 +2237,20 @@ public static class BlockPhysics
         "minecraft:rail", "minecraft:golden_rail", "minecraft:detector_rail", "minecraft:activator_rail",
     }.ToFrozenSet();
 
+    // Every block without a collision box (buttons, signs, wire, plates, corals...), from the block data.
+    private static readonly FrozenSet<string> NoCollision = LoadNoCollision();
+
+    private static FrozenSet<string> LoadNoCollision()
+    {
+        using var reader = new StreamReader(typeof(BlockPhysics).Assembly.GetManifestResourceStream("block_physics.tsv")
+                                            ?? throw new InvalidOperationException("block_physics.tsv resource is missing."));
+        var names = new HashSet<string>();
+        while (reader.ReadLine() is { } line)
+            if (line.Split('\t') is [var name, "0", ..] && !name.EndsWith("piston_arm_collision"))
+                names.Add(name);
+        return names.ToFrozenSet();
+    }
+
     // Worked out once per block state (0 unknown, 1 no, 2 yes): it is asked millions of times (collisions, paths).
     private static byte[] _solid = [];
 
@@ -2253,7 +2267,7 @@ public static class BlockPhysics
         }
         ref var known = ref table[block.Id];
         if (known == 0)
-            known = !block.IsAir && !Passable.Contains(block.Name) && !block.Name.EndsWith("_sapling") ? (byte)2 : (byte)1;
+            known = !block.IsAir && !Passable.Contains(block.Name) && !NoCollision.Contains(block.Name) && !block.Name.EndsWith("_sapling") ? (byte)2 : (byte)1;
         return known == 2;
     }
 }

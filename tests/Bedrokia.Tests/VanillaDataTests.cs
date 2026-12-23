@@ -193,4 +193,39 @@ public class InventoryMenuTests
         Assert.Null(menu.Inventory[0]);
         Assert.Same(diamond, inventory.Ui[0]); // on the cursor
     }
+
+    [Theory]
+    [InlineData("snow_brick_stairs", "shovel", 0.5f)]
+    [InlineData("icicle", "pickaxe", 0.5f)]
+    [InlineData("calcite_slab", "pickaxe", 0.75f)]
+    [InlineData("poplar_planks", "axe", 2f)]
+    [InlineData("white_wool_slab", "shears", 0.8f)]
+    [InlineData("obsidian", "pickaxe", 35f)]
+    public void Blocks_have_their_tool_and_hardness(string name, string tool, float hardness)
+    {
+        Assert.Equal(tool, DropRules.EffectiveTool(Blocks.ByName(name)!));
+        Assert.Equal(hardness, DropRules.HardnessOf(Blocks.ByName(name)!));
+    }
+
+    [Fact]
+    public void Tools_harvest_by_tier_and_silk_touch_only_changes_what_drops_something_else()
+    {
+        string[] Dropped(string block, ItemStack? tool) => [.. DropRules.Drops(Blocks.ByName(block)!, tool, new Random(1)).Select(d => d.Type.Name)];
+        Assert.Empty(Dropped("iron_ore", ItemStack.Of("golden_pickaxe")));
+        Assert.Equal(["minecraft:raw_iron"], Dropped("iron_ore", ItemStack.Of("copper_pickaxe")));
+        Assert.Empty(Dropped("hopper", null));
+        Assert.Equal(["minecraft:string"], Dropped("web", ItemStack.Of("iron_sword")));
+        var silk = Enchanting.With(ItemStack.Of("diamond_pickaxe")!, [(16, 1)]);
+        Assert.Equal(["minecraft:redstone_ore"], Dropped("lit_redstone_ore", silk));
+        Assert.Equal(["minecraft:wheat_seeds"], Dropped("wheat", silk));
+        Assert.Equal(1, DropRules.Drops(Blocks.ByName("diamond_ore")!, silk, new Random(1)).Single().Count);
+    }
+
+    [Fact]
+    public void Blocks_without_a_collision_box_are_not_solid()
+    {
+        foreach (var name in new[] { "redstone_wire", "lever", "stone_button", "standing_sign", "nether_wart" })
+            Assert.False(Bedrokia.Server.Entities.BlockPhysics.IsSolid(Blocks.ByName(name)));
+        Assert.True(Bedrokia.Server.Entities.BlockPhysics.IsSolid(Blocks.ByName("chest")));
+    }
 }

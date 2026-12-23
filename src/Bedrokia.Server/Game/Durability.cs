@@ -21,7 +21,7 @@ public static class Durability
 {
     private static readonly Dictionary<string, int> Tiers = new()
     {
-        ["wooden"] = 59, ["stone"] = 131, ["iron"] = 250, ["golden"] = 32, ["diamond"] = 1561, ["netherite"] = 2031,
+        ["wooden"] = 59, ["stone"] = 131, ["iron"] = 250, ["golden"] = 32, ["diamond"] = 1561, ["netherite"] = 2031, ["copper"] = 190,
     };
 
     private static readonly Dictionary<string, int> Fixed = new()
@@ -34,7 +34,7 @@ public static class Durability
     // Armour: base per material x factor per piece (helmet 11, chestplate 16, leggings 15, boots 13).
     private static readonly Dictionary<string, int> ArmourMaterial = new()
     {
-        ["leather"] = 5, ["chainmail"] = 15, ["iron"] = 15, ["golden"] = 7, ["diamond"] = 33, ["netherite"] = 37,
+        ["leather"] = 5, ["chainmail"] = 15, ["iron"] = 15, ["golden"] = 7, ["diamond"] = 33, ["netherite"] = 37, ["copper"] = 11,
     };
 
     private static readonly Dictionary<string, int> ArmourPiece = new()

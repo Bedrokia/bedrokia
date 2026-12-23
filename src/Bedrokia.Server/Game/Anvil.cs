@@ -44,6 +44,8 @@ public static class Anvil
             return matName is "cobblestone" or "cobbled_deepslate" or "blackstone";
         if (targetName.StartsWith("iron_") || targetName.StartsWith("chainmail_"))
             return matName == "iron_ingot";
+        if (targetName.StartsWith("copper_"))
+            return matName == "copper_ingot";
         if (targetName.StartsWith("golden_"))
             return matName == "gold_ingot";
         if (targetName.StartsWith("diamond_"))
@@ -344,6 +346,7 @@ public static class Anvil
             ("stone", _) => with is "cobblestone" or "cobbled_deepslate" or "blackstone",
             ("iron" or "chainmail", "iron_ingot") => true,
             ("golden", "gold_ingot") => true,
+            ("copper", "copper_ingot") => true,
             ("diamond", "diamond") => true,
             ("netherite", "netherite_ingot") => true,
             ("leather", "leather") => true,
