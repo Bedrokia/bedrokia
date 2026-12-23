@@ -415,7 +415,7 @@ public static class Packets
             .VarInt32(0).Bool(false) // editor connection policy, anonymous block drops
             .String("").String(d.WorldName).String("") // level id, world name, template content identity
             .Bool(false) // trial
-            .VarInt32(0).Bool(false) // movement: rewind history size, server authoritative block breaking
+            .VarInt32(0).Bool(true) // movement: rewind history size, server authoritative block breaking (as Dragonfly)
             .Int64(d.Time)
             .VarInt32(0); // enchantment seed
 
