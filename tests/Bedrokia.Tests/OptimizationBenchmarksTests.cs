@@ -329,16 +329,14 @@ public class OptimizationBenchmarksTests(ITestOutputHelper output)
         var swGen = Stopwatch.StartNew();
         for (var i = 0; i < 5; i++)
         {
-            var (cert, key) = SIPSorcery.Net.SharpSRTP.DTLS.DtlsCertificateUtils.GenerateCertificate("bedrokia", DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddYears(1), useRSA: false);
-            var x509 = new Org.BouncyCastle.X509.X509CertificateParser().ReadCertificate(cert.GetCertificateAt(0).GetEncoded());
+            var (x509, key) = Bedrokia.Transport.NetherNet.NetherNetListener.CreateDtlsKey();
             _ = new SIPSorcery.Net.RTCCertificate2 { Certificate = x509, PrivateKey = key };
         }
         swGen.Stop();
         var msPerGen = swGen.ElapsedMilliseconds / 5.0;
 
         // Optimized: precomputed shared key and certificate
-        var (cachedCert, cachedKey) = SIPSorcery.Net.SharpSRTP.DTLS.DtlsCertificateUtils.GenerateCertificate("bedrokia", DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddYears(1), useRSA: false);
-        var cachedX509 = new Org.BouncyCastle.X509.X509CertificateParser().ReadCertificate(cachedCert.GetCertificateAt(0).GetEncoded());
+        var (cachedX509, cachedKey) = Bedrokia.Transport.NetherNet.NetherNetListener.CreateDtlsKey();
 
         var swCached = Stopwatch.StartNew();
         for (var i = 0; i < iterations; i++)
