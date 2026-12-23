@@ -213,6 +213,17 @@ public sealed class Mob(long entityId, MobKind kind, double x, double y, double 
     /// <summary>Wool colour of sheep (0 = white), random at spawn like vanilla.</summary>
     public int? Colour;
 
+    /// <summary>Look drawn at spawn (coat, breed; size of slimes), its markings and second colour (tropical fish).</summary>
+    public int? Variant { get; internal set; } = kind.Variant;
+    public int? MarkVariant { get; internal set; }
+    internal int? Colour2;
+
+    public float MaxHealth { get; internal set; } = kind.MaxHealth;
+
+    // Spawned underground: counts in the caves' cap. Ticks since it was last hurt.
+    internal bool Cave;
+    internal int CalmTicks;
+
     /// <summary>A baby: half size, no loot, grows up after 20 minutes (feeding it speeds that up).</summary>
     public bool Baby { get; internal set; }
 
@@ -254,8 +265,10 @@ public sealed class Mob(long entityId, MobKind kind, double x, double y, double 
     internal readonly HashSet<BedrockConnection> Viewers = [];
 
     private float Scale => Baby ? Kind.BabyScale : Kind.Scale;
-    public float Width => Kind.Width * Scale;
-    public float Height => Kind.Height * Scale;
+    // Slimes: the box of the kind is the large one's.
+    private float Size => Kind == MobKind.Slime || Kind == MobKind.MagmaCube ? (Variant ?? 4) / 4f : 1;
+    public float Width => Kind.Width * Size * Scale;
+    public float Height => Kind.Height * Size * Scale;
 
     // Flying mobs have no gravity: with it the client made them drop between two position updates.
     public long Flags => EntityPackets.FlagHasCollision | (Kind.Movement == MobMovement.Fly ? 0 : EntityPackets.FlagGravity) | EntityPackets.FlagBreathing
@@ -279,11 +292,12 @@ public sealed class Mob(long entityId, MobKind kind, double x, double y, double 
     };
 
     public byte[] AddPacket() =>
-        EntityPackets.AddActor(EntityId, Kind.Id, X, Y, Z, Yaw, Health, Kind.MaxHealth, (float)Kind.Speed, Kind.Width, Kind.Height, Flags, Colour,
-            variant: Kind.Variant, scale: Scale, nameTag: NameTag, leashHolder: LeashHolderId);
+        EntityPackets.AddActor(EntityId, Kind.Id, X, Y, Z, Yaw, Health, MaxHealth, (float)Kind.Speed, Kind.Width * Size, Kind.Height * Size, Flags, Colour,
+            variant: Variant, markVariant: MarkVariant, colour2: Colour2, scale: Scale, nameTag: NameTag, leashHolder: LeashHolderId);
 
     // Unscaled box: the client multiplies it by the scale.
-    internal byte[] DataPacket() => EntityPackets.SetData(EntityId, Flags, Kind.Width, Kind.Height, Colour, Scale, NameTag, LeashHolderId, variant: Kind.Variant);
+    internal byte[] DataPacket() => EntityPackets.SetData(EntityId, Flags, Kind.Width * Size, Kind.Height * Size, Colour, Scale, NameTag, LeashHolderId, variant: Variant,
+        markVariant: MarkVariant, colour2: Colour2);
 }
 
 /// <summary>A lead tied to a fence: the mobs on it stay around it.</summary>
@@ -306,13 +320,12 @@ public sealed class LeashKnot(long entityId, World world, int x, int y, int z)
 /// Animals are saved with their world (entities.json). AI rules follow Cuberite's (Apache-2.0) monster behaviour.
 /// </summary>
 /// <remarks>
-/// ponytail: light is approximated from light sources within 14 blocks (walls do not block it); no water, flying or
-/// boss AI (squids, fish, bats, ghasts, phantoms only come from spawn eggs and plugins); skeletons hit at range without
-/// arrow entities; no taming, villager trading or raids.
+/// ponytail: light is approximated from light sources within 14 blocks (walls do not block it); no
+/// villager trading, patrols or raids.
 /// </remarks>
-public sealed class MobManager(BedrokiaServer server)
+public sealed partial class MobManager(BedrokiaServer server)
 {
-    public const int ViewDistance = 80, DespawnDistance = 128, PassiveCap = 12, HostileCap = 18, WaterCap = 8, AmbientCap = 4;
+    public const int ViewDistance = 80, DespawnDistance = 128;
     private const int ActiveRange = 64, AdultAgeTicks = 24000, BreedCooldownTicks = 6000, LoveTicks = 600, AngerTicks = 600;
     private const int MaxPathNodes = 300;
 
@@ -369,7 +382,7 @@ public sealed class MobManager(BedrokiaServer server)
 
     /// <summary>A mob kept on disk or while its chunk is unloaded.</summary>
     private sealed record SavedMob(string Kind, double X, double Y, double Z, float Yaw, float Health, int? Colour, bool Baby, int Age, bool Sheared,
-        string? NameTag = null);
+        string? NameTag = null, int? Variant = null, int? Mark = null, int? Colour2 = null, float MaxHealth = 0);
 
     public IReadOnlyList<Mob> All => _mobs;
 
@@ -388,8 +401,7 @@ public sealed class MobManager(BedrokiaServer server)
             EggTicks = 6000 + _random.Next(6000),
             AmbientTicks = 160 + _random.Next(320),
         };
-        if (kind == MobKind.Sheep)
-            mob.Colour = _random.Next(100) switch { < 5 => 15, < 10 => 7, < 15 => 8, < 18 => 12, 18 => 6, _ => 0 };
+        Dress(mob);
 
         var spawnEvent = new EntitySpawnEvent(mob, x, y, z);
         if (!server.Events.OnEntitySpawn(spawnEvent))
@@ -421,15 +433,20 @@ public sealed class MobManager(BedrokiaServer server)
             if (allPlayers[i].IsInGame)
                 _playerScratch.Add(allPlayers[i]);
 
-        // Spawning once a second per player, spread over the second's 20 ticks (all at once made a lag spike).
-        foreach (var world in server.Worlds)
-        {
-            if (tick % 20 == 0)
+        if (tick % 20 == 0)
+            foreach (var world in server.Worlds)
                 Wake(world);
-            var here = _playerScratch.Where(p => p.World == world && (p.EntityId + tick) % 20 == 0).ToList();
-            if (here.Count > 0)
-                SpawnAround(world, here);
-        }
+        // Vanilla: 11 chances in 2000 a tick for each chunk, about one try every 6 ticks around a player.
+        foreach (var player in _playerScratch)
+            if ((player.EntityId + tick) % 6 == 0)
+            {
+                TrySpawnNaturally(player.World, player);
+                // Phantoms: at night after three days, above a player under the open sky.
+                if (server.Config.SpawnMonsters && server.Config.Difficulty != Difficulty.Peaceful && player.World.Dimension == 0
+                    && player.World.Time >= 72000 && !Daylight(player.World) && _random.Next(200) == 0
+                    && _mobs.Count(m => m.Kind == MobKind.Phantom && m.World == player.World && Distance2(m, player) < CapRange * CapRange) < 3)
+                    TrySpawnPhantoms(player.World, player);
+            }
 
         _mobScratch.Clear();
         _mobScratch.AddRange(_mobs);
@@ -467,7 +484,7 @@ public sealed class MobManager(BedrokiaServer server)
 
             // Vanilla despawning: monsters far from every player go away, at once beyond 128 blocks, randomly beyond 32.
             if (!mob.Persistent && mob.NameTag is null && playersHere > 0
-                && (nearestDist2 > DespawnDistance * DespawnDistance || nearestDist2 > 32 * 32 && _random.Next(800) == 0))
+                && (nearestDist2 > DespawnDistance * DespawnDistance || IsFish(mob.Kind) && nearestDist2 > FishDespawn * FishDespawn || nearestDist2 > 32 * 32 && mob.CalmTicks > 600 && _random.Next(800) == 0))
             {
                 Remove(mob, EntityDespawnReason.Distance);
                 continue;
@@ -479,6 +496,7 @@ public sealed class MobManager(BedrokiaServer server)
                 continue;
             }
 
+            mob.CalmTicks++;
             var active = nearestDist2 <= ActiveRange * ActiveRange;
             if (mob.Rider is { } rider && (!rider.IsInGame || rider.Dead || rider.World != world || rider.Riding != mob))
                 mob.Rider = null;
@@ -512,191 +530,12 @@ public sealed class MobManager(BedrokiaServer server)
 
     // --- Spawning ---
 
-    private void SpawnAround(World world, List<BedrockConnection> players)
-    {
-        var config = server.Config;
-        var overworld = world.Dimension == 0;
-        var time = world.Time % 24000;
-        var night = overworld && time is > 13000 and < 23000;
-        foreach (var player in players)
-        {
-            int passive = 0, hostile = 0, water = 0, ambient = 0, phantoms = 0;
-            foreach (var m in _mobs)
-            {
-                if (m.World != world || Distance2(m, player) >= ActiveRange * ActiveRange)
-                    continue;
-                if (m.Kind.Hostile)
-                    hostile++;
-                else if (m.Kind == MobKind.Bat)
-                    ambient++;
-                else if (m.Kind.Movement == MobMovement.Swim)
-                    water++;
-                else
-                    passive++;
-                if (m.Kind == MobKind.Phantom)
-                    phantoms++;
-            }
-            if (overworld && config.SpawnAnimals && passive < PassiveCap && _random.Next(4) == 0)
-                TrySpawnAnimals(world, player);
-            if (overworld && config.SpawnAnimals && water < WaterCap && _random.Next(2) == 0)
-                TrySpawnWater(world, player);
-            if (overworld && config.SpawnAnimals && ambient < AmbientCap && _random.Next(4) == 0)
-                TrySpawnBat(world, player);
-            if (config.SpawnMonsters && config.Difficulty != Difficulty.Peaceful && hostile < HostileCap)
-            {
-                TrySpawnMonsters(world, player, night);
-                // Phantoms: at night after three days, above a player under the open sky.
-                if (night && world.Time >= 72000 && phantoms < 3 && _random.Next(60) == 0)
-                    TrySpawnPhantoms(world, player);
-            }
-        }
-    }
-
-    private (int X, int Z) RandomColumn(BedrockConnection player)
-    {
-        var angle = _random.NextDouble() * Math.PI * 2;
-        var radius = 24 + _random.Next(24);
-        return ((int)Math.Floor(player.Position.X + Math.Cos(angle) * radius), (int)Math.Floor(player.Position.Z + Math.Sin(angle) * radius));
-    }
-
     private static VanillaBiome? BiomeAt(World world, int x, int z) =>
         world.LoadedChunk(x >> 4, z >> 4) is { } chunk && VanillaBiomes.ById.TryGetValue(chunk.GetBiome(x & 15, z & 15), out var biome)
             ? biome
             : null;
 
     private static bool Tagged(VanillaBiome? biome, string tag) => biome is not null && biome.Tags.Contains(tag);
-
-    private T? Pick<T>(IReadOnlyList<(T Value, int Weight)> table) where T : class
-    {
-        var total = table.Sum(e => e.Weight);
-        if (total <= 0)
-            return null;
-        var roll = _random.Next(total);
-        foreach (var (value, weight) in table)
-        {
-            if (roll < weight)
-                return value;
-            roll -= weight;
-        }
-        return null;
-    }
-
-    private void TrySpawnAnimals(World world, BedrockConnection player)
-    {
-        var (x, z) = RandomColumn(player);
-        var biome = BiomeAt(world, x, z);
-        var table = AnimalsOf(biome);
-        if (Pick(table) is not { } kind)
-            return;
-        var group = kind == MobKind.PolarBear ? 1 : 2 + _random.Next(3);
-        for (var i = 0; i < group; i++)
-        {
-            int sx = x + _random.Next(5) - 2, sz = z + _random.Next(5) - 2;
-            if (Surface(world, sx, sz, (int)player.Position.Y) is not { } ground)
-                return;
-            var below = world.GetBlock(sx, ground - 1, sz);
-            if (below is null || !AnimalGround(below, biome) || !SkyAccess(world, sx, ground, sz))
-                return;
-            Spawn(kind, sx + 0.5, ground, sz + 0.5, world);
-        }
-    }
-
-    private static bool AnimalGround(BlockType block, VanillaBiome? biome) =>
-        block == Blocks.GrassBlock
-        || Tagged(biome, "desert") && block == Blocks.Sand
-        || (Tagged(biome, "frozen") || Tagged(biome, "ice")) && block.Name is "minecraft:snow" or "minecraft:snow_layer"
-        || Tagged(biome, "mooshroom_island") && block.Name == "minecraft:mycelium";
-
-    private static List<(MobKind, int)> AnimalsOf(VanillaBiome? biome)
-    {
-        if (biome is null)
-            return [];
-        if (Tagged(biome, "mooshroom_island"))
-            return [(MobKind.Mooshroom, 8)];
-        if (Tagged(biome, "frozen") || Tagged(biome, "ice"))
-            return [(MobKind.Rabbit, 10), (MobKind.Fox, Tagged(biome, "spawns_snow_foxes") ? 6 : 0), (MobKind.PolarBear, 1)];
-        if (Tagged(biome, "desert"))
-            return [(MobKind.Rabbit, 4)];
-        if (!Tagged(biome, "animal"))
-            return [];
-        List<(MobKind, int)> table = [(MobKind.Sheep, 12), (MobKind.Pig, 10), (MobKind.Chicken, 10), (MobKind.Cow, 8)];
-        if (Tagged(biome, "plains"))
-            table.AddRange([(MobKind.Horse, 5), (MobKind.Donkey, 1)]);
-        if (Tagged(biome, "savanna"))
-            table.AddRange([(MobKind.Horse, 1), (MobKind.Donkey, 1), (MobKind.Llama, 2)]);
-        if (Tagged(biome, "taiga"))
-            table.AddRange([(MobKind.Wolf, 8), (MobKind.Fox, 8), (MobKind.Rabbit, 4)]);
-        else if (Tagged(biome, "forest"))
-            table.AddRange([(MobKind.Wolf, 4), (MobKind.Rabbit, 2)]);
-        if (Tagged(biome, "extreme_hills") || Tagged(biome, "mountain"))
-            table.AddRange([(MobKind.Llama, 5), (MobKind.Goat, 5)]);
-        if (Tagged(biome, "jungle"))
-            table.AddRange([(MobKind.Ocelot, 2), (MobKind.Panda, 1)]);
-        if (Tagged(biome, "swamp"))
-            table.Add((MobKind.Frog, 10));
-        return table;
-    }
-
-    private static List<(MobKind, int)> MonstersOf(VanillaBiome? biome, bool nether)
-    {
-        if (nether)
-        {
-            if (Tagged(biome, "crimson_forest"))
-                return [(MobKind.Piglin, 5), (MobKind.Hoglin, 9), (MobKind.ZombiePigman, 1)];
-            if (Tagged(biome, "warped_forest"))
-                return [(MobKind.Enderman, 1)];
-            if (Tagged(biome, "soulsand_valley"))
-                return [(MobKind.Skeleton, 2)];
-            if (Tagged(biome, "basalt_deltas"))
-                return [(MobKind.MagmaCube, 100)];
-            return [(MobKind.ZombiePigman, 100), (MobKind.Piglin, 15), (MobKind.MagmaCube, 2), (MobKind.Enderman, 1)];
-        }
-        if (Tagged(biome, "mooshroom_island"))
-            return [];
-        var desert = Tagged(biome, "desert");
-        var frozen = Tagged(biome, "frozen") || Tagged(biome, "ice");
-        List<(MobKind, int)> table =
-        [
-            (desert ? MobKind.Husk : MobKind.Zombie, 95), (MobKind.ZombieVillager, 5),
-            (frozen ? MobKind.Stray : MobKind.Skeleton, 100), (MobKind.Creeper, 100), (MobKind.Spider, 100),
-            (MobKind.Enderman, 10), (MobKind.Witch, 5),
-        ];
-        if (Tagged(biome, "swamp"))
-            table.Add((MobKind.Slime, 20));
-        return table;
-    }
-
-    private void TrySpawnMonsters(World world, BedrockConnection player, bool night)
-    {
-        var nether = world.Dimension == 1;
-        var (x, z) = RandomColumn(player);
-        var biome = BiomeAt(world, x, z);
-        if (nether && Tagged(biome, "spawn_ghast") && _random.Next(20) == 0)
-        {
-            TrySpawnGhast(world, player, x, z);
-            return;
-        }
-        if (!nether && (Tagged(biome, "ocean") || Tagged(biome, "river")) && _random.Next(Tagged(biome, "river") ? 2 : 4) == 0)
-        {
-            TrySpawnDrowned(world, player, x, z, night);
-            return;
-        }
-        if (Pick(MonstersOf(biome, nether)) is not { } kind)
-            return;
-        var feet = (int)Math.Floor(player.Position.Y - BedrockConnection.EyeHeight);
-        var height = (int)Math.Ceiling(kind.Height);
-        var group = kind == MobKind.Witch ? 1 : 1 + _random.Next(4);
-        for (var i = 0; i < group; i++)
-        {
-            int sx = x + _random.Next(5) - 2, sz = z + _random.Next(5) - 2;
-            // Caves too: a random height around the player, then down to the first floor.
-            if (FindFloor(world, sx, feet + _random.Next(-16, 17), sz, 16, height) is not { } y)
-                continue;
-            if (!MonsterGround(world.GetBlock(sx, y - 1, sz)) || !Dark(world, sx, y, sz, night, nether))
-                continue;
-            Spawn(kind, sx + 0.5, y, sz + 0.5, world);
-        }
-    }
 
     private static bool MonsterGround(BlockType? block) =>
         BlockPhysics.IsSolid(block) && !block!.Name.Contains("glass") && !block.Name.Contains("leaves") && !block.Name.Contains("slab")
@@ -753,22 +592,6 @@ public sealed class MobManager(BedrokiaServer server)
         return null;
     }
 
-    // First free spot (two air blocks over a solid one) scanning down from above the player's height.
-    private static int? Surface(World world, int x, int z, int aroundY)
-    {
-        for (var y = Math.Min(aroundY + 40, Chunk.MaxY - 2); y > Math.Max(aroundY - 40, Chunk.MinY); y--)
-        {
-            var block = world.GetBlock(x, y, z);
-            if (block is null)
-                return null;
-            if (Fluids.IsLiquid(block))
-                return null;
-            if (BlockPhysics.IsSolid(block))
-                return BlockPhysics.IsSolid(world.GetBlock(x, y + 1, z)) || BlockPhysics.IsSolid(world.GetBlock(x, y + 2, z)) ? null : y + 1;
-        }
-        return null;
-    }
-
     // --- Life: growing up, love, anger, eggs, wool ---
 
     private void Live(Mob mob, long tick)
@@ -780,7 +603,7 @@ public sealed class MobManager(BedrokiaServer server)
         var changed = false;
         if (mob.Baby)
         {
-            if (++mob.AgeTicks >= 0)
+            if (!mob.Kind.Hostile && ++mob.AgeTicks >= 0)
             {
                 mob.Baby = false;
                 mob.AgeTicks = 0;
@@ -870,9 +693,9 @@ public sealed class MobManager(BedrokiaServer server)
         }
 
         // A hurt witch now and then drinks a potion of healing (vanilla: 5 % a tick, here about every 10 s).
-        if (mob.Kind == MobKind.Witch && mob.Health < mob.Kind.MaxHealth && _random.Next(200) == 0)
+        if (mob.Kind == MobKind.Witch && mob.Health < mob.MaxHealth && _random.Next(200) == 0)
         {
-            mob.Health = Math.Min(mob.Kind.MaxHealth, mob.Health + 4);
+            mob.Health = Math.Min(mob.MaxHealth, mob.Health + 4);
             server.PlaySound("mob.witch.drink", mob.X, mob.Y, mob.Z, mob.World);
         }
         var target = Target(mob, player, distance, day);
@@ -1513,59 +1336,6 @@ public sealed class MobManager(BedrokiaServer server)
 
     // --- Spawning of water, flying and Nether mobs ---
 
-    private void TrySpawnWater(World world, BedrockConnection player)
-    {
-        var (x, z) = RandomColumn(player);
-        var biome = BiomeAt(world, x, z);
-        var feet = (int)Math.Floor(player.Position.Y - BedrockConnection.EyeHeight);
-        // A water block: under the surface around the player's height, or in an underground lake.
-        int? found = null;
-        for (var y = Math.Min(feet + 12, Chunk.MaxY - 2); y > Math.Max(feet - 24, Chunk.MinY + 1) && found is null; y--)
-            if (WaterAt(world, x, y, z) && WaterAt(world, x, y + 1, z))
-                found = y - _random.Next(3);
-        if (found is not { } wy || !WaterAt(world, x, wy, z))
-            return;
-
-        List<(MobKind, int)> table;
-        if (wy < 30 && !SkyAccess(world, x, wy + 1, z))
-            table = [(MobKind.SquidGlow, 10)]; // glow squids live in dark underground water
-        else if (Tagged(biome, "ocean"))
-        {
-            var warm = Tagged(biome, "warm") || Tagged(biome, "lukewarm");
-            var cold = Tagged(biome, "cold") || Tagged(biome, "frozen");
-            table = warm
-                ? [(MobKind.TropicalFish, 25), (MobKind.Pufferfish, 3), (MobKind.Dolphin, 2)]
-                : cold
-                    ? [(MobKind.Salmon, 15), (MobKind.Cod, 5), (MobKind.Squid, 3)]
-                    : [(MobKind.Cod, 10), (MobKind.Squid, 4), (MobKind.Dolphin, 1)];
-        }
-        else if (Tagged(biome, "river"))
-            table = [(MobKind.Salmon, 5), (MobKind.Squid, 2)];
-        else
-            return;
-        if (Pick(table) is not { } kind)
-            return;
-        var group = kind == MobKind.Dolphin ? 1 + _random.Next(2) : 2 + _random.Next(3);
-        for (var i = 0; i < group; i++)
-        {
-            int sx = x + _random.Next(5) - 2, sz = z + _random.Next(5) - 2;
-            if (WaterAt(world, sx, wy, sz) && WaterAt(world, sx, wy + Math.Ceiling(kind.Height), sz))
-                Spawn(kind, sx + 0.5, wy, sz + 0.5, world);
-        }
-    }
-
-    private void TrySpawnBat(World world, BedrockConnection player)
-    {
-        var (x, z) = RandomColumn(player);
-        var y = (int)Math.Floor(player.Position.Y) + _random.Next(-16, 9);
-        if (y >= 63 || world.GetBlock(x, y, z) is not { IsAir: true } || world.GetBlock(x, y + 1, z) is not { IsAir: true })
-            return; // bats live in caves, below sea level
-        if (SkyAccess(world, x, y, z) || !Dark(world, x, y, z, night: true, nether: false))
-            return;
-        for (var i = 0; i < 1 + _random.Next(2); i++)
-            Spawn(MobKind.Bat, x + 0.5, y, z + 0.5, world);
-    }
-
     private void TrySpawnPhantoms(World world, BedrockConnection player)
     {
         var (px, py, pz) = player.Position;
@@ -1574,33 +1344,6 @@ public sealed class MobManager(BedrokiaServer server)
         var height = py + 20 + _random.Next(15);
         for (var i = 0; i < 1 + _random.Next(3); i++)
             Spawn(MobKind.Phantom, px + _random.Next(-4, 5), Math.Min(height, Chunk.MaxY - 2), pz + _random.Next(-4, 5), world);
-    }
-
-    // Ghasts need room: open air all around the spot.
-    private void TrySpawnGhast(World world, BedrockConnection player, int x, int z)
-    {
-        var y = 20 + _random.Next(90);
-        for (var dx = -2; dx <= 2; dx += 2)
-        for (var dy = 0; dy <= 4; dy += 2)
-        for (var dz = -2; dz <= 2; dz += 2)
-            if (world.GetBlock(x + dx, y + dy, z + dz) is not { IsAir: true })
-                return;
-        if (_mobs.Count(m => m.Kind == MobKind.Ghast && m.World == world && Distance2(m, player) < ActiveRange * ActiveRange) < 2)
-            Spawn(MobKind.Ghast, x + 0.5, y, z + 0.5, world);
-    }
-
-    private void TrySpawnDrowned(World world, BedrockConnection player, int x, int z, bool night)
-    {
-        var feet = (int)Math.Floor(player.Position.Y - BedrockConnection.EyeHeight);
-        for (var y = Math.Min(feet + 8, Chunk.MaxY - 3); y > Math.Max(feet - 24, Chunk.MinY + 1); y--)
-        {
-            // Two blocks of water over a floor, in the dark (at night or deep enough to be out of the sun).
-            if (!BlockPhysics.IsSolid(world.GetBlock(x, y - 1, z)) || !WaterAt(world, x, y, z) || !WaterAt(world, x, y + 1, z))
-                continue;
-            if (Dark(world, x, y, z, night, nether: false) || !night && !SkyAccess(world, x, y + 2, z))
-                Spawn(MobKind.Drowned, x + 0.5, y, z + 0.5, world);
-            return;
-        }
     }
 
     // --- Breeding and interactions ---
@@ -1733,6 +1476,7 @@ public sealed class MobManager(BedrokiaServer server)
         }
         if (!Eats(mob.Kind, held))
             return false;
+        mob.Persistent = true; // fed: it stays in the world
         if (mob.Baby)
             mob.AgeTicks = Math.Min(0, mob.AgeTicks + AdultAgeTicks / 10);
         else if (mob.AgeTicks > 0 || mob.LoveTicks > 0)
@@ -1901,6 +1645,7 @@ public sealed class MobManager(BedrokiaServer server)
 
         mob.Health -= amount;
         mob.HurtTicks = 10;
+        mob.CalmTicks = 0;
         Broadcast(mob, EntityPackets.Event(mob.EntityId, EntityPackets.EventHurt));
         if (from is { } fromPos)
         {
@@ -2050,7 +1795,8 @@ public sealed class MobManager(BedrokiaServer server)
     private List<SavedMob> Dormant(World world) =>
         _dormant.TryGetValue(world, out var list) ? list : _dormant[world] = [];
 
-    private static SavedMob Snapshot(Mob m) => new(m.Kind.Id, m.X, m.Y, m.Z, m.Yaw, m.Health, m.Colour, m.Baby, m.AgeTicks, m.Sheared, m.NameTag);
+    private static SavedMob Snapshot(Mob m) => new(m.Kind.Id, m.X, m.Y, m.Z, m.Yaw, m.Health, m.Colour, m.Baby, m.AgeTicks, m.Sheared, m.NameTag,
+        m.Variant, m.MarkVariant, m.Colour2, m.MaxHealth);
 
     // Out of the simulation: persistent mobs wait on the side (and in entities.json), the others are gone.
     private void Sleep(Mob mob)
@@ -2075,6 +1821,7 @@ public sealed class MobManager(BedrokiaServer server)
             {
                 World = world, Yaw = s.Yaw, Health = s.Health, Colour = s.Colour, Baby = s.Baby, AgeTicks = s.Age, Sheared = s.Sheared, NameTag = s.NameTag,
                 Persistent = true, EggTicks = 6000 + _random.Next(6000),
+                Variant = s.Variant ?? ByFullId[s.Kind].Variant, MarkVariant = s.Mark, Colour2 = s.Colour2, MaxHealth = s.MaxHealth > 0 ? s.MaxHealth : ByFullId[s.Kind].MaxHealth,
             });
         }
     }
