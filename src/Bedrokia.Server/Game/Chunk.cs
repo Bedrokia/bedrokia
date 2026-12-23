@@ -31,6 +31,7 @@ public sealed class Chunk
 
     private readonly ushort[]?[] _sections = new ushort[Sections][];
     private readonly byte[]?[] _subChunkCache = new byte[Sections][];
+    private readonly bool?[] _lit = new bool?[Sections]; // null: not looked at since the last change
     private readonly byte[] _biomes = new byte[256];
     private byte[]? _networkPayload;
     private byte[]? _networkBatch;
@@ -107,6 +108,23 @@ public sealed class Chunk
     /// <summary>True when section <paramref name="index"/> (0 = the bottom one) holds nothing but air.</summary>
     internal bool SectionEmpty(int index) => _sections[index] is null;
 
+    /// <summary>True when a block of section <paramref name="index"/> gives light (<paramref name="light"/>: light level by block id).</summary>
+    internal bool HasLight(int index, byte[] light)
+    {
+        if (_lit[index] is { } known)
+            return known;
+        var lit = false;
+        if (_sections[index] is { } section)
+            foreach (var id in section)
+                if (light[id] > 0)
+                {
+                    lit = true;
+                    break;
+                }
+        _lit[index] = lit;
+        return lit;
+    }
+
     /// <summary>
     /// The highest non-air block of column (x, z) at or below <paramref name="below"/> and its height; air when none.
     /// Empty sections are skipped whole: cheap enough to draw a map.
@@ -138,6 +156,7 @@ public sealed class Chunk
             section = new ushort[4096];
         }
         section[Index(x, y, z)] = block.Id;
+        _lit[sectionIdx] = null;
         _subChunkCache[sectionIdx] = null;
         _networkPayload = null;
         _networkBatch = null;

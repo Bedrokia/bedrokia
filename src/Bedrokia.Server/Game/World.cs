@@ -322,14 +322,13 @@ public sealed class World
 
     /// <summary>
     /// Saves the changed chunks and level.json; the files are written in the background, or before returning with
-    /// <paramref name="wait"/> (server stop). A failed background write is thrown by the next save, and its chunks
-    /// are saved again.
+    /// <paramref name="wait"/> (server stop). A failed background write is thrown by the next save, once that one is
+    /// under way, and its chunks are saved again.
     /// </summary>
     /// <exception cref="IOException">The last background write failed.</exception>
     public int Save(bool wait = true)
     {
-        if (Interlocked.Exchange(ref _writeError, null) is { } error)
-            throw new IOException(error.Message, error);
+        var error = Interlocked.Exchange(ref _writeError, null);
         var files = new List<(string Path, byte[] Data, Chunk? Chunk)>();
         foreach (var (key, lazy) in _chunks)
         {
@@ -343,6 +342,28 @@ public sealed class World
             chunk.Dirty = false;
         }
         files.Add((LevelFile, LevelBytes(), null));
+        Write(files);
+        if (wait)
+        {
+            FinishWrites();
+            error = Interlocked.Exchange(ref _writeError, null) ?? error;
+        }
+        if (error is not null)
+            throw new IOException(error.Message, error);
+        return files.Count - 1;
+    }
+
+    /// <summary>
+    /// Writes a file of this world in the background, after the writes already asked for; with
+    /// <paramref name="replaceOnly"/>, only if the file exists. Game thread.
+    /// </summary>
+    internal void WriteLater(string path, byte[] data, bool replaceOnly = false) => Write([(path, data, null)], replaceOnly);
+
+    /// <summary>Waits for the background writes.</summary>
+    internal void FinishWrites() => _writes.GetAwaiter().GetResult();
+
+    private void Write(List<(string Path, byte[] Data, Chunk? Chunk)> files, bool replaceOnly = false)
+    {
         var previous = _writes;
         _writes = Task.Run(async () =>
         {
@@ -351,7 +372,8 @@ public sealed class World
             {
                 try
                 {
-                    WriteAtomically(path, data);
+                    if (!replaceOnly || File.Exists(path))
+                        WriteAtomically(path, data);
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
@@ -361,13 +383,6 @@ public sealed class World
                 }
             }
         });
-        if (wait)
-        {
-            _writes.GetAwaiter().GetResult();
-            if (Interlocked.Exchange(ref _writeError, null) is { } failed)
-                throw new IOException(failed.Message, failed);
-        }
-        return files.Count - 1;
     }
 
     /// <summary>Drops clean chunks nobody is near, to bound memory.</summary>

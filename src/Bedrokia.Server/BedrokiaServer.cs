@@ -474,23 +474,29 @@ public sealed partial class BedrokiaServer
 
     private void SaveWorld(bool wait = false)
     {
+        foreach (var world in Worlds)
+        {
+            try
+            {
+                Mobs.Save(world); // before the chunks: their save waits for the writes when asked to
+                Vehicles.Save(world);
+                if (world.Save(wait) is > 0 and var saved)
+                    Logger.Debug($"Saved {saved} chunk(s).");
+            }
+            catch (IOException e)
+            {
+                Logger.Error($"Could not save the world: {e.Message}");
+            }
+        }
         try
         {
-            var saved = Worlds.Sum(w => w.Save(wait));
             Maps.Save();
-            foreach (var world in Worlds)
-            {
-                Mobs.Save(world);
-                Vehicles.Save(world);
-            }
             foreach (var player in _players.Where(p => p.IsInGame))
                 player.Snapshot().Write(player.Info!.Uuid);
-            if (saved > 0)
-                Logger.Debug($"Saved {saved} chunk(s).");
         }
         catch (IOException e)
         {
-            Logger.Error($"Could not save the world: {e.Message}");
+            Logger.Error($"Could not save the maps and players: {e.Message}");
         }
     }
 

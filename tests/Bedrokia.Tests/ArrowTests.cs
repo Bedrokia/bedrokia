@@ -50,6 +50,22 @@ public sealed class ArrowTests
     }
 
     [Fact]
+    public void Only_the_players_near_a_projectile_get_it()
+    {
+        var (server, player) = Arena();
+        var far = new BedrockConnection(server, new FakeTransport(), 101) { Position = (500, Floor + BedrockConnection.EyeHeight, 2.5f), IsInGame = true };
+        server.AddPlayer(far);
+        var arrow = server.Projectiles.Spawn(ProjectileManager.Arrow, server.World, new Vector3(8, Floor + 1, 8), new Vector3(0, -1, 0));
+        Assert.Same(player, Assert.Single(arrow.Viewers));
+
+        Fly(server, 5); // stuck in the floor: who comes later sees it too, who leaves no longer
+        Assert.NotNull(arrow.StuckIn);
+        (far.Position, player.Position) = (player.Position, far.Position);
+        Fly(server, 10);
+        Assert.Same(far, Assert.Single(arrow.Viewers));
+    }
+
+    [Fact]
     public void An_arrow_sticks_in_a_wall_is_picked_up_and_falls_with_its_block()
     {
         var (server, player) = Arena();

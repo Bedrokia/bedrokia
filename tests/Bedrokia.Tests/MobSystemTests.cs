@@ -131,6 +131,7 @@ public class MobSystemTests
         Run(server, 1);
         Assert.Empty(server.Mobs.All);
         server.Mobs.Save(server.World);
+        server.World.FinishWrites();
         Assert.Contains("minecraft:cow", File.ReadAllText(Path.Combine(server.World.Folder, "entities.json")));
 
         server.Config.Mobs = true;
@@ -164,6 +165,11 @@ public class MobSystemTests
         Assert.True(Dark(server.World, 8, Floor, 8, night: false, nether));
         server.World.SetBlock(10, Floor, 8, Blocks.ByName("torch")!);
         Assert.False(Dark(server.World, 8, Floor, 8, night: false, nether));
+        server.World.SetBlock(10, Floor, 8, Blocks.Air); // taken away: dark again
+        Assert.True(Dark(server.World, 8, Floor, 8, night: false, nether));
+        server.World.SetBlock(8, Floor - 10, 8, Blocks.ByName("torch")!); // from the section below: 14 - 10 blocks
+        Assert.False(Dark(server.World, 8, Floor, 8, night: false, nether));
+        Assert.True(Dark(server.World, 12, Floor, 8, night: false, nether)); // 14 - 14: nothing left
     }
 
     [Fact]

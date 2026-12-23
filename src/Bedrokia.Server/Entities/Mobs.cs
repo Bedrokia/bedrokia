@@ -412,6 +412,21 @@ public sealed partial class MobManager(BedrokiaServer server)
         ["minecraft:copper_torch"] = 14, ["minecraft:enchanting_table"] = 7, ["minecraft:ender_chest"] = 7,
     }.ToFrozenDictionary();
 
+    // The same by block id, made again when plugins have added blocks.
+    private static byte[] _lightById = [];
+
+    private static byte[] LightById()
+    {
+        if (_lightById.Length != Blocks.Count)
+        {
+            var light = new byte[Blocks.Count];
+            for (var id = 0; id < light.Length; id++)
+                light[id] = (byte)Emission.GetValueOrDefault(Blocks.ById((ushort)id).Name);
+            _lightById = light;
+        }
+        return _lightById;
+    }
+
     /// <summary>A mob kept on disk or while its chunk is unloaded.</summary>
     private sealed record SavedMob(string Kind, double X, double Y, double Z, float Yaw, float Health, int? Colour, bool Baby, int Age, bool Sheared,
         string? NameTag = null, int? Variant = null, int? Mark = null, int? Colour2 = null, float MaxHealth = 0,
@@ -587,18 +602,24 @@ public sealed partial class MobManager(BedrokiaServer server)
         if (!nether && !night && SkyAccess(world, x, y, z))
             return false;
         var maxLight = nether ? 11 : 0;
-        const int reach = 14;
+        var light = LightById();
+        var reach = 14 - maxLight; // a level of 15 fades below it further
         for (var dx = -reach; dx <= reach; dx++)
-        for (var dy = -reach + Math.Abs(dx); dy <= reach - Math.Abs(dx); dy++)
+        for (var dz = -reach + Math.Abs(dx); dz <= reach - Math.Abs(dx); dz++)
         {
-            var left = reach - Math.Abs(dx) - Math.Abs(dy);
-            for (var dz = -left; dz <= left; dz++)
+            if (world.LoadedChunk((x + dx) >> 4, (z + dz) >> 4) is not { } chunk)
+                continue;
+            var left = reach - Math.Abs(dx) - Math.Abs(dz);
+            int by = Math.Max(y - left, Chunk.MinY), top = Math.Min(y + left, Chunk.MaxY);
+            while (by <= top)
             {
-                if (world.GetBlock(x + dx, y + dy, z + dz) is not { } block || block.IsAir
-                    || !Emission.TryGetValue(block.Name, out var emitted))
-                    continue;
-                if (emitted - Math.Abs(dx) - Math.Abs(dy) - Math.Abs(dz) > maxLight)
-                    return false;
+                var section = (by - Chunk.MinY) >> 4;
+                var end = Math.Min(top, Chunk.MinY + section * 16 + 15);
+                if (chunk.HasLight(section, light)) // most have none: skipped whole
+                    for (; by <= end; by++)
+                        if (light[chunk.GetBlock((x + dx) & 15, by, (z + dz) & 15).Id] - Math.Abs(dx) - Math.Abs(by - y) - Math.Abs(dz) > maxLight)
+                            return false;
+                by = end + 1;
             }
         }
         return true;
@@ -1898,6 +1919,7 @@ public sealed partial class MobManager(BedrokiaServer server)
     public void Load(World world)
     {
         var path = Path.Combine(world.Folder, "entities.json");
+        world.FinishWrites();
         if (!File.Exists(path))
             return;
         try
@@ -1912,16 +1934,11 @@ public sealed partial class MobManager(BedrokiaServer server)
         }
     }
 
-    /// <summary>Writes the persistent mobs of <paramref name="world"/> (in loaded chunks or not) to entities.json.</summary>
+    /// <summary>Writes the persistent mobs of <paramref name="world"/> (in loaded chunks or not) to entities.json, in the background.</summary>
     public void Save(World world)
     {
         var mobs = _mobs.Where(m => m.World == world && m.Persistent && !m.Dead).Select(Snapshot).Concat(Dormant(world)).ToList();
-        var path = Path.Combine(world.Folder, "entities.json");
-        if (mobs.Count == 0 && !File.Exists(path))
-            return;
-        var temp = path + ".tmp";
-        File.WriteAllBytes(temp, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(mobs));
-        File.Move(temp, path, overwrite: true);
+        world.WriteLater(Path.Combine(world.Folder, "entities.json"), System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(mobs), replaceOnly: mobs.Count == 0);
     }
 
     private List<SavedMob> Dormant(World world) =>

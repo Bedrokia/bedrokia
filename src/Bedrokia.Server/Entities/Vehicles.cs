@@ -590,6 +590,7 @@ public sealed class VehicleManager(BedrokiaServer server)
     public void Load(World world)
     {
         var path = Path.Combine(world.Folder, "vehicles.json");
+        world.FinishWrites();
         if (!File.Exists(path))
             return;
         try
@@ -610,13 +611,9 @@ public sealed class VehicleManager(BedrokiaServer server)
 
     public void Save(World world)
     {
-        var path = Path.Combine(world.Folder, "vehicles.json");
         var saved = _vehicles.Where(v => v.World == world).Select(v => new SavedVehicle(v.Identifier, v.Item, v.X, v.Y, v.Z, v.Yaw, v.Variant,
             v.Items is null ? null : PlayerData.Save(v.Items), v.Disabled, v.Fuse)).ToList();
-        if (saved.Count == 0 && !File.Exists(path))
-            return;
-        File.WriteAllBytes(path + ".tmp", JsonSerializer.SerializeToUtf8Bytes(saved));
-        File.Move(path + ".tmp", path, overwrite: true);
+        world.WriteLater(Path.Combine(world.Folder, "vehicles.json"), JsonSerializer.SerializeToUtf8Bytes(saved), replaceOnly: saved.Count == 0);
     }
 }
 

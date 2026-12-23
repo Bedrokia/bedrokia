@@ -66,8 +66,12 @@ public sealed class Projectile
 
     internal int Ticks;
 
+    /// <summary>The players near enough to see it: only they get its packets.</summary>
+    internal readonly HashSet<BedrockConnection> Viewers = [];
+
     /// <summary>The block this arrow or trident is stuck in, or null while it flies.</summary>
     internal (int X, int Y, int Z)? StuckIn;
+    internal (float Pitch, float Yaw) StuckAngles;
 
     /// <summary>Its block is gone: it only falls, and hurts nobody.</summary>
     internal bool Loose;
@@ -272,15 +276,39 @@ public sealed class ProjectileManager(BedrokiaServer server)
     private Projectile Add(Projectile projectile)
     {
         _projectiles.Add(projectile);
-        var (position, velocity, identifier) = (projectile.Position, projectile.Velocity, projectile.Identifier);
-        var size = projectile.Type?.Size ?? (identifier == Fireball ? 1f : 0.25f);
-        var (pitch, yaw) = Angles(velocity);
-        server.BroadcastIn(projectile.World,
-            EntityPackets.AddActor(projectile.EntityId, identifier, position.X, position.Y, position.Z, yaw,
-                1, 1, 0, size, size, GravityOf(projectile) > 0 ? EntityPackets.FlagGravity : 0,
-                variant: identifier == SplashPotion ? projectile.Potion : null, pitch: pitch));
-        server.BroadcastIn(projectile.World, EntityPackets.Motion(projectile.EntityId, velocity.X, velocity.Y, velocity.Z));
+        Sync(projectile);
         return projectile;
+    }
+
+    // Shows it to the players who came near, hides it from those who left (the distance of mobs).
+    private void Sync(Projectile p)
+    {
+        p.Viewers.RemoveWhere(v => !v.IsInGame);
+        foreach (var player in server.PlayersList)
+        {
+            if (!player.IsInGame)
+                continue;
+            float dx = player.Position.X - p.Position.X, dz = player.Position.Z - p.Position.Z;
+            var visible = player.World == p.World && dx * dx + dz * dz < MobManager.ViewDistance * MobManager.ViewDistance;
+            if (visible && p.Viewers.Add(player))
+            {
+                var size = p.Type?.Size ?? (p.Identifier == Fireball ? 1f : 0.25f);
+                var (pitch, yaw) = p.StuckIn is null ? Angles(p.Velocity) : p.StuckAngles;
+                player.Send(EntityPackets.AddActor(p.EntityId, p.Identifier, p.Position.X, p.Position.Y, p.Position.Z, yaw,
+                    1, 1, 0, size, size, GravityOf(p) > 0 ? EntityPackets.FlagGravity : 0,
+                    variant: p.Identifier == SplashPotion ? p.Potion : null, pitch: pitch));
+                player.Send(EntityPackets.Motion(p.EntityId, p.Velocity.X, p.Velocity.Y, p.Velocity.Z));
+            }
+            else if (!visible && p.Viewers.Remove(player))
+                player.Send(Bedrokia.Protocol.Packets.RemoveActor(p.EntityId));
+        }
+    }
+
+    private static void Broadcast(Projectile p, byte[] packet)
+    {
+        foreach (var viewer in p.Viewers)
+            if (viewer.IsInGame)
+                viewer.Send(packet);
     }
 
     private static float GravityOf(Projectile p) => p.Type?.Gravity ?? p.Identifier switch
@@ -306,6 +334,8 @@ public sealed class ProjectileManager(BedrokiaServer server)
                     server.DropItem(lost, p.Position.X, p.Position.Y, p.Position.Z, world: p.World);
                 continue;
             }
+            if (p.Ticks % (p.StuckIn is null ? 2 : 10) == 0)
+                Sync(p);
             if (p.StuckIn is { } block)
             {
                 if (!BlockPhysics.IsSolid(p.World.GetBlock(block.X, block.Y, block.Z)))
@@ -356,10 +386,10 @@ public sealed class ProjectileManager(BedrokiaServer server)
             }
             p.Position = to;
             p.Velocity = Floats(p.Identifier) ? p.Velocity : p.Velocity * (p.Identifier == EnderPearl ? 1 : Drag) - new Vector3(0, GravityOf(p), 0);
-            if (p.Ticks % 2 == 0)
+            if (p.Ticks % 2 == 0 && p.Viewers.Count > 0)
             {
                 var (pitch, yaw) = Angles(p.Velocity);
-                server.BroadcastIn(p.World, EntityPackets.MoveAbsolute(p.EntityId, to.X, to.Y, to.Z, pitch, yaw, false));
+                Broadcast(p, EntityPackets.MoveAbsolute(p.EntityId, to.X, to.Y, to.Z, pitch, yaw, false));
             }
         }
     }
@@ -369,14 +399,15 @@ public sealed class ProjectileManager(BedrokiaServer server)
     {
         const byte eventArrowShake = 39; // gophertunnel actor_event.go (MIT)
         var (pitch, yaw) = Angles(p.Velocity);
+        p.StuckAngles = (pitch, yaw);
         p.StuckIn = ((int)MathF.Floor(at.X), (int)MathF.Floor(at.Y), (int)MathF.Floor(at.Z));
         if (p.Velocity != Vector3.Zero) // zero: a block was put where it was already
             p.Position = at - Vector3.Normalize(p.Velocity) * 0.25f; // just out of the block
         p.Velocity = Vector3.Zero;
         p.Ticks = 0;
-        server.BroadcastIn(p.World, EntityPackets.Motion(p.EntityId, 0, 0, 0));
-        server.BroadcastIn(p.World, EntityPackets.MoveAbsolute(p.EntityId, p.Position.X, p.Position.Y, p.Position.Z, pitch, yaw, true));
-        server.BroadcastIn(p.World, EntityPackets.Event(p.EntityId, eventArrowShake, 7));
+        Broadcast(p, EntityPackets.Motion(p.EntityId, 0, 0, 0));
+        Broadcast(p, EntityPackets.MoveAbsolute(p.EntityId, p.Position.X, p.Position.Y, p.Position.Z, pitch, yaw, true));
+        Broadcast(p, EntityPackets.Event(p.EntityId, eventArrowShake, 7));
     }
 
     private bool PickedUp(Projectile p)
@@ -394,7 +425,7 @@ public sealed class ProjectileManager(BedrokiaServer server)
             if (remaining > 0)
                 continue; // inventory full
             player.Send([.. packets]);
-            server.BroadcastIn(p.World, InventoryPackets.TakeItemActor(p.EntityId, player.EntityId));
+            Broadcast(p, InventoryPackets.TakeItemActor(p.EntityId, player.EntityId));
             return true;
         }
         return false;
@@ -410,7 +441,7 @@ public sealed class ProjectileManager(BedrokiaServer server)
         p.DeflectedBy = breeze;
         var turn = Matrix4x4.CreateRotationY((_random.NextSingle() * 20 - 10) * MathF.PI / 180);
         p.Velocity = Vector3.Transform(p.Velocity * -0.5f, turn);
-        server.BroadcastIn(p.World, EntityPackets.Motion(p.EntityId, p.Velocity.X, p.Velocity.Y, p.Velocity.Z));
+        Broadcast(p, EntityPackets.Motion(p.EntityId, p.Velocity.X, p.Velocity.Y, p.Velocity.Z));
         server.PlaySound("mob.breeze.deflect", breeze.X, breeze.Y, breeze.Z, p.World);
     }
 
@@ -438,29 +469,45 @@ public sealed class ProjectileManager(BedrokiaServer server)
         else if (--p.HookWait == 0)
         {
             p.BiteTicks = 20 + _random.Next(20);
-            server.BroadcastIn(p.World, EntityPackets.Event(p.EntityId, 14)); // the bobber dips
+            Broadcast(p, EntityPackets.Event(p.EntityId, 14)); // the bobber dips
             server.PlaySound("random.splash", p.Position.X, p.Position.Y, p.Position.Z, p.World, 0.4f);
         }
         return false;
     }
 
+    private readonly List<BedrockConnection> _nearPlayers = [];
+    private readonly List<Mob> _nearMobs = [];
+
     // Walks the segment in quarter blocks: the first solid block, player or mob touched.
     private (Vector3 At, BedrockConnection? Player, Mob? Mob)? FindHit(Projectile p, Vector3 from, Vector3 to)
     {
+        // Only those the segment can touch are looked at on each step.
+        _nearPlayers.Clear();
+        _nearMobs.Clear();
+        if (p.Identifier != FishingHook && !p.Loose)
+        {
+            Vector3 min = Vector3.Min(from, to), max = Vector3.Max(from, to);
+            foreach (var player in server.PlayersList)
+                if (player.IsInGame && player.World == p.World && !player.Dead && !(player == p.Owner && p.Ticks < 5)
+                    && player.Position.X > min.X - 0.5f && player.Position.X < max.X + 0.5f && player.Position.Z > min.Z - 0.5f && player.Position.Z < max.Z + 0.5f)
+                    _nearPlayers.Add(player);
+            foreach (var mob in server.Mobs.All)
+                if (!mob.Dead && mob.World == p.World && (mob != p.Shooter || p.Ticks > 20) && mob != p.DeflectedBy
+                    && mob.X > min.X - mob.Width / 2 - 0.2 && mob.X < max.X + mob.Width / 2 + 0.2 && mob.Z > min.Z - mob.Width / 2 - 0.2 && mob.Z < max.Z + mob.Width / 2 + 0.2)
+                    _nearMobs.Add(mob);
+        }
         var steps = Math.Max(1, (int)MathF.Ceiling(Vector3.Distance(from, to) / 0.25f));
         for (var s = 1; s <= steps; s++)
         {
             var at = Vector3.Lerp(from, to, (float)s / steps);
-            foreach (var player in p.Identifier == FishingHook || p.Loose ? [] : server.Players)
+            foreach (var player in _nearPlayers)
             {
-                if (!player.IsInGame || player.World != p.World || player.Dead || player == p.Owner && p.Ticks < 5)
-                    continue;
                 var feet = player.Position.Y - BedrockConnection.EyeHeight;
                 if (MathF.Abs(at.X - player.Position.X) < 0.45f && MathF.Abs(at.Z - player.Position.Z) < 0.45f && at.Y >= feet && at.Y <= feet + 1.9f)
                     return (at, player, null);
             }
-            foreach (var mob in p.Identifier == FishingHook || p.Loose ? [] : server.Mobs.All)
-                if (!mob.Dead && mob.World == p.World && (mob != p.Shooter || p.Ticks > 20) && mob != p.DeflectedBy && Math.Abs(at.X - mob.X) < mob.Width / 2 + 0.15 && Math.Abs(at.Z - mob.Z) < mob.Width / 2 + 0.15
+            foreach (var mob in _nearMobs)
+                if (Math.Abs(at.X - mob.X) < mob.Width / 2 + 0.15 && Math.Abs(at.Z - mob.Z) < mob.Width / 2 + 0.15
                     && at.Y >= mob.Y && at.Y <= mob.Y + mob.Height)
                     return (at, null, mob);
             if (BlockPhysics.IsSolid(p.World.GetBlock((int)MathF.Floor(at.X), (int)MathF.Floor(at.Y), (int)MathF.Floor(at.Z))))
@@ -626,6 +673,6 @@ public sealed class ProjectileManager(BedrokiaServer server)
     {
         var p = _projectiles[index];
         _projectiles.RemoveAt(index);
-        server.BroadcastIn(p.World, Bedrokia.Protocol.Packets.RemoveActor(p.EntityId));
+        Broadcast(p, Bedrokia.Protocol.Packets.RemoveActor(p.EntityId));
     }
 }
