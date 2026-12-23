@@ -155,6 +155,10 @@ public sealed record MobKind(string Id, float Width, float Height, float MaxHeal
     public static readonly MobKind ZombieNautilus = new("minecraft:zombie_nautilus", 0.875f, 0.95f, 15, 0.1, false, 3, [("rotten_flesh", 0, 3)], Neutral: true, Movement: MobMovement.Swim);
     public static readonly MobKind SulfurCube = new("minecraft:sulfur_cube", 0.98f, 0.98f, 8, 0.4, false, 0, []) { Variant = 2, Experience = (1, 2) };
 
+    // The breeze's damage is its wind charge's direct hit.
+    public static readonly MobKind Breeze = new("minecraft:breeze", 0.6f, 1.77f, 30, 0.4, true, 1, [("breeze_rod", 1, 2)]) { Experience = (10, 10) };
+    public static readonly MobKind Creaking = new("minecraft:creaking", 0.9f, 2.7f, 1, 0.4, true, 3, []) { Experience = (0, 0) };
+
     public static readonly MobKind[] Passive = [Cow, Pig, Sheep, Chicken, Rabbit, Horse, Donkey, Llama, Mooshroom, Panda, Fox, Bee, Goat, Camel];
     public static readonly MobKind[] HostileKinds = [Zombie, Zombie, Skeleton, Skeleton, Creeper, Spider, Enderman, Witch, Phantom, Husk, Drowned, Stray, CaveSpider];
     
@@ -186,11 +190,12 @@ public sealed record MobKind(string Id, float Width, float Height, float MaxHeal
         ["bogged"] = Bogged, ["parched"] = Parched, ["armadillo"] = Armadillo, ["trader_llama"] = TraderLlama,
         ["skeleton_horse"] = SkeletonHorse, ["zombie_horse"] = ZombieHorse, ["camel_husk"] = CamelHusk, ["copper_golem"] = CopperGolem,
         ["happy_ghast"] = HappyGhast, ["nautilus"] = Nautilus, ["zombie_nautilus"] = ZombieNautilus, ["sulfur_cube"] = SulfurCube,
+        ["breeze"] = Breeze, ["creaking"] = Creaking,
     };
 }
 
 /// <summary>One mob in the world. Positions are the feet; game thread only.</summary>
-public sealed class Mob(long entityId, MobKind kind, double x, double y, double z)
+public sealed partial class Mob(long entityId, MobKind kind, double x, double y, double z)
 {
     public long EntityId { get; } = entityId;
     public MobKind Kind { get; } = kind;
@@ -310,7 +315,7 @@ public sealed class LeashKnot(long entityId, World world, int x, int y, int z)
 /// boss AI (squids, fish, bats, ghasts, phantoms only come from spawn eggs and plugins); skeletons hit at range without
 /// arrow entities; no taming, villager trading or raids.
 /// </remarks>
-public sealed class MobManager(BedrokiaServer server)
+public sealed partial class MobManager(BedrokiaServer server)
 {
     public const int ViewDistance = 80, DespawnDistance = 128, PassiveCap = 12, HostileCap = 18, WaterCap = 8, AmbientCap = 4;
     private const int ActiveRange = 64, AdultAgeTicks = 24000, BreedCooldownTicks = 6000, LoveTicks = 600, AngerTicks = 600;
@@ -875,8 +880,17 @@ public sealed class MobManager(BedrokiaServer server)
             mob.Health = Math.Min(mob.Kind.MaxHealth, mob.Health + 4);
             server.PlaySound("mob.witch.drink", mob.X, mob.Y, mob.Z, mob.World);
         }
+        if (mob.Kind == MobKind.Creaking && HoldCreaking(mob, day))
+            return;
         var target = Target(mob, player, distance, day);
+        if (target is null && FightMob(mob, speed, tick))
+            return;
         ShowTarget(mob, target);
+        if (target is not null && mob.Kind == MobKind.Breeze)
+        {
+            ThinkBreeze(mob, target);
+            return;
+        }
         if (target is not null)
         {
             var dist = Math.Sqrt(Distance2(mob, target));
@@ -1209,11 +1223,14 @@ public sealed class MobManager(BedrokiaServer server)
         return known == 2;
     }
 
-    private static bool LineOfSight(Mob mob, BedrockConnection player)
+    private static bool LineOfSight(Mob mob, BedrockConnection player) =>
+        LineOfSight(mob, player.Position.X, player.Position.Y, player.Position.Z);
+
+    private static bool LineOfSight(Mob mob, double x, double y, double z)
     {
         var world = mob.World!;
         double sx = mob.X, sy = mob.Y + mob.Height * 0.85, sz = mob.Z;
-        double dx = player.Position.X - sx, dy = player.Position.Y - sy, dz = player.Position.Z - sz;
+        double dx = x - sx, dy = y - sy, dz = z - sz;
         var length = Math.Sqrt(dx * dx + dy * dy + dz * dz);
         var steps = (int)(length / 0.3);
         for (var i = 1; i < steps; i++)
@@ -1823,7 +1840,7 @@ public sealed class MobManager(BedrokiaServer server)
     {
         var fallen = mob.FallDistance;
         mob.FallDistance = 0;
-        if (fallen > 3 && !inWater && mob.Kind != MobKind.Chicken)
+        if (fallen > 3 && !inWater && mob.Kind != MobKind.Chicken && mob.Kind != MobKind.Breeze)
             Damage(mob, (float)Math.Floor(fallen - 3), null, source: DamageSource.Fall((float)fallen));
     }
 
@@ -1891,12 +1908,15 @@ public sealed class MobManager(BedrokiaServer server)
         if (mob.Kind.FireImmune && source?.Cause is DamageCause.Fire or DamageCause.Lava)
             return false;
         source ??= killer is not null ? DamageSource.PlayerAttack(killer) : DamageSource.Custom();
+        if (mob.Kind == MobKind.Creaking && source.Cause != DamageCause.Void && HeartOf(mob) is not null)
+            return false;
+        var pushOnly = amount == 0 && from is not null; // a snowball: no damage, only the knockback
         var ev = new EntityDamageEvent(mob, source, amount, from, killer);
         if (!server.Events.OnEntityDamage(ev))
             return false;
 
         amount = ev.Damage;
-        if (amount <= 0)
+        if (amount < 0 || amount == 0 && !pushOnly)
             return false;
 
         mob.Health -= amount;
@@ -1918,6 +1938,7 @@ public sealed class MobManager(BedrokiaServer server)
         }
         if (killer is not null && mob.Kind.Neutral && killer.GameMode is not (GameMode.Creative or GameMode.Spectator))
             Anger(mob, killer);
+        Provoke(mob, source);
         if (mob.Dead)
             Die(mob, killer, looting);
         return true;

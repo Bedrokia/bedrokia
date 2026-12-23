@@ -65,6 +65,9 @@ public sealed class Projectile
     internal int HookWait = -1, BiteTicks;
 
     internal int Ticks;
+
+    /// <summary>The breeze that sent it back: it does not touch it again.</summary>
+    internal Mob? DeflectedBy;
 }
 
 /// <summary>
@@ -108,7 +111,8 @@ public sealed class ProjectileManager(BedrokiaServer server)
     public const string Snowball = "minecraft:snowball", Egg = "minecraft:egg", EnderPearl = "minecraft:ender_pearl",
         SplashPotion = "minecraft:splash_potion", Arrow = "minecraft:arrow", Fireball = "minecraft:fireball",
         SmallFireball = "minecraft:small_fireball", Trident = "minecraft:thrown_trident", FishingHook = "minecraft:fishing_hook",
-        XpBottle = "minecraft:xp_bottle", WindCharge = "minecraft:wind_charge_projectile", LingeringPotion = "minecraft:lingering_potion";
+        XpBottle = "minecraft:xp_bottle", WindCharge = "minecraft:wind_charge_projectile", LingeringPotion = "minecraft:lingering_potion",
+        BreezeWindCharge = "minecraft:breeze_wind_charge_projectile";
 
     private const float Gravity = 0.03f, ArrowGravity = 0.05f, PotionGravity = 0.05f, PotionThrowSpeed = 0.5f, Drag = 0.99f, SplashRadius = 4;
     private const int MaxTicks = 1200;
@@ -256,7 +260,7 @@ public sealed class ProjectileManager(BedrokiaServer server)
     {
         Arrow => ArrowGravity,
         SplashPotion or LingeringPotion => PotionGravity,
-        Fireball or SmallFireball => 0,
+        Fireball or SmallFireball or BreezeWindCharge => 0,
         _ => Gravity,
     };
 
@@ -285,12 +289,17 @@ public sealed class ProjectileManager(BedrokiaServer server)
                     p.Velocity = Vector3.Zero; // the hook rests where it landed
                     continue;
                 }
+                if (hit.Mob?.Kind == MobKind.Breeze && p.Identifier is not (WindCharge or BreezeWindCharge))
+                {
+                    Deflect(p, hit.Mob);
+                    continue;
+                }
                 Remove(i);
                 OnHit(p, hit.At, hit.Player, hit.Mob);
                 continue;
             }
             p.Position = to;
-            p.Velocity = p.Identifier is Fireball or SmallFireball ? p.Velocity : p.Velocity * Drag - new Vector3(0, GravityOf(p), 0);
+            p.Velocity = p.Identifier is Fireball or SmallFireball or BreezeWindCharge ? p.Velocity : p.Velocity * Drag - new Vector3(0, GravityOf(p), 0);
             if (p.Ticks % 2 == 0)
             {
                 var v = p.Velocity;
@@ -298,6 +307,16 @@ public sealed class ProjectileManager(BedrokiaServer server)
                 server.BroadcastIn(p.World, EntityPackets.MoveAbsolute(p.EntityId, to.X, to.Y, to.Z, pitch, MathF.Atan2(-v.X, v.Z) * 180 / MathF.PI, false));
             }
         }
+    }
+
+    // A breeze sends what is shot at it back at half speed, a little aside (vanilla: 170 to 190 degrees).
+    private void Deflect(Projectile p, Mob breeze)
+    {
+        p.DeflectedBy = breeze;
+        var turn = Matrix4x4.CreateRotationY((_random.NextSingle() * 20 - 10) * MathF.PI / 180);
+        p.Velocity = Vector3.Transform(p.Velocity * -0.5f, turn);
+        server.BroadcastIn(p.World, EntityPackets.Motion(p.EntityId, p.Velocity.X, p.Velocity.Y, p.Velocity.Z));
+        server.PlaySound("mob.breeze.deflect", breeze.X, breeze.Y, breeze.Z, p.World);
     }
 
     // A fishing hook: in water it floats, waits for a bite, then the fish nibbles for a second. True: remove it.
@@ -346,7 +365,7 @@ public sealed class ProjectileManager(BedrokiaServer server)
                     return (at, player, null);
             }
             foreach (var mob in p.Identifier == FishingHook ? [] : server.Mobs.All)
-                if (!mob.Dead && mob.World == p.World && (mob != p.Shooter || p.Ticks > 20) && Math.Abs(at.X - mob.X) < mob.Width / 2 + 0.15 && Math.Abs(at.Z - mob.Z) < mob.Width / 2 + 0.15
+                if (!mob.Dead && mob.World == p.World && (mob != p.Shooter || p.Ticks > 20) && mob != p.DeflectedBy && Math.Abs(at.X - mob.X) < mob.Width / 2 + 0.15 && Math.Abs(at.Z - mob.Z) < mob.Width / 2 + 0.15
                     && at.Y >= mob.Y && at.Y <= mob.Y + mob.Height)
                     return (at, null, mob);
             if (BlockPhysics.IsSolid(p.World.GetBlock((int)MathF.Floor(at.X), (int)MathF.Floor(at.Y), (int)MathF.Floor(at.Z))))
@@ -413,6 +432,12 @@ public sealed class ProjectileManager(BedrokiaServer server)
             case WindCharge:
                 WindBurst(p, at);
                 break;
+            case BreezeWindCharge:
+                player?.Damage(p.Damage, p.Position.X, p.Position.Z, source: source);
+                if (mob is not null)
+                    server.Mobs.Damage(mob, p.Damage, (p.Position.X, p.Position.Z), source: source);
+                WindBurst(p, at, 3);
+                break;
             case LingeringPotion:
                 Splash(p, at, player, durationFactor: 0.25f);
                 break;
@@ -424,7 +449,7 @@ public sealed class ProjectileManager(BedrokiaServer server)
                 // No damage, only the knockback (vanilla); a snowball does 3 to blazes.
                 player?.Damage(0, p.Position.X, p.Position.Z, source: p.Owner is { } thrower ? DamageSource.PlayerAttack(thrower) : null);
                 if (mob is not null)
-                    server.Mobs.Damage(mob, p.Identifier == Snowball && mob.Kind.Id == "minecraft:blaze" ? 3 : 0, (p.Position.X, p.Position.Z), p.Owner);
+                    server.Mobs.Damage(mob, p.Identifier == Snowball && mob.Kind.Id == "minecraft:blaze" ? 3 : 0, (p.Position.X, p.Position.Z), p.Owner, source: source);
                 // An egg hatches a chick one time in eight, as vanilla.
                 if (p.Identifier == Egg && _random.Next(8) == 0 && server.Mobs.Spawn(MobKind.Chicken, at.X, at.Y, at.Z, p.World) is { } chick)
                 {
@@ -447,21 +472,21 @@ public sealed class ProjectileManager(BedrokiaServer server)
     }
 
     // Wind charge: pushes everything around away, players included (a jump boost under one's feet).
-    private void WindBurst(Projectile p, Vector3 at)
+    private void WindBurst(Projectile p, Vector3 at, float radius = 2.5f)
     {
-        server.PlaySound("wind_charge.burst", at.X, at.Y, at.Z, p.World);
+        server.PlaySound(p.Identifier == BreezeWindCharge ? "breeze_wind_charge.burst" : "wind_charge.burst", at.X, at.Y, at.Z, p.World);
         foreach (var player in server.Players.Where(pl => pl.IsInGame && pl.World == p.World && !pl.Dead).ToList())
         {
             var offset = new Vector3(player.Position.X, player.Position.Y - BedrockConnection.EyeHeight + 0.9f, player.Position.Z) - at;
-            if (offset.Length() > 2.5f)
+            if (offset.Length() > radius)
                 continue;
             var push = offset.LengthSquared() < 0.01f ? Vector3.UnitY : Vector3.Normalize(offset);
             player.SetMotion(push.X * 1.1, Math.Max(0.6, push.Y * 1.1), push.Z * 1.1);
         }
-        foreach (var mob in server.Mobs.All.Where(m => m.World == p.World && !m.Dead))
+        foreach (var mob in server.Mobs.All.Where(m => m.World == p.World && !m.Dead && m != p.Shooter))
         {
             var offset = new Vector3((float)mob.X, (float)mob.Y + mob.Height / 2, (float)mob.Z) - at;
-            if (offset.Length() > 2.5f)
+            if (offset.Length() > radius)
                 continue;
             var push = offset.LengthSquared() < 0.01f ? Vector3.UnitY : Vector3.Normalize(offset);
             (mob.Vx, mob.Vy, mob.Vz) = (push.X * 1.1, Math.Max(0.6, push.Y * 1.1), push.Z * 1.1);
