@@ -242,7 +242,7 @@ public sealed class World
     /// <summary>A chest was placed at (x, y, z): joins a lone chest beside it that faces the same way.</summary>
     internal void PairChest(int x, int y, int z)
     {
-        if (GetBlock(x, y, z) is not { Name: "minecraft:chest" or "minecraft:trapped_chest" } block || GetBlockEntity(x, y, z) is not { } entity)
+        if (GetBlock(x, y, z) is not { } block || GetBlockEntity(x, y, z) is not { Id: "Chest" } entity)
             return;
         var (rx, rz) = Right(block);
         foreach (var (ox, oz) in new[] { (x - rx, z - rz), (x + rx, z + rz) })

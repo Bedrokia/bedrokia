@@ -30,7 +30,7 @@ public static class Walls
         : block.Name == "minecraft:redstone_wire" ? ConnectWire(block, get, x, y, z)
         : block.Name == "minecraft:trip_wire" ? ConnectString(block, get, x, y, z)
         : block.Name == "minecraft:fire" ? ConnectFire(block, get, x, y, z)
-        : block;
+        : Connections.Shape(block, get, x, y, z);
 
     // Wire runs to wire (one block up or down too) and redstone components; alone it is a cross, with one link a line.
     private static BlockType ConnectWire(BlockType wire, Func<int, int, int, BlockType?> get, int x, int y, int z)
@@ -109,6 +109,6 @@ public static class Walls
     }
 
     private static bool ConnectsTo(BlockType? block) => block is not null && !block.IsAir && (IsWall(block)
-        || block.Name.Contains("fence_gate") || block.Name.EndsWith("glass_pane") || block.Name == "minecraft:iron_bars"
+        || block.Name.Contains("fence_gate") || block.Name.EndsWith("glass_pane") || block.Name.EndsWith("_bars")
         || BlockPhysics.IsSolid(block) && !block.Name.EndsWith("_fence") && !block.Name.Contains("leaves"));
 }

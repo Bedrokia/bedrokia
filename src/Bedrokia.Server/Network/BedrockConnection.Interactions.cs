@@ -292,6 +292,8 @@ public sealed partial class BedrockConnection
             "redstone" => "redstone_wire",
             "string" => "trip_wire",
             "banner" => "standing_banner",
+            "dark_oak_sign" => "darkoak_standing_sign",
+            "cocoa_beans" => "cocoa",
             _ when name.EndsWith("_sign") && !name.EndsWith("hanging_sign") => name.Replace("_sign", "_standing_sign"),
             _ => name,
         });

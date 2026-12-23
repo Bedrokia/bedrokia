@@ -162,11 +162,31 @@ public sealed partial class BedrockConnection
             if (World.GetBlock(at.X, at.Y, at.Z)?.Name != slab.Name)
                 return false;
         }
+        return MergeInto(at, slab, full);
+    }
+
+    // A candle, sea pickle, petal, leaf litter or turtle egg used on some of the same: one more there (Dragonfly candle.go, pink_petals.go).
+    private bool TryStack(int x, int y, int z, int face, BlockType piece)
+    {
+        var at = (X: x, Y: y, Z: z);
+        if (World.GetBlock(x, y, z)?.Name != piece.Name)
+        {
+            if (face != 1)
+                return false;
+            at.Y++; // clicked on the ground under them
+        }
+        return World.GetBlock(at.X, at.Y, at.Z) is { } there && there.Name == piece.Name && VanillaPlacement.OneMore(there) is { } more
+            && MergeInto(at, piece, more);
+    }
+
+    // The held block `slab` goes into the one at `at`, which becomes `full`. True: the click is used, refused or not.
+    private bool MergeInto((int X, int Y, int Z) at, BlockType slab, BlockType full)
+    {
         var held = Inventory.Held;
         var survival = GameMode != GameMode.Creative;
         var (dx, dy, dz) = (at.X + 0.5 - Position.X, at.Y + 0.5 - (Position.Y - EyeHeight / 2), at.Z + 0.5 - Position.Z);
         if (SpawnProtected(at.X, at.Z) || dx * dx + dy * dy + dz * dz > MaxReach * MaxReach || survival && PlacedBlock(held)?.Name != slab.Name
-            || OccupiedByPlayer(at.X, at.Y, at.Z) || !_server.Events.OnPlace(new BlockEvent(this, at.X, at.Y, at.Z, full)))
+            || Entities.BlockPhysics.IsSolid(full) && OccupiedByPlayer(at.X, at.Y, at.Z) || !_server.Events.OnPlace(new BlockEvent(this, at.X, at.Y, at.Z, full)))
         {
             ResyncAround(at.X, at.Y, at.Z);
             Send(InventoryPackets.InventorySlot(InventoryPackets.WindowInventory, Inventory.SelectedSlot, held));

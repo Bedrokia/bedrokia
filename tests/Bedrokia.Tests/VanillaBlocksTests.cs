@@ -154,4 +154,133 @@ public class VanillaBlocksTests
 
         static ItemStack Refuel(BlockEntity furnace) => (furnace.Items![1] = Item("coal"))!;
     }
+
+    // Uses `item` on a block face as the client does, through placing or stacking.
+    private static void Use(BedrockConnection player, string item, int x, int y, int z, int face, int count = 1)
+    {
+        if (player.Inventory.Held?.Type.Name != "minecraft:" + item)
+            player.Inventory.Main[player.Inventory.SelectedSlot] = Item(item, count);
+        var block = BedrockConnection.PlacedBlock(player.Inventory.Held)!;
+        object? Call(string method, params object[] args) =>
+            typeof(BedrockConnection).GetMethod(method, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(player, args);
+        if ((bool)Call("TryStack", x, y, z, face, block)!)
+            return;
+        var (dx, dy, dz) = BedrockConnection.FaceOffset(face);
+        Call("PlaceBlock", x + dx, y + dy, z + dz, block, face, 0.5f);
+    }
+
+    [Fact]
+    public void Copper_chests_store_pair_and_open()
+    {
+        var (server, player) = Arena();
+        foreach (var name in new[] { "copper_chest", "exposed_copper_chest", "weathered_copper_chest", "oxidized_copper_chest",
+                     "waxed_copper_chest", "waxed_exposed_copper_chest", "waxed_weathered_copper_chest", "waxed_oxidized_copper_chest" })
+            Assert.Equal(27, BlockEntity.For(Blocks.ByName(name)!)!.Items!.Size);
+        Use(player, "copper_chest", 7, Floor - 1, 4, 1, 2);
+        Use(player, "copper_chest", 8, Floor - 1, 4, 1);
+        Assert.Equal(54, server.World.ContainerItems(7, Floor, 4)!.Size);
+        Assert.True(player.TryOpenContainer(server.World.GetBlock(7, Floor, 4)!, 7, Floor, 4));
+        player.CloseWindow();
+    }
+
+    [Fact]
+    public void Every_sign_places_its_block_and_drops_its_item()
+    {
+        foreach (var wood in new[] { "oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry", "pale_oak", "poplar", "bamboo", "crimson", "warped" })
+        foreach (var kind in new[] { "_sign", "_hanging_sign" })
+        {
+            var item = Item(wood + kind);
+            var block = BedrockConnection.PlacedBlock(item);
+            Assert.True(block is not null, item.Type.Name);
+            Assert.Equal(item.Type.Name, DropRules.Drops(block!, null, new Random(1)).Single().Type.Name);
+        }
+    }
+
+    [Theory]
+    [InlineData("quartz_ore", "wooden_pickaxe", "quartz", 1)]
+    [InlineData("ender_chest", "wooden_pickaxe", "obsidian", 8)]
+    [InlineData("campfire", null, "charcoal", 2)]
+    [InlineData("crimson_nylium", "wooden_pickaxe", "netherrack", 1)]
+    [InlineData("amethyst_cluster", "wooden_pickaxe", "amethyst_shard", 4)]
+    [InlineData("waxed_double_cut_copper_slab", "stone_pickaxe", "waxed_cut_copper_slab", 2)]
+    [InlineData("sculk", "wooden_hoe", null, 0)]
+    [InlineData("infested_stone", "wooden_pickaxe", null, 0)]
+    [InlineData("tube_coral", null, null, 0)]
+    public void Blocks_drop_as_in_vanilla(string block, string? tool, string? drop, int count)
+    {
+        var drops = DropRules.Drops(Blocks.ByName(block)!, tool is null ? null : Item(tool), new Random(1));
+        Assert.Equal((drop, count), (drops.FirstOrDefault()?.Type.Name["minecraft:".Length..], drops.Sum(d => d.Count)));
+    }
+
+    [Theory]
+    [InlineData("red_candle")]
+    [InlineData("pink_petals")]
+    [InlineData("leaf_litter")]
+    [InlineData("sea_pickle")]
+    [InlineData("turtle_egg")]
+    public void Small_blocks_stack_up_to_four_and_drop_their_count(string name)
+    {
+        var (server, player) = Arena();
+        for (var i = 0; i < 4; i++)
+            Use(player, name, 8, Floor - 1, 4, 1, 6);
+        var block = server.World.GetBlock(8, Floor, 4)!;
+        Assert.Equal((4, 2), (VanillaPlacement.Pieces(block), player.Inventory.Held!.Count));
+        Assert.Null(VanillaPlacement.OneMore(block));
+        Assert.Equal(name == "turtle_egg" ? 0 : 4, DropRules.Drops(block, null, new Random(1)).Sum(d => d.Count));
+    }
+
+    [Fact]
+    public void Blocks_turn_to_the_clicked_face_and_need_a_holder()
+    {
+        var (server, player) = Arena();
+        var world = server.World;
+        world.SetBlock(8, Floor + 1, 5, Blocks.Stone);
+        string? At(int x, int y, int z, string state) => world.GetBlock(x, y, z)!.States.GetValueOrDefault(state)?.ToString();
+        void Clear() => server.SetBlockAndUpdate(8, Floor + 1, 4, Blocks.Air);
+
+        Use(player, "vine", 8, Floor + 1, 5, 2);
+        Assert.Equal("1", At(8, Floor + 1, 4, "vine_direction_bits")); // the wall is to the south
+        Clear();
+        Use(player, "amethyst_cluster", 8, Floor + 1, 5, 2);
+        Assert.Equal("north", At(8, Floor + 1, 4, "minecraft:block_face"));
+        Clear();
+        Use(player, "ladder", 8, Floor + 1, 5, 2);
+        Assert.Equal("minecraft:ladder", world.GetBlock(8, Floor + 1, 4)!.Name);
+        server.SetBlockAndUpdate(8, Floor + 1, 5, Blocks.Air);
+        Assert.True(world.GetBlock(8, Floor + 1, 4)!.IsAir); // its wall went
+
+        world.SetBlock(8, Floor, 5, Blocks.Stone);
+        Use(player, "poppy", 8, Floor, 5, 1);
+        Assert.True(world.GetBlock(8, Floor + 1, 5)!.IsAir); // not on stone
+        Use(player, "poppy", 7, Floor - 1, 5, 1);
+        Assert.Equal("minecraft:poppy", world.GetBlock(7, Floor, 5)!.Name);
+    }
+
+    [Fact]
+    public void A_cactus_breaks_beside_a_solid_block_and_destroys_items()
+    {
+        var (server, _) = Arena();
+        var world = server.World;
+        world.SetBlock(8, Floor - 1, 8, Blocks.ByName("sand")!);
+        world.SetBlock(8, Floor, 8, Blocks.ByName("cactus")!);
+        server.DropItem(Item("dirt"), 8.5f, Floor + 1.1f, 8.5f, velocity: (0, 0, 0));
+        for (var i = 0; i < 40; i++)
+            server.Tick();
+        Assert.Empty(world.DroppedItems.All);
+        server.SetBlockAndUpdate(9, Floor, 8, Blocks.Stone);
+        Assert.True(world.GetBlock(8, Floor, 8)!.IsAir);
+    }
+
+    [Fact]
+    public void Fences_join_and_stairs_make_corners()
+    {
+        var (server, _) = Arena();
+        var world = server.World;
+        server.SetBlockAndUpdate(4, Floor, 4, Blocks.ByName("oak_fence")!);
+        server.SetBlockAndUpdate(5, Floor, 4, Blocks.ByName("birch_fence")!);
+        Assert.Equal((1, 0), (Convert.ToInt32(world.GetBlock(4, Floor, 4)!.States["minecraft:connection_east"]), Convert.ToInt32(world.GetBlock(4, Floor, 4)!.States["minecraft:connection_west"])));
+        server.SetBlockAndUpdate(8, Floor, 8, Block("oak_stairs", ("weirdo_direction", 3))); // climbs north
+        server.SetBlockAndUpdate(8, Floor, 7, Block("oak_stairs", ("weirdo_direction", 1))); // west, in front
+        Assert.Equal("outer_left", world.GetBlock(8, Floor, 8)!.States["minecraft:corner"]);
+    }
 }

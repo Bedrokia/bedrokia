@@ -33,7 +33,7 @@ public sealed partial class BedrockConnection
     internal bool TryOpenContainer(BlockType block, int x, int y, int z)
     {
         var custom = BlockEntity.FurnaceSpeed(block.Name) is not null;
-        if (!custom && !ContainerBlocks.Contains(block.Name) && !block.Name.EndsWith("shulker_box"))
+        if (!custom && !ContainerBlocks.Contains(block.Name) && !block.Name.EndsWith("shulker_box") && !block.Name.EndsWith("copper_chest"))
             return false;
         var world = World;
         var entity = world.GetBlockEntity(x, y, z);
@@ -121,6 +121,9 @@ public sealed partial class BedrockConnection
             return;
         var sound = kind switch
         {
+            // Names of the vanilla resource pack (sound_definitions.json, bedrock-samples).
+            "Chest" when block.Name.EndsWith("copper_chest") => "block.copper_chest" + (block.Name.Contains("oxidized") ? ".oxidized" : block.Name.Contains("weathered") ? ".weathered" : "")
+                + (open ? ".open" : ".closed"),
             "Chest" => open ? "random.chestopen" : "random.chestclosed",
             "EnderChest" => open ? "random.enderchestopen" : "random.enderchestclosed",
             "ShulkerBox" => open ? "random.shulkerboxopen" : "random.shulkerboxclosed",

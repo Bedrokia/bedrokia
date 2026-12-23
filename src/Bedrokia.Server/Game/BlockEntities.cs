@@ -54,6 +54,7 @@ public sealed class BlockEntity(string id, int slots)
         !block.Name.StartsWith("minecraft:") ? null : block.Name["minecraft:".Length..] switch
         {
             "chest" or "trapped_chest" => new BlockEntity("Chest", 27),
+            var n when n.EndsWith("copper_chest") => new BlockEntity("Chest", 27),
             "barrel" => new BlockEntity("Barrel", 27),
             "ender_chest" => new BlockEntity("EnderChest", 0),
             "furnace" or "lit_furnace" => new BlockEntity("Furnace", 3),

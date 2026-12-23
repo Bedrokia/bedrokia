@@ -193,6 +193,8 @@ public sealed partial class BedrockConnection : IEnchanter
         "minecraft:lapis_ore" or "minecraft:quartz_ore" => Random.Shared.Next(2, 6),
         "minecraft:redstone_ore" => Random.Shared.Next(1, 6),
         "minecraft:nether_gold_ore" => Random.Shared.Next(0, 2),
+        "minecraft:sculk" => 1,
+        "minecraft:sculk_sensor" or "minecraft:calibrated_sculk_sensor" or "minecraft:sculk_shrieker" or "minecraft:sculk_catalyst" => 5,
         _ => 0,
     };
 }

@@ -41,7 +41,7 @@ public static class DropRules
         ["lapis_ore"] = ("lapis_lazuli", 4, 9), ["deepslate_lapis_ore"] = ("lapis_lazuli", 4, 9),
         ["redstone_ore"] = ("redstone", 4, 5), ["deepslate_redstone_ore"] = ("redstone", 4, 5),
         ["lit_redstone_ore"] = ("redstone", 4, 5), ["lit_deepslate_redstone_ore"] = ("redstone", 4, 5),
-        ["nether_quartz_ore"] = ("quartz", 1, 1), ["nether_gold_ore"] = ("gold_nugget", 2, 6),
+        ["quartz_ore"] = ("quartz", 1, 1), ["nether_gold_ore"] = ("gold_nugget", 2, 6),
         ["clay"] = ("clay_ball", 4, 4), ["glowstone"] = ("glowstone_dust", 2, 4), ["snow_layer"] = ("snowball", 1, 1),
         ["snow"] = ("snowball", 4, 4), ["bookshelf"] = ("book", 3, 3), ["melon_block"] = ("melon_slice", 3, 7),
         ["lit_furnace"] = ("furnace", 1, 1), ["redstone_wire"] = ("redstone", 1, 1), ["sea_lantern"] = ("prismarine_crystals", 2, 3),
@@ -49,8 +49,27 @@ public static class DropRules
         ["blue_ice"] = ("", 0, 0), ["short_grass"] = ("", 0, 0), ["tall_grass"] = ("", 0, 0), ["fern"] = ("", 0, 0),
         ["large_fern"] = ("", 0, 0), ["deadbush"] = ("stick", 0, 2), ["vine"] = ("", 0, 0), ["fire"] = ("", 0, 0),
         ["water"] = ("", 0, 0), ["lava"] = ("", 0, 0), ["flowing_water"] = ("", 0, 0), ["flowing_lava"] = ("", 0, 0),
-        ["budding_amethyst"] = ("", 0, 0), ["mob_spawner"] = ("", 0, 0), ["brittle_ice"] = ("", 0, 0), ["grass_path"] = ("dirt", 1, 1), ["infested_stone"] = ("", 0, 0),
+        ["budding_amethyst"] = ("", 0, 0), ["mob_spawner"] = ("", 0, 0), ["brittle_ice"] = ("", 0, 0), ["grass_path"] = ("dirt", 1, 1),
+        ["ender_chest"] = ("obsidian", 8, 8), ["campfire"] = ("charcoal", 2, 2), ["soul_campfire"] = ("soul_soil", 1, 1),
+        ["crimson_nylium"] = ("netherrack", 1, 1), ["warped_nylium"] = ("netherrack", 1, 1), ["creaking_heart"] = ("resin_clump", 1, 3),
+        ["chorus_plant"] = ("chorus_fruit", 0, 1), ["amethyst_cluster"] = ("amethyst_shard", 4, 4),
+        // Huge mushrooms: two breaks in nine give one mushroom or two.
+        ["brown_mushroom_block"] = ("brown_mushroom", -6, 2), ["red_mushroom_block"] = ("red_mushroom", -6, 2),
+        // Silk Touch (or shears for the plants) or nothing.
+        ["small_amethyst_bud"] = ("", 0, 0), ["medium_amethyst_bud"] = ("", 0, 0), ["large_amethyst_bud"] = ("", 0, 0), ["mushroom_stem"] = ("", 0, 0),
+        ["sculk"] = ("", 0, 0), ["sculk_vein"] = ("", 0, 0), ["sculk_catalyst"] = ("", 0, 0), ["sculk_sensor"] = ("", 0, 0),
+        ["calibrated_sculk_sensor"] = ("", 0, 0), ["sculk_shrieker"] = ("", 0, 0), ["turtle_egg"] = ("", 0, 0), ["bee_nest"] = ("", 0, 0),
+        ["chiseled_bookshelf"] = ("", 0, 0), ["glow_lichen"] = ("", 0, 0), ["seagrass"] = ("", 0, 0), ["hanging_roots"] = ("", 0, 0),
+        ["nether_sprouts"] = ("", 0, 0), ["small_dripleaf_block"] = ("", 0, 0), ["pale_hanging_moss"] = ("", 0, 0), ["bush"] = ("", 0, 0),
+        ["short_dry_grass"] = ("", 0, 0), ["tall_dry_grass"] = ("", 0, 0),
+        // Never, whatever the tool.
+        ["suspicious_sand"] = ("", 0, 0), ["suspicious_gravel"] = ("", 0, 0), ["trial_spawner"] = ("", 0, 0), ["vault"] = ("", 0, 0),
+        ["reinforced_deepslate"] = ("", 0, 0), ["frog_spawn"] = ("", 0, 0), ["soul_fire"] = ("", 0, 0), ["bubble_column"] = ("", 0, 0),
     }.ToFrozenDictionary();
+
+    // Without Silk Touch corals drop nothing, but their dead blocks.
+    private static bool IsCoral(string name) => name.EndsWith("_coral") || name.EndsWith("_coral_fan") || name.EndsWith("_coral_wall_fan");
+    private static bool IsLiveCoralBlock(string name) => name.EndsWith("_coral_block") && !name.StartsWith("dead_");
 
     /// <summary>Leaves: sapling (5 %) and, for oak and dark oak, apple (0.5 %).</summary>
     private static readonly FrozenDictionary<string, string> LeafSaplings = new Dictionary<string, string>
@@ -95,16 +114,34 @@ public static class DropRules
         // Silk Touch takes precedence over Fortune and normal drops, for the blocks that do not drop themselves.
         if (silkTouch > 0 && SilkTouchable(name))
         {
-            Add(drops, name.StartsWith("lit_") ? name[4..] : name, 1);
+            Add(drops, name.StartsWith("lit_") ? name[4..] : name.StartsWith("infested_") ? name["infested_".Length..] : name.Replace("_wall_fan", "_fan"),
+                name == "turtle_egg" ? VanillaPlacement.Pieces(block) : 1);
+            return drops;
+        }
+        if (name.StartsWith("infested_") || IsCoral(name))
+            return drops;
+        if (IsLiveCoralBlock(name))
+        {
+            Add(drops, "dead_" + name, 1);
+            return drops;
+        }
+        if (name is "weeping_vines" or "twisting_vines" && random.NextDouble() >= fortune switch { 0 => 0.33, 1 => 0.55, 2 => 0.77, _ => 1.0 })
+            return drops;
+        if (name == "gilded_blackstone" && random.NextDouble() < fortune switch { 0 => 0.1, 1 => 1 / 7d, 2 => 0.25, _ => 1.0 })
+        {
+            Add(drops, "gold_nugget", random.Next(2, 6));
             return drops;
         }
 
         if (LeafSaplings.TryGetValue(name, out var sapling))
         {
-            var saplingChance = fortune switch { 0 => 0.05, 1 => 0.0625, 2 => 0.0833, _ => 0.10 };
+            var level = Math.Min(fortune, 3);
+            var saplingChance = (name == "jungle_leaves" ? new[] { 0.025, 0.0278, 0.03125, 0.0417 } : [0.05, 0.0625, 0.0833, 0.10])[level];
+            if (random.NextDouble() < new[] { 0.02, 0.0222, 0.025, 0.0333 }[level])
+                Add(drops, "stick", random.Next(1, 3));
             if (sapling.Length > 0 && random.NextDouble() < saplingChance)
                 Add(drops, sapling, 1);
-            if (name is "oak_leaves" or "dark_oak_leaves" && random.NextDouble() < 0.005)
+            if (name is "oak_leaves" or "dark_oak_leaves" && random.NextDouble() < new[] { 0.005, 0.00556, 0.00625, 0.00833 }[level])
                 Add(drops, "apple", 1);
             return drops;
         }
@@ -141,7 +178,14 @@ public static class DropRules
             if (rule.Item.Length > 0)
             {
                 var count = random.Next(rule.Min, rule.Max + 1);
-                if (fortune > 0 && name.Contains("ore"))
+                if (name == "amethyst_cluster" && ToolKind(tool) != "pickaxe")
+                    count = 2;
+                // Fortune adds up to one a level, or multiplies.
+                if (fortune > 0 && name is "redstone_ore" or "deepslate_redstone_ore" or "lit_redstone_ore" or "lit_deepslate_redstone_ore")
+                    count += random.Next(fortune + 1);
+                else if (fortune > 0 && name is "glowstone" or "melon_block" or "sea_lantern")
+                    count = Math.Min(count + random.Next(fortune + 1), name switch { "glowstone" => 4, "melon_block" => 9, _ => 5 });
+                else if (fortune > 0 && (name.EndsWith("_ore") || name == "amethyst_cluster"))
                 {
                     var k = random.Next(fortune + 2);
                     var multiplier = k <= 1 ? 1 : k;
@@ -152,13 +196,16 @@ public static class DropRules
             }
             return drops;
         }
-        if (name.EndsWith("_door") || name.EndsWith("_bed") || name.Contains("double_slab"))
+        if (name.EndsWith("_door") || name.EndsWith("_bed") || name.Contains("double_slab") || name.Contains("double_cut_copper"))
         {
             // ponytail: two-block and double blocks drop their base item once.
-            Add(drops, name.Replace("double_slab", "slab"), name.Contains("double_slab") ? 2 : 1);
+            Add(drops, name.Replace("double_slab", "slab").Replace("double_cut", "cut"), name.Contains("double_") ? 2 : 1);
             return drops;
         }
-        Add(drops, name, 1);
+        var pieces = name == "shelf_mushroom" ? State(block, "growth") + 1
+            : name == "resin_clump" ? Math.Max(1, System.Numerics.BitOperations.PopCount((uint)State(block, "multi_face_direction_bits")))
+            : VanillaPlacement.Pieces(block);
+        Add(drops, name, pieces);
         return drops;
     }
 
@@ -174,17 +221,19 @@ public static class DropRules
     {
         "short_grass", "tall_grass", "fern", "large_fern", "deadbush", "vine", "seagrass", "glow_lichen", "web",
         "hanging_roots", "nether_sprouts", "twisting_vines", "weeping_vines", "cave_vines",
+        "short_dry_grass", "tall_dry_grass", "bush", "small_dripleaf_block", "pale_hanging_moss",
     }.ToFrozenSet();
 
     // What Silk Touch changes: the blocks that drop something else, or nothing. The others already drop themselves.
     private static readonly FrozenSet<string> NoSilkTouch = new[]
     {
-        "farmland", "dirt_path", "grass_path", "infested_stone", "lit_furnace", "redstone_wire", "fire", "soul_fire", "water", "lava", "flowing_water", "flowing_lava",
+        "farmland", "dirt_path", "grass_path", "lit_furnace", "redstone_wire", "fire", "soul_fire", "water", "lava", "flowing_water", "flowing_lava",
         "budding_amethyst", "mob_spawner", "trial_spawner", "vault", "snow_layer",
+        "suspicious_sand", "suspicious_gravel", "reinforced_deepslate", "frog_spawn", "bubble_column",
     }.ToFrozenSet();
 
     private static bool SilkTouchable(string name) => Special.ContainsKey(name) && !NoSilkTouch.Contains(name)
-        || LeafSaplings.ContainsKey(name) || name == "gravel" || name.EndsWith("_stained_glass") || name.EndsWith("_stained_glass_pane");
+        || LeafSaplings.ContainsKey(name) || name is "gravel" or "gilded_blackstone" || name.StartsWith("infested_") || IsCoral(name) || IsLiveCoralBlock(name) || name.EndsWith("_stained_glass") || name.EndsWith("_stained_glass_pane");
 
     private static int State(BlockType block, string key) => block.States.TryGetValue(key, out var v) ? Convert.ToInt32(v) : 0;
 
@@ -213,6 +262,8 @@ public static class DropRules
     {
         "reeds" => "sugar_cane",
         "standing_sign" or "wall_sign" => "oak_sign",
+        "darkoak_standing_sign" or "darkoak_wall_sign" => "dark_oak_sign",
+        _ when name.EndsWith("candle_cake") => name[..^"_cake".Length],
         _ when name.EndsWith("_standing_sign") => name.Replace("_standing_sign", "_sign"),
         _ when name.EndsWith("_wall_sign") => name.Replace("_wall_sign", "_sign"),
         "standing_banner" or "wall_banner" => "banner",

@@ -63,17 +63,15 @@ public sealed partial class BedrokiaServer
     public void CheckSupport(int x, int y, int z, World? world = null)
     {
         world ??= World;
+        CheckNeighbours(x, y - 1, z, world);
         // What hung on the sides of the block that changed, or stood on it by its button face.
         if (world.GetBlock(x, y - 1, z) is { } holder && !BlockPhysics.IsSolid(holder))
             for (var d = 0; d < 6; d++)
             {
                 var (hx, hy, hz) = d switch { 0 => (x, y - 2, z), 1 => (x, y, z), 2 => (x, y - 1, z - 1), 3 => (x, y - 1, z + 1), 4 => (x - 1, y - 1, z), _ => (x + 1, y - 1, z) };
-                if (world.GetBlock(hx, hy, hz) is not { IsAir: false } held || Support.HeldFrom(held) != (d ^ 1))
+                if (world.GetBlock(hx, hy, hz) is not { IsAir: false } held || Support.HeldFrom(held) != (d ^ 1) || Support.Holds(held, holder))
                     continue;
-                foreach (var drop in DropRules.Drops(held, null, _blockRandom))
-                    DropItem(drop, hx + 0.5f, hy + 0.25f, hz + 0.5f, world: world);
-                BroadcastIn(world, Packets.LevelEvent(2001, hx, hy, hz, unchecked((int)held.NetworkId))); // break particles
-                SetBlockAndUpdate(hx, hy, hz, Blocks.Air, world);
+                Fall(world, hx, hy, hz, held);
             }
         for (var cy = y; cy <= Chunk.MaxY; cy++)
         {
@@ -82,7 +80,7 @@ public sealed partial class BedrokiaServer
             // The top half of a door or tall plant drops nothing: its lower half already did.
             if (block.States.GetValueOrDefault("upper_block_bit") is not (byte and not 0))
                 foreach (var drop in DropRules.Drops(block, null, _blockRandom))
-                    DropItem(drop, x + 0.5f, cy + 0.25f, z + 0.5f, world: world);
+                    DropItem(world.GetBlockEntity(x, cy, z)?.OnItem(drop) ?? drop, x + 0.5f, cy + 0.25f, z + 0.5f, world: world);
             world.SetBlock(x, cy, z, Blocks.Air);
             BroadcastIn(world, Packets.LevelEvent(2001, x, cy, z, unchecked((int)block.NetworkId))); // break particles
             BroadcastIn(world, Packets.UpdateBlock(x, cy, z, Blocks.Air.NetworkId));
@@ -93,7 +91,7 @@ public sealed partial class BedrokiaServer
     // The block, its neighbours, and one up or down beside it (redstone wire climbs).
     private static readonly (int X, int Y, int Z)[] Reshaped =
     [
-        (0, 0, 0), (1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1), (0, -1, 0), (0, 1, 0),
+        (0, 0, 0), (1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1), (0, -1, 0), (0, 1, 0), (0, -2, 0), (0, 2, 0),
         (1, 1, 0), (-1, 1, 0), (0, 1, 1), (0, 1, -1), (1, -1, 0), (-1, -1, 0), (0, -1, 1), (0, -1, -1),
     ];
 
