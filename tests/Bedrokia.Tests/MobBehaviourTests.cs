@@ -130,11 +130,20 @@ public class MobBehaviourTests
         Assert.Null(wolf.AngryAt); // never turns on its owner
 
         wolf.Sitting = true;
+        var husk = server.Mobs.Spawn(MobKind.Husk, 12.5, Floor, 8.5)!;
+        player.Damage(1, husk.X, husk.Z, source: DamageSource.EntityAttack(husk));
+        Assert.Null(wolf.Foe); // sitting: does not fight
+        wolf.Sitting = false;
+        server.Mobs.Damage(husk, 1, (8, 8), player);
+        Assert.Same(husk, wolf.Foe); // standing: helps its owner
+        server.Mobs.Remove(husk);
+        wolf.Sitting = true;
         server.Mobs.Save(server.World);
         server.Mobs.Remove(wolf);
         server.Mobs.Load(server.World);
         server.Mobs.Tick(120);
         Assert.True(Assert.Single(server.Mobs.All) is { Tamed: true, Sitting: true, MaxHealth: 40, Owner: not null });
+        Assert.Same(player, server.Mobs.All[0].Master);
     }
 
     [Fact]

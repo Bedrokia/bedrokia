@@ -15,8 +15,12 @@ public sealed partial class MobManager
     /// <summary>The kind's own behaviour; true when it decided the move of this tick.</summary>
     private bool Behave(Mob mob, BedrockConnection? player, double distance, double speed, bool day)
     {
+        if (mob.Owner is not null)
+            mob.Master = OwnerOf(mob); // null while they are away
         if (mob.Sitting)
         {
+            mob.Foe = null;
+            ShowTarget(mob, null);
             Stop(mob, null, null);
             return true;
         }
@@ -271,6 +275,14 @@ public sealed partial class MobManager
     // Who owns it, kept in the save: the account when there is one, else the name.
     private static string OwnerKey(BedrockConnection player) => player.Identity?.Xuid is { Length: > 0 } xuid ? xuid : player.Name;
 
+    private BedrockConnection? OwnerOf(Mob mob)
+    {
+        foreach (var player in _playerScratch)
+            if (OwnerKey(player) == mob.Owner)
+                return player;
+        return null;
+    }
+
     // Taming, healing, sitting down and getting up. Null: not for us, the other interactions go on.
     private bool? InteractPet(BedrockConnection player, Mob mob, string? name, bool creative)
     {
@@ -324,6 +336,7 @@ public sealed partial class MobManager
     internal void Tame(Mob mob, BedrockConnection player)
     {
         mob.Owner = OwnerKey(player);
+        mob.Master = player;
         mob.Tamed = mob.Persistent = true;
         mob.AngryAt = null;
         mob.AngerTicks = 0;
@@ -358,11 +371,7 @@ public sealed partial class MobManager
     {
         if (!TameItems.ContainsKey(mob.Kind.Id))
             return false; // horses stay where they are left
-        BedrockConnection? owner = null;
-        foreach (var player in _playerScratch)
-            if (player.World == mob.World && !player.Dead && OwnerKey(player) == mob.Owner)
-                owner = player;
-        if (owner is null)
+        if (mob.Master is not { Dead: false } owner || owner.World != mob.World)
             return false;
         var parrot = mob.Kind == MobKind.Parrot;
         var distance = Math.Sqrt(Distance2(mob, owner));
