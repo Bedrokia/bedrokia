@@ -221,4 +221,55 @@ public partial class SurvivalTests
         Assert.InRange(Lost(player, 100), 1, 3);
         Assert.NotNull(player.GetEffect(EffectType.Wither));
     }
+
+    [Fact]
+    public void Enchantment_ids_are_mojangs_and_old_items_still_load()
+    {
+        Assert.Equal([37, 38, 39, 40, 41], new[] { "swift_sneak", "wind_burst", "density", "breach", "lunge" }.Select(n => Enchanting.ByName(n)!.Id));
+        Assert.Null(Enchanting.ByName("sweeping"));
+        Assert.Equal(27, Enchanting.ByName("minecraft:binding")!.Id);
+        Assert.Equal(28, Enchanting.ByName("vanishing")!.Id);
+        Assert.Equal(3, Enchanting.Level(Enchanting.With(ItemStack.Of("iron_leggings")!, [(38, 3)]), "swift_sneak"));
+        Assert.Equal(2, Enchanting.Level(Enchanting.With(ItemStack.Of("mace")!, [(41, 2)]), "breach"));
+        Assert.Equal(60, Durability.Max(ItemStack.Of("wooden_spear")));
+        Assert.Equal(2030, Durability.Max(ItemStack.Of("netherite_spear")));
+    }
+
+    [Fact]
+    public void Turtle_master_gives_both_effects_and_potions_work_on_mobs()
+    {
+        Assert.Equal([EffectType.Slowness, EffectType.Resistance], StatusEffects.AllFromPotionMeta(37).Select(e => e.Type));
+        var (server, _) = Arena();
+        var zombie = server.Mobs.Spawn(MobKind.Zombie, 4.5, Floor, 4.5)!;
+        var cow = server.Mobs.Spawn(MobKind.Cow, 12.5, Floor, 12.5)!;
+        server.Mobs.AddEffect(zombie, new EffectInstance(EffectType.InstantHealth));
+        Assert.Equal(14, zombie.Health);
+        server.Mobs.AddEffect(zombie, new EffectInstance(EffectType.Poison));
+        Assert.Null(zombie.Effects);
+        server.Mobs.AddEffect(cow, new EffectInstance(EffectType.Resistance, 1));
+        server.Mobs.Damage(cow, 5, null);
+        Assert.Equal(7, cow.Health);
+    }
+
+    [Fact]
+    public void Oozing_leaves_two_slimes()
+    {
+        var (server, _) = Arena();
+        var cow = server.Mobs.Spawn(MobKind.Cow, 8.5, Floor, 12.5)!;
+        server.Mobs.AddEffect(cow, new EffectInstance(EffectType.Oozing));
+        server.Mobs.Damage(cow, 100, null);
+        Assert.Equal(2, server.Mobs.All.Count(m => m.Kind == MobKind.Slime));
+    }
+
+    [Fact]
+    public void Piercing_goes_through_one_more_mob_per_level()
+    {
+        var (server, player) = Arena();
+        var cows = new[] { 10.5, 12.5, 14.5 }.Select(z => server.Mobs.Spawn(MobKind.Cow, 8.5, Floor, z)!).ToList();
+        player.Pitch = 10;
+        server.Projectiles.Fire(player, ProjectileManager.Arrow, 3, 2, piercing: 1);
+        for (var i = 0; i < 6; i++)
+            server.Projectiles.Tick();
+        Assert.Equal([8f, 8f, 10f], cows.Select(p => p.Health));
+    }
 }

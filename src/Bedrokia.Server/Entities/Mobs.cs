@@ -657,6 +657,9 @@ public sealed partial class MobManager(BedrokiaServer server)
         if (mob.LeashHolder is not null && (HolderPosition(mob) is not var (hx, hy, hz)
                                             || Distance2(mob, hx, hz) + (hy - mob.Y) * (hy - mob.Y) > 10 * 10))
             Unleash(mob, drop: true);
+        TickEffects(mob);
+        if (mob.Dead)
+            return;
         var changed = false;
         if (mob.Baby)
         {
@@ -726,7 +729,7 @@ public sealed partial class MobManager(BedrokiaServer server)
         if (ThinkBoss(mob, player, distance, tick))
             return;
         // The movement attribute is not blocks per tick: vanilla walking speed is about 0.45x it (zombie ~2 m/s).
-        var speed = mob.Kind.Speed * 0.45;
+        var speed = mob.Kind.Speed * 0.45 * EffectSpeed(mob);
         var world = mob.World!;
         var day = world.Dimension == 0 && world.Time % 24000 is < 12500 or > 23500;
         if (Behave(mob, player, distance, speed, day))
@@ -1775,6 +1778,8 @@ public sealed partial class MobManager(BedrokiaServer server)
         source ??= killer is not null ? DamageSource.PlayerAttack(killer) : DamageSource.Custom();
         if (mob.Kind == MobKind.Creaking && source.Cause != DamageCause.Void && HeartOf(mob) is not null)
             return false;
+        if (amount > 0 && (amount = AfterEffects(mob, amount, source)) <= 0)
+            return false;
         var pushOnly = amount == 0 && from is not null; // a snowball: no damage, only the knockback
         var ev = new EntityDamageEvent(mob, source, amount, from, killer);
         if (!server.Events.OnEntityDamage(ev))
@@ -1809,6 +1814,8 @@ public sealed partial class MobManager(BedrokiaServer server)
         }
         if (killer is not null && mob.Kind.Neutral && !(mob.Tamed && mob.Owner == OwnerKey(killer)) && killer.GameMode is not (GameMode.Creative or GameMode.Spectator))
             Anger(mob, killer);
+        if (mob.EffectLevel(EffectType.Infested) > 0)
+            Infest(mob.World!, mob.X, mob.Y, mob.Z);
         Provoke(mob, source);
         BossHurt(mob, amount, killer, source);
         if (mob.Dead)
@@ -1876,6 +1883,8 @@ public sealed partial class MobManager(BedrokiaServer server)
         }
 
         Split(mob);
+        if (mob.Effects is not null)
+            DeathEffects(mob.World!, new((float)mob.X, (float)mob.Y, (float)mob.Z), mob.EffectLevel(EffectType.WindCharged) > 0, mob.EffectLevel(EffectType.Oozing) > 0, mob);
         Broadcast(mob, EntityPackets.Event(mob.EntityId, EntityPackets.EventDeath));
         if (server.Events.HasEntityDeath)
         {

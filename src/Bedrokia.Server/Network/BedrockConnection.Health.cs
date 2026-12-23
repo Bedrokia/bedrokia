@@ -303,7 +303,7 @@ public sealed partial class BedrockConnection
         if (armour)
         {
             WearArmour(amount);
-            amount *= 1 - ArmourReduction(ArmourPoints());
+            amount *= 1 - ArmourReduction(ArmourPoints()) * ArmourLeft(source);
             amount *= 1 - Math.Min(ProtectionPoints(source), 20) * 0.04f;
         }
 
@@ -319,6 +319,8 @@ public sealed partial class BedrockConnection
 
         _hurtTicks = 10;
         AddExhaustion(0.1f);
+        if (_activeEffects.ContainsKey(EffectType.Infested))
+            _server.Mobs.Infest(World, Position.X, Position.Y - EyeHeight, Position.Z);
         var absorbed = Math.Min(Absorption, amount);
         Absorption -= absorbed;
         Health = Math.Max(0, Health - (amount - absorbed));
@@ -498,6 +500,8 @@ public sealed partial class BedrockConnection
     {
         _server.Vehicles.Dismount(this, teleport: false);
         Dead = true;
+        if (_activeEffects.Count > 0)
+            _server.Mobs.DeathEffects(World, new(Position.X, Position.Y - EyeHeight, Position.Z), _activeEffects.ContainsKey(EffectType.WindCharged), _activeEffects.ContainsKey(EffectType.Oozing));
         ClearEffects(EffectChangeCause.Death);
         CloseAllForms(FormCancelReason.UserClosed);
         DduiSession.CloseAll();
@@ -586,6 +590,7 @@ public sealed partial class BedrockConnection
         _positionHistory[(int)(_server.CurrentTick % PositionHistoryTicks)] = Position;
 
         TickHazards();
+        TickFrostWalker();
 
         if (Dead || GameMode == GameMode.Creative)
             return;
@@ -644,9 +649,10 @@ public sealed partial class BedrockConnection
         ["melon_slice"] = (2, 1.2f), ["mutton"] = (2, 1.2f), ["cooked_mutton"] = (6, 9.6f), ["porkchop"] = (3, 1.8f),
         ["cooked_porkchop"] = (8, 12.8f), ["potato"] = (1, 0.6f), ["pumpkin_pie"] = (8, 4.8f), ["rabbit"] = (3, 1.8f),
         ["cooked_rabbit"] = (5, 6), ["rotten_flesh"] = (4, 0.8f), ["salmon"] = (2, 0.4f), ["cooked_salmon"] = (6, 9.6f),
-        ["sweet_berries"] = (2, 0.4f), ["glow_berries"] = (2, 0.4f), ["beetroot"] = (1, 1.2f), ["mushroom_stew"] = (6, 7.2f),
-        ["beetroot_soup"] = (6, 7.2f), ["rabbit_stew"] = (10, 12), ["dried_kelp"] = (1, 0.6f), ["honey_bottle"] = (6, 1.2f),
+        ["sweet_berries"] = (2, 1.2f), ["glow_berries"] = (2, 1.2f), ["beetroot"] = (1, 1.2f), ["mushroom_stew"] = (6, 7.2f),
+        ["beetroot_soup"] = (6, 7.2f), ["rabbit_stew"] = (10, 12), ["dried_kelp"] = (1, 0.2f), ["honey_bottle"] = (6, 1.2f),
         ["tropical_fish"] = (1, 0.2f), ["pufferfish"] = (1, 0.2f), ["spider_eye"] = (2, 3.2f), ["poisonous_potato"] = (2, 1.2f),
+        ["chorus_fruit"] = (4, 2.4f), ["suspicious_stew"] = (6, 7.2f), ["ominous_bottle"] = (0, 0),
     };
 
     private static (int Food, float Saturation)? FoodValue(ItemStack? stack)
@@ -667,7 +673,7 @@ public sealed partial class BedrockConnection
         var name = held.Type.Name;
         var isPotion = name == "minecraft:potion";
         var isMilk = name == "minecraft:milk_bucket";
-        var always = isPotion || isMilk || name is "minecraft:golden_apple" or "minecraft:enchanted_golden_apple"
+        var always = isPotion || isMilk || AlwaysEdible(name) || name is "minecraft:golden_apple" or "minecraft:enchanted_golden_apple"
             || (CustomItemRegistry.Get(name)?.GetComponent<FoodItemComponent>()?.CanAlwaysEat == true);
         if ((FoodValue(held) is not null || isPotion || isMilk) && (Food < MaxFood || always || GameMode == GameMode.Creative) && _eatingSince < 0)
             _eatingSince = _server.CurrentTick;
@@ -700,7 +706,7 @@ public sealed partial class BedrockConnection
 
         if (isPotion)
         {
-            if (StatusEffects.FromPotionMeta(held.Meta) is { } effect)
+            foreach (var effect in StatusEffects.AllFromPotionMeta(held.Meta))
                 AddEffect(effect, EffectChangeCause.Potion);
 
             if (GameMode != GameMode.Creative)
@@ -740,13 +746,15 @@ public sealed partial class BedrockConnection
                 AddEffect(new EffectInstance(EffectType.FireResistance, 0, 6000), EffectChangeCause.Potion);
             }
 
-            var bowl = held.Type.Name.EndsWith("_stew") || held.Type.Name.EndsWith("_soup");
+            var left = held.Type.Name.EndsWith("_stew") || held.Type.Name.EndsWith("_soup") ? "bowl"
+                : held.Type.Name == "minecraft:honey_bottle" ? "glass_bottle" : null;
             if (GameMode != GameMode.Creative)
             {
                 Send(Inventory.ConsumeHeld());
-                if (bowl && ItemStack.Of("bowl") is { } empty)
-                    Send([.. Inventory.Add(empty).Packets]);
+                if (left is not null && ItemStack.Of(left) is { } empty)
+                    GiveItem(empty);
             }
+            FoodEffects(held);
         }
         SendVitals();
     }
@@ -841,7 +849,8 @@ public sealed partial class BedrockConnection
             AddExhaustion(0.05f); // a jump
         if (float.IsNaN(_fallPeak))
             return;
-        var fallen = _fallPeak - y;
+        var fallen = Math.Min(_fallPeak, float.IsNaN(_launchedFrom) ? _fallPeak : _launchedFrom) - y;
+        _launchedFrom = float.NaN;
         _fallPeak = float.NaN;
         // What it lands on: slime cancels the fall, hay and honey keep 20 %, a bed 50 %.
         var landedOn = World!.GetBlock((int)Math.Floor(Position.X), (int)Math.Floor(y - EyeHeight - 0.1f), (int)Math.Floor(Position.Z))?.Name;
@@ -1035,10 +1044,7 @@ public sealed partial class BedrockConnection
                 return;
             var held = Inventory.Held;
             damage += 1.25f * Enchanting.Level(held, "sharpness");
-            if (mob.Kind == MobKind.Zombie || mob.Kind == MobKind.Skeleton)
-                damage += 2.5f * Enchanting.Level(held, "smite");
-            if (mob.Kind == MobKind.Spider)
-                damage += 2.5f * Enchanting.Level(held, "bane_of_arthropods");
+            damage += BonusAgainst(held, mob);
             if (_server.Mobs.Damage(mob, damage, (Position.X, Position.Z), this, Enchanting.Level(held, "knockback"), Enchanting.Level(held, "looting"), source: DamageSource.PlayerAttack(this)))
             {
                 mob.FireTicks = Math.Max(mob.FireTicks, 80 * Enchanting.Level(held, "fire_aspect"));
@@ -1050,7 +1056,7 @@ public sealed partial class BedrockConnection
         {
             if (InReach(victim))
             {
-                damage += 1.25f * Enchanting.Level(Inventory.Held, "sharpness");
+                damage += 1.25f * Enchanting.Level(Inventory.Held, "sharpness") + ImpalingBonus(Inventory.Held, victim);
                 // Critical hit (PocketMine/vanilla): falling, not in water, not riding, not blind: x1.5 and stars.
                 var critical = !float.IsNaN(_fallPeak) && _fallPeak > Position.Y && Riding is null && !_activeEffects.ContainsKey(EffectType.Blindness)
                                && World.GetBlock((int)Math.Floor(Position.X), (int)Math.Floor(Position.Y - EyeHeight), (int)Math.Floor(Position.Z)) != Blocks.Water;
@@ -1090,7 +1096,7 @@ public sealed partial class BedrockConnection
         return name.EndsWith("_sword") ? 5 + tier
             : name.EndsWith("_axe") ? 4 + tier
             : name.EndsWith("_pickaxe") ? 3 + tier
-            : name.EndsWith("_shovel") ? 2 + tier
+            : name.EndsWith("_shovel") || name.EndsWith("_spear") ? 2 + tier
             : 1;
     }
 }

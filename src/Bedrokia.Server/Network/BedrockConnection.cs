@@ -1042,8 +1042,10 @@ public sealed partial class BedrockConnection
             && Enchanting.Level(Inventory.Armour[0], "aqua_affinity") == 0)
             ticks *= 5;
         var progress = 1 / ticks;
-        if (_activeEffects.TryGetValue(EffectType.Haste, out var haste))
-            progress *= (1 + 0.2f * (haste.Amplifier + 1)) * MathF.Pow(1.2f, haste.Amplifier + 1);
+        // Conduit Power also digs as Haste does; the stronger of the two counts.
+        var haste = Math.Max(_activeEffects.GetValueOrDefault(EffectType.Haste)?.Amplifier ?? -1, _activeEffects.GetValueOrDefault(EffectType.ConduitPower)?.Amplifier ?? -1) + 1;
+        if (haste > 0)
+            progress *= (1 + 0.2f * haste) * MathF.Pow(1.2f, haste);
         if (_activeEffects.TryGetValue(EffectType.MiningFatigue, out var fatigue))
             progress *= MathF.Pow(0.21f, fatigue.Amplifier + 1);
         return progress;

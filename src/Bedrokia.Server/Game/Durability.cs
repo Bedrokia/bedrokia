@@ -59,6 +59,8 @@ public static class Durability
             return 0;
         if (parts[1] is "sword" or "pickaxe" or "axe" or "shovel" or "hoe" && Tiers.TryGetValue(parts[0], out var tier))
             return tier;
+        if (parts[1] == "spear")
+            return ItemStack.GetMaxDurability(name);
         if (ArmourMaterial.TryGetValue(parts[0], out var material) && ArmourPiece.TryGetValue(parts[1], out var piece))
             return material * piece;
         return 0;

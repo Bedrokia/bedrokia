@@ -25,7 +25,7 @@ public static class Grindstone
     public static bool IsCurse(string name)
     {
         name = name.ToLowerInvariant().Replace("minecraft:", "");
-        return name is "binding_curse" or "vanishing_curse";
+        return name is "binding_curse" or "vanishing_curse" or "binding" or "vanishing";
     }
 
     /// <summary>

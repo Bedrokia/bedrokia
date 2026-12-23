@@ -112,7 +112,7 @@ public sealed partial class BedrockConnection
     private bool UnderWater(float y)
     {
         int bx = (int)MathF.Floor(Position.X), by = (int)MathF.Floor(y), bz = (int)MathF.Floor(Position.Z);
-        if (World.GetBlock(bx, by, bz) is not { } block)
+        if (World?.GetBlock(bx, by, bz) is not { } block)
             return false;
         if (!IsWater(block))
             return World.IsWaterlogged(bx, by, bz);
