@@ -717,8 +717,9 @@ public sealed partial class BedrockConnection
                     Items.RegistryPacket,
                     Entities.ActorIdentifiers.Packet,
                     Biome.DefinitionListPacket);
-                if (Game.Custom.Entities.CustomEntityRegistry.Count > 0)
-                    Send(Packets.SyncActorProperty(Game.Custom.Entities.CustomEntityRegistry.GetSyncPropertiesNbt()));
+                // Only with properties: the client rejects an empty compound and disconnects.
+                if (Game.Custom.Entities.CustomEntityRegistry.GetSyncPropertiesNbt() is { Count: > 0 } properties)
+                    Send(Packets.SyncActorProperty(properties));
                 break;
             }
             default:
@@ -1440,11 +1441,10 @@ public sealed partial class BedrockConnection
         _server.CheckSupport(x, y + 1, z, World); // what stood on it falls (sugar cane, flowers, torches...)
         if (current!.Name is "minecraft:obsidian" or "minecraft:portal")
             BreakPortal(x, y, z);
-        // The breaker's client shows its own particles; the others need the event.
-        _server.BroadcastInExcept(World, this, Packets.LevelEvent(LevelEventDestroyParticles, x, y, z, unchecked((int)current!.NetworkId)));
-        if (GameMode == GameMode.Creative) // a creative client shows neither particles nor sound for an instant break
-            Send(Packets.LevelEvent(LevelEventDestroyParticles, x, y, z, unchecked((int)current.NetworkId)),
-                LevelSound("break", x + 0.5f, y + 0.5f, z + 0.5f, unchecked((int)current.NetworkId)));
+        // The breaker included: its client shows no particles of its own, in survival either (seen on 1.26.71).
+        _server.BroadcastIn(World, Packets.LevelEvent(LevelEventDestroyParticles, x, y, z, unchecked((int)current!.NetworkId)));
+        if (GameMode == GameMode.Creative) // nor the sound of an instant break
+            Send(LevelSound("break", x + 0.5f, y + 0.5f, z + 0.5f, unchecked((int)current.NetworkId)));
         if (GameMode != GameMode.Survival)
         {
             if (broken?.Id == "ShulkerBox")

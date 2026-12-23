@@ -53,7 +53,11 @@ public sealed record SelectionBoxBlockComponent(
             ["enabled"] = (byte)(Enabled ? 1 : 0)
         };
         if (Origin is { Length: 3 } && Size is { Length: 3 })
-            dict["boxes"] = BoxComponents.Boxes(Origin, Size);
+        {
+            // Unlike collision_box, no "boxes" list here: origin/size float lists, as Dragonfly (MIT) sends them.
+            dict["origin"] = new NbtList(Nbt.Float, Origin.Cast<object>().ToList());
+            dict["size"] = new NbtList(Nbt.Float, Size.Cast<object>().ToList());
+        }
         return dict;
     }
 }

@@ -21,6 +21,19 @@ namespace Bedrokia.Tests;
 public class CustomContentTests
 {
     [Fact]
+    public void Selection_box_is_sent_as_origin_and_size_not_as_boxes()
+    {
+        var nbt = new SelectionBoxBlockComponent(true, [-8, 0, -6.5f], [16, 12, 13]).BuildNbt();
+
+        Assert.False(nbt.ContainsKey("boxes"));
+        var origin = Assert.IsType<NbtList>(nbt["origin"]);
+        var size = Assert.IsType<NbtList>(nbt["size"]);
+        Assert.Equal((Nbt.Float, Nbt.Float), (origin.ElementType, size.ElementType));
+        Assert.Equal([-8f, 0f, -6.5f], origin.Values);
+        Assert.Equal([16f, 12f, 13f], size.Values);
+    }
+
+    [Fact]
     public void Custom_item_builder_creates_weapon_with_correct_components()
     {
         var sword = CustomItemBuilder.CreateWeapon("custom:ruby_blade", "Ruby Blade", "ruby_blade", 9, 1200)
