@@ -1413,6 +1413,8 @@ public sealed partial class BedrockConnection
                     contents[slot] = null;
                 }
         }
+        if (current!.Name == "minecraft:trip_wire" && Inventory.Held?.Type.Name == "minecraft:shears")
+            world.SetBlock(x, y, z, With(current, "disarmed_bit", (byte)1)); // cut with shears: the hooks do not go off
         world.SetBlock(x, y, z, Blocks.Air);
         _server.LeafSupportChanged(world, x, y, z, current!, Blocks.Air);
         AddExhaustion(0.005f);

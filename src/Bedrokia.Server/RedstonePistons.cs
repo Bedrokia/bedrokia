@@ -19,8 +19,8 @@ namespace Bedrokia.Server;
 /// Pistons: a powered one pushes up to 12 blocks (slime and honey drag their neighbours), a sticky one pulls back what
 /// it touches. The blocks move at once: the client draws the arm from the "PistonArm" block actor.
 /// </summary>
-/// <remarks>ponytail: no sliding animation and entities are not pushed; blocks with a block entity do not move, so no
-/// container can be lost or copied.</remarks>
+/// <remarks>ponytail: the arm slides on the client but the blocks jump (sliding them needs "MovingBlock" actors, to check
+/// against a real server first), and slime throws nobody. Containers do not move, so none can be lost or copied.</remarks>
 internal sealed partial class Redstone
 {
     private const int MaxPushed = 12, PistonDelay = 2;
@@ -42,7 +42,7 @@ internal sealed partial class Redstone
         var (x, y, z) = At(key);
         if (power > 0 == extended)
         {
-            Send(x, z, PistonActor(x, y, z, extended, sticky));
+            Show(key, extended ? 2 : 0, sticky);
             return;
         }
         if (Allowed(key, extended ? 15 : 0, power) is not { } allowed || allowed > 0 == extended
@@ -57,11 +57,14 @@ internal sealed partial class Redstone
         }
         else
         {
-            if (!Push(key, front, piston.Dir, pulling: false))
+            var filled = new List<BlockPos> { Pos(front) };
+            if (!Push(key, front, piston.Dir, pulling: false, filled))
                 return;
             Place(front, Blocks.Get(sticky ? "sticky_piston_arm_collision" : "piston_arm_collision", ("facing_direction", block.States["facing_direction"])));
+            PushEntities(filled, Step[piston.Dir]);
         }
-        Send(x, z, PistonActor(x, y, z, !extended, sticky));
+        Show(key, extended ? 3 : 1, sticky);
+        Later(key, PistonDelay); // then it is seen at rest
         Send(x, z, Network.BedrockConnection.LevelSound(extended ? "piston.in" : "piston.out", x + 0.5f, y + 0.5f, z + 0.5f, -1));
     }
 
@@ -79,7 +82,7 @@ internal sealed partial class Redstone
     }
 
     // Moves the block at start, and all it pushes or drags, one block towards d. False when something holds them.
-    private bool Push(long piston, long start, int d, bool pulling)
+    private bool Push(long piston, long start, int d, bool pulling, List<BlockPos>? filled = null)
     {
         var moved = new List<long>();
         var broken = new List<long>();
@@ -101,7 +104,7 @@ internal sealed partial class Redstone
         if (moved.Count > 0 && server.Events.HasPistonPush)
         {
             var (px, py, pz) = At(piston);
-            var attached = moved.Select(At).Select(p => new BlockPos(p.X, p.Y, p.Z)).ToList();
+            var attached = moved.Select(Pos).ToList();
             if (!server.Events.OnPistonPush(new PistonPushEvent(new BlockPos(px, py, pz), attached)))
                 return false;
         }
@@ -109,18 +112,26 @@ internal sealed partial class Redstone
         foreach (var key in broken)
             Break(key);
         // The furthest first, so none lands on one that has not moved yet.
-        var blocks = moved.Select(k => (Key: k, Block: Block(k)!)).OrderByDescending(b =>
+        var blocks = moved.Select(k => (Key: k, Block: Block(k)!, Entity: EntityAt(k))).OrderByDescending(b =>
         {
             var (x, y, z) = At(b.Key);
             return x * Step[d].X + y * Step[d].Y + z * Step[d].Z;
         }).ToList();
-        foreach (var (key, block) in blocks)
+        foreach (var (key, block, entity) in blocks)
         {
-            Place(Next(key, d), block);
+            var to = Next(key, d);
+            Place(to, block);
+            filled?.Add(Pos(to));
+            if (entity is not null)
+            {
+                var (x, y, z) = At(to);
+                world.SetBlockEntity(x, y, z, entity);
+                Send(x, z, BlockEntity.DataPacket(x, y, z, entity));
+            }
             if (!moved.Contains(Next(key, d ^ 1))) // else the block behind fills it: nothing falls in between
                 Place(key, Blocks.Air);
         }
-        foreach (var (key, _) in blocks)
+        foreach (var (key, _, _) in blocks)
         {
             var (x, y, z) = At(key);
             server.ApplyGravity(x + Step[d].X, y + Step[d].Y, z + Step[d].Z, world);
@@ -158,9 +169,8 @@ internal sealed partial class Redstone
     private bool Movable(long key, BlockType block)
     {
         var info = Of(block);
-        var (x, y, z) = At(key);
         return !block.Unbreakable && info.Kind != Kind.Arm && !(info.Kind == Kind.Piston && Extended(key, info))
-               && BlockEntity.For(block) is null && world.GetBlockEntity(x, y, z) is null
+               && (EntityAt(key) ?? BlockEntity.For(block))?.Id is null or "Music" or "PistonArm"
                && !block.Name.Contains("obsidian") && block.Name is not ("minecraft:respawn_anchor" or "minecraft:reinforced_deepslate"
                    or "minecraft:enchanting_table" or "minecraft:beacon" or "minecraft:mob_spawner" or "minecraft:trial_spawner" or "minecraft:vault"
                    or "minecraft:lodestone" or "minecraft:conduit" or "minecraft:dispenser" or "minecraft:dropper" or "minecraft:hopper"
@@ -193,17 +203,72 @@ internal sealed partial class Redstone
         Place(key, Blocks.Air);
     }
 
-    /// <summary>
-    /// Block actor of a piston at rest (fields from the Minecraft wiki, Bedrock block entity format): state 0 is in, 2 is out.
-    /// </summary>
-    internal static OrderedDictionary<string, object> PistonNbt(int x, int y, int z, bool extended, bool sticky) => new()
+    private static BlockPos Pos(long key)
     {
-        ["id"] = "PistonArm", ["x"] = x, ["y"] = y, ["z"] = z, ["isMovable"] = (byte)(extended ? 0 : 1),
-        ["Progress"] = extended ? 1f : 0f, ["LastProgress"] = extended ? 1f : 0f,
-        ["State"] = (byte)(extended ? 2 : 0), ["NewState"] = (byte)(extended ? 2 : 0), ["Sticky"] = (byte)(sticky ? 1 : 0),
-    };
+        var (x, y, z) = At(key);
+        return new BlockPos(x, y, z);
+    }
 
-    // BlockActorData, as BlockEntity.DataPacket.
-    private static byte[] PistonActor(int x, int y, int z, bool extended, bool sticky) =>
-        new BedrockWriter().VarUInt32(56).VarInt32(x).VarInt32(y).VarInt32(z).Bytes(Nbt.Write(PistonNbt(x, y, z, extended, sticky), network: true)).ToArray();
+    private BlockEntity? EntityAt(long key)
+    {
+        var (x, y, z) = At(key);
+        return world.GetBlockEntity(x, y, z);
+    }
+
+    // --- Entities in the way ---
+
+    internal static bool Touches(BlockPos cell, double x, double y, double z, double half, double height) =>
+        x + half > cell.X && x - half < cell.X + 1 && z + half > cell.Z && z - half < cell.Z + 1 && y + height > cell.Y && y < cell.Y + 1;
+
+    // Those in the blocks just filled go one block further, as the blocks did, unless a wall is there.
+    private void PushEntities(List<BlockPos> cells, (int X, int Y, int Z) by)
+    {
+        bool Goes(double x, double y, double z, double half, double height) =>
+            cells.Any(c => Touches(c, x, y, z, half, height))
+            && !Entities.BlockPhysics.IsSolid(world.GetBlock((int)Math.Floor(x + by.X), (int)Math.Floor(y + by.Y + 0.01), (int)Math.Floor(z + by.Z)));
+        foreach (var player in server.PlayersList)
+            if (player.IsInGame && player.World == world && !player.Dead && player.GameMode != Core.GameMode.Spectator && player.Riding is null
+                && player.Position is var (px, eyes, pz) && eyes - Network.BedrockConnection.EyeHeight is var feet && Goes(px, feet, pz, 0.3, 1.8))
+                player.Teleport(px + by.X, feet + by.Y, pz + by.Z);
+        foreach (var mob in server.Mobs.All)
+            if (mob.World == world && !mob.Dead && Goes(mob.X, mob.Y, mob.Z, mob.Width / 2, mob.Height))
+                (mob.X, mob.Y, mob.Z) = (mob.X + by.X, mob.Y + by.Y, mob.Z + by.Z);
+        foreach (var item in world.DroppedItems.All)
+            if (Goes(item.X, item.Y, item.Z, 0.125, 0.25))
+                (item.X, item.Y, item.Z) = (item.X + by.X, item.Y + by.Y, item.Z + by.Z);
+        foreach (var vehicle in server.Vehicles.All)
+            if (vehicle.World == world && Goes(vehicle.X, vehicle.Y, vehicle.Z, vehicle.Width / 2, vehicle.Height))
+                (vehicle.X, vehicle.Y, vehicle.Z) = (vehicle.X + by.X, vehicle.Y + by.Y, vehicle.Z + by.Z);
+        server.PushTnt(world, cells, by.X, by.Y, by.Z);
+    }
+
+    // --- What clients see ---
+
+    /// <summary>
+    /// Fields of a piston's block actor (Minecraft wiki, Bedrock block entity format). State: 0 in, 1 pushing, 2 out, 3 pulling.
+    /// </summary>
+    internal static OrderedDictionary<string, object> PistonData(int state, bool sticky)
+    {
+        float last = state is 0 or 1 ? 0 : 1;
+        return new()
+        {
+            ["isMovable"] = (byte)(state == 0 ? 1 : 0),
+            ["LastProgress"] = last, ["Progress"] = state is 1 or 3 ? 0.5f : last,
+            ["State"] = (byte)state, ["NewState"] = (byte)state, ["Sticky"] = (byte)(sticky ? 1 : 0),
+        };
+    }
+
+    // The chunk keeps where the piston will rest; only the players there see it move.
+    private void Show(long key, int state, bool sticky)
+    {
+        var (x, y, z) = At(key);
+        if (EntityAt(key) is not { Id: "PistonArm" } actor)
+            actor = new BlockEntity("PistonArm", 0);
+        foreach (var (name, value) in PistonData(state, sticky))
+            actor.Data[name] = value;
+        Send(x, z, BlockEntity.DataPacket(x, y, z, actor));
+        foreach (var (name, value) in PistonData(state switch { 1 => 2, 3 => 0, _ => state }, sticky))
+            actor.Data[name] = value;
+        world.SetBlockEntity(x, y, z, actor);
+    }
 }

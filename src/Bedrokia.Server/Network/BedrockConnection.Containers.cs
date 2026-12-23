@@ -79,7 +79,14 @@ public sealed partial class BedrockConnection
     {
         var world = World;
         var anchor = world.ContainerAnchor(at.X, at.Y, at.Z);
-        if (_server.Players.Any(p => p != this && p.OpenContainerAt == anchor && p.World == world) || world.GetBlock(at.X, at.Y, at.Z) is not { } block)
+        if (world.GetBlock(at.X, at.Y, at.Z) is not { } block)
+            return;
+        var others = _server.Players.Count(p => p != this && p.OpenContainerAt == anchor && p.World == world);
+        (int X, int Y, int Z)[] halves = world.GetBlockEntity(at.X, at.Y, at.Z) is { } entity && Game.World.PairOf(entity, at.Y) is { } pair ? [at, pair] : [at];
+        if (block.Name == "minecraft:trapped_chest")
+            foreach (var (x, y, z) in halves)
+                world.Redstone?.TrappedChestViewers(x, y, z, others + (open ? 1 : 0));
+        if (others > 0)
             return;
         var sound = kind switch
         {
@@ -99,7 +106,6 @@ public sealed partial class BedrockConnection
             _server.BroadcastIn(world, Packets.UpdateBlock(at.X, at.Y, at.Z, shown.NetworkId));
             return;
         }
-        (int X, int Y, int Z)[] halves = world.GetBlockEntity(at.X, at.Y, at.Z) is { } entity && Game.World.PairOf(entity, at.Y) is { } pair ? [at, pair] : [at];
         foreach (var (x, y, z) in halves) // BlockEvent (gophertunnel, MIT): 1 = chest state, 1 open / 0 closed
             _server.BroadcastIn(world, new BedrockWriter().VarUInt32(BlockEventId).VarInt32(x).VarInt32(y).VarInt32(z).VarInt32(1).VarInt32(open ? 1 : 0).ToArray());
     }

@@ -583,7 +583,7 @@ public sealed partial class MobManager
     {
         var home = state.Home;
         if (state.Aim is null)
-            state.Aim = (home.X, Surface(mob.World!, (int)Math.Floor(home.X), (int)Math.Floor(home.Z), (int)home.Y) ?? home.Y, home.Z);
+            state.Aim = (home.X, FindFloor(mob.World!, (int)Math.Floor(home.X), (int)home.Y + 40, (int)Math.Floor(home.Z), 80, 2) ?? home.Y, home.Z);
         var perch = state.Aim.Value;
         if (Distance2(mob, perch.X, perch.Z) + (perch.Y - mob.Y) * (perch.Y - mob.Y) > 4)
         {

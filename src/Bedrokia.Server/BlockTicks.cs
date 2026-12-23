@@ -62,6 +62,18 @@ public sealed partial class BedrokiaServer
     public void CheckSupport(int x, int y, int z, World? world = null)
     {
         world ??= World;
+        // What hung on the sides of the block that changed, or stood on it by its button face.
+        if (world.GetBlock(x, y - 1, z) is { } holder && !BlockPhysics.IsSolid(holder))
+            for (var d = 0; d < 6; d++)
+            {
+                var (hx, hy, hz) = d switch { 0 => (x, y - 2, z), 1 => (x, y, z), 2 => (x, y - 1, z - 1), 3 => (x, y - 1, z + 1), 4 => (x - 1, y - 1, z), _ => (x + 1, y - 1, z) };
+                if (world.GetBlock(hx, hy, hz) is not { IsAir: false } held || Support.HeldFrom(held) != (d ^ 1))
+                    continue;
+                foreach (var drop in DropRules.Drops(held, null, _blockRandom))
+                    DropItem(drop, hx + 0.5f, hy + 0.25f, hz + 0.5f, world: world);
+                BroadcastIn(world, Packets.LevelEvent(2001, hx, hy, hz, unchecked((int)held.NetworkId))); // break particles
+                SetBlockAndUpdate(hx, hy, hz, Blocks.Air, world);
+            }
         for (var cy = y; cy <= Chunk.MaxY; cy++)
         {
             if (world.GetBlock(x, cy, z) is not { } block || !Support.Unsupported(block, world.GetBlock(x, cy - 1, z)))

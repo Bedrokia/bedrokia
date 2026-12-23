@@ -26,7 +26,8 @@ namespace Bedrokia.Server;
 /// waits for the next one. Unloaded chunks are never loaded: their blocks read as null and power nothing.
 /// Directions are Bedrock faces: 0 down, 1 up, 2 north, 3 south, 4 west, 5 east; the opposite is d ^ 1.
 /// </summary>
-/// <remarks>ponytail: pending delays and comparator levels are not saved: a clock stopped by a restart needs a touch.</remarks>
+/// <remarks>Delays and comparator levels are not saved: the components of a loaded chunk look at their inputs again
+/// (<see cref="Waiting"/>), so a clock goes on. ponytail: only a pulse shorter than a repeater's delay can be lost.</remarks>
 internal sealed partial class Redstone(BedrokiaServer server, World world)
 {
     /// <summary>Steps (a component or a wire looked at) per world and tick: a few milliseconds.</summary>
@@ -39,8 +40,8 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
 
     private enum Kind : byte
     {
-        None, Block, Lever, Button, Plate, Detector, Observer, // sources
-        Wire, Torch, Repeater, Comparator,                     // they receive and emit
+        None, Block, Lever, Button, Plate, Detector, Observer, Daylight, Target, TrappedChest, // sources
+        Hook, Tripwire, Wire, Torch, Repeater, Comparator,                     // they receive and emit
         Lamp, Openable, Tnt, Note, Rail, Dispenser, Hopper, Bulb, Piston, // they only receive
         Arm,
     }
@@ -51,7 +52,7 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
     private sealed record Info(Kind Kind, bool Conducts, int Dir = 0, int Level = 0, int Sides = 0, int Delay = 0, bool Subtract = false, bool Locked = false)
     {
         public bool On => Level > 0;
-        public bool Receives => Kind is >= Kind.Wire and <= Kind.Piston;
+        public bool Receives => Kind is >= Kind.Hook and <= Kind.Piston;
     }
 
     private static readonly Info Nothing = new(Kind.None, false);
@@ -82,7 +83,11 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
         switch (name)
         {
             case "redstone_block": return new(Kind.Block, false, Level: 15);
-            case "daylight_detector" or "daylight_detector_inverted": return new(Kind.Block, false, Level: Int("redstone_signal"));
+            case "daylight_detector" or "daylight_detector_inverted": return new(Kind.Daylight, false, Level: Int("redstone_signal"));
+            case "target": return new(Kind.Target, true);
+            case "trapped_chest": return new(Kind.TrappedChest, false);
+            case "tripwire_hook": return new(Kind.Hook, false, Support.HeldFrom(block), On("powered_bit"));
+            case "trip_wire": return new(Kind.Tripwire, false, Level: On("powered_bit"), Delay: Int("attached_bit"), Locked: Int("disarmed_bit") != 0);
             case "lever":
                 var direction = (string)block.States["lever_direction"];
                 return new(Kind.Lever, false, direction.StartsWith("up_") ? 0 : direction.StartsWith("down_") ? 1 : Side("lever_direction") ^ 1, On("open_bit"));
@@ -194,7 +199,7 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
         var from = Next(key, d);
         var info = InfoAt(from);
         if (info.Conducts)
-            return Through(from, dust);
+            return Math.Max(Weak(info, from, d ^ 1), Through(from, dust));
         return info.Kind == Kind.Wire && !dust ? 0 : Weak(info, from, d ^ 1);
     }
 
@@ -213,7 +218,8 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
 
     private int Weak(Info info, long key, int towards) => info.Kind switch
     {
-        Kind.Block or Kind.Lever or Kind.Button or Kind.Plate or Kind.Detector => info.Level,
+        Kind.Block or Kind.Lever or Kind.Button or Kind.Plate or Kind.Detector or Kind.Daylight or Kind.Hook => info.Level,
+        Kind.Target or Kind.TrappedChest => _emitted.GetValueOrDefault(key),
         Kind.Wire => towards == 0 || (info.Sides >> towards & 1) != 0 ? info.Level : 0,
         Kind.Torch => towards != info.Dir ? info.Level : 0,
         Kind.Repeater or Kind.Observer => towards == (info.Dir ^ 1) ? info.Level : 0,
@@ -223,7 +229,8 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
 
     private int Strong(Info info, long key, int towards) => info.Kind switch
     {
-        Kind.Lever or Kind.Button or Kind.Plate or Kind.Detector => towards == info.Dir ? info.Level : 0,
+        Kind.Lever or Kind.Button or Kind.Plate or Kind.Detector or Kind.Hook => towards == info.Dir ? info.Level : 0,
+        Kind.TrappedChest => towards == 0 ? Weak(info, key, towards) : 0,
         Kind.Torch => towards == 1 ? info.Level : 0,
         Kind.Repeater or Kind.Observer or Kind.Comparator => Weak(info, key, towards),
         _ => 0,
@@ -271,6 +278,11 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
             _comparators.Remove(key);
             _power.Remove(key);
             _torchFlips.Remove(key);
+            _emitted.Remove(key);
+            if (info.Kind == Kind.Daylight)
+                _sensors.Add(key);
+            if (was is { Kind: Kind.Tripwire, Delay: 1, Locked: false })
+                StringBroke(key);
             if (was.Kind == Kind.Piston)
                 RemoveArm(key, was);
             if (info.Kind == Kind.Piston)
@@ -280,11 +292,17 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
             Enqueue(key);
         var component = was.Kind != Kind.None || info.Kind != Kind.None;
         for (var d = 0; d < 6; d++)
+            if (Next(key, d) is var next && InfoAt(next) is { Kind: Kind.Observer, On: false } eye && eye.Dir == (d ^ 1))
+                Later(next, ObserverDelay);
+        MarkAround(key, component);
+    }
+
+    private void MarkAround(long key, bool component)
+    {
+        for (var d = 0; d < 6; d++)
         {
             var next = Next(key, d);
             var near = InfoAt(next);
-            if (near.Kind == Kind.Observer && near.Dir == (d ^ 1) && !near.On)
-                Later(next, ObserverDelay);
             Mark(next, near);
             // Power crosses solid blocks, and wire links to wire one block up or down beside it.
             if (component && (near.Conducts || !_powerOnly && d < 2))
@@ -318,7 +336,9 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
 
     internal void Tick()
     {
+        WakeChunks();
         TickPlates();
+        TickSensors();
         _work = 0;
         while (_work < MaxWork && _later.TryPeek(out var key, out var when) && when.Due <= server.CurrentTick)
         {
@@ -401,13 +421,20 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
 
     private void Update(long key)
     {
-        if (Block(key) is not { } block)
+        if (Freeze(key) || Block(key) is not { } block)
             return;
         var info = Of(block);
         switch (info.Kind)
         {
             case Kind.Wire:
                 UpdateWire(key, info.Level);
+                break;
+            case Kind.Hook:
+                UpdateHook(key, info);
+                break;
+            case Kind.Tripwire:
+                foreach (var hook in HooksAround(key))
+                    Enqueue(hook);
                 break;
             case Kind.Torch:
                 if (info.On == Input(key, info.Dir, dust: true) > 0)
@@ -437,7 +464,7 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
 
     private void Due(long key)
     {
-        if (Block(key) is not { } block)
+        if (Freeze(key) || Block(key) is not { } block)
             return;
         var info = Of(block);
         switch (info.Kind)
@@ -475,6 +502,17 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
                 Set(key, "powered_bit", info.On ? 0 : 1);
                 if (!info.On)
                     Later(key, ObserverDelay);
+                break;
+            case Kind.Target:
+                _emitted.Remove(key);
+                MarkAround(key, component: true);
+                break;
+            case Kind.Hook:
+                _broken.Remove(key);
+                UpdateHook(key, info);
+                break;
+            case Kind.Button: // one that was pressed when the server stopped
+                Set(key, "button_pressed_bit", 0);
                 break;
             case Kind.Lamp:
                 if (info.On && !_power.ContainsKey(key))
@@ -702,7 +740,6 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
                 break;
             case Kind.Openable:
                 // Hands open wooden doors too: only a change of power moves them. Iron ones follow the power.
-                // ponytail: a wooden door powered across a restart stays open once, its last power is not saved.
                 if (on == info.On || on == was && !block.Name.Contains("iron_"))
                     break;
                 Set(key, "open_bit", on ? 1 : 0);
@@ -717,9 +754,8 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
                 server.PrimeTnt(x, y, z, world: world);
                 break;
             case Kind.Note:
-                // ponytail: always the lowest harp note: note blocks store no pitch yet (it needs a block entity).
-                if (on && !was && world.GetBlock(x, y + 1, z) is { IsAir: true })
-                    Send(x, z, BedrockConnection.LevelSound("note", x + 0.5f, y + 0.5f, z + 0.5f, 0));
+                if (on && !was)
+                    PlayNote(x, y, z);
                 break;
             case Kind.Rail:
                 if (on != was) // its source also held the rails along the track
@@ -774,13 +810,13 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
         }
     }
 
-    // --- Pressure plates ---
+    // --- What entities press: plates, string, detector rails; and activator rails ---
 
-    private readonly Dictionary<long, long> _plates = []; // pressed ones, and when they pop back
+    private readonly Dictionary<long, long> _pressed = []; // and when each one pops back
     private readonly Dictionary<long, int> _steppedOn = [];
 
-    // Looks under the entities, never at the plates of the world.
-    // ponytail: the block under an entity's centre, not its whole box.
+    // Looks at the blocks entities are in, never at the plates of the world.
+    // ponytail: the column under an entity's centre, not its whole box.
     private void TickPlates()
     {
         if (server.CurrentTick % 2 != 0)
@@ -788,52 +824,363 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
         _steppedOn.Clear();
         foreach (var player in server.PlayersList)
             if (player.IsInGame && player.World == world && !player.Dead && player.GameMode != Core.GameMode.Spectator)
-                Press(player.Position.X, player.Position.Y - BedrockConnection.EyeHeight, player.Position.Z, item: false);
+                Press(player.Position.X, player.Position.Y - BedrockConnection.EyeHeight, player.Position.Z, 1.8);
         foreach (var mob in server.Mobs.All)
             if (mob.World == world && !mob.Dead)
-                Press(mob.X, mob.Y, mob.Z, item: false);
+                Press(mob.X, mob.Y, mob.Z, mob.Height);
         foreach (var item in world.DroppedItems.All)
-            Press(item.X, item.Y, item.Z, item: true);
+            Press(item.X, item.Y, item.Z, 0.25, item: true);
+        List<BedrockConnection>? thrownOut = null;
+        foreach (var cart in server.Vehicles.All)
+        {
+            if (cart.World != world || !cart.IsMinecart)
+                continue;
+            var key = Key((int)Math.Floor(cart.X), (int)Math.Floor(cart.Y + 0.01), (int)Math.Floor(cart.Z));
+            var rail = Block(key);
+            if (Of(rail).Kind == Kind.Detector)
+                _steppedOn[key] = 1;
+            else if (rail?.Name == "minecraft:activator_rail" && Of(rail).On && cart.Rider is { } rider)
+                (thrownOut ??= []).Add(rider); // ponytail: TNT and hopper minecarts have no behaviour yet
+        }
+        foreach (var rider in thrownOut ?? [])
+            server.Vehicles.Dismount(rider);
 
         foreach (var (key, weight) in _steppedOn)
-            if (Block(key) is { } plate)
+            if (Block(key) is { } block)
             {
-                bool heavy = plate.Name.Contains("heavy_weighted"), light = plate.Name.Contains("light_weighted");
-                SetPlate(key, plate, heavy ? Math.Min(15, (weight + 9) / 10) : light ? Math.Min(15, weight) : 15);
-                _plates[key] = server.CurrentTick + (heavy || light ? 10 : 20);
+                bool heavy = block.Name.Contains("heavy_weighted"), light = block.Name.Contains("light_weighted");
+                Hold(key, block, heavy ? Math.Min(15, (weight + 9) / 10) : light ? Math.Min(15, weight) : 15);
+                _pressed[key] = server.CurrentTick + (Of(block).Kind == Kind.Tripwire ? 2 : heavy || light ? 10 : 20);
             }
-        foreach (var (key, until) in _plates)
-            if (until <= server.CurrentTick)
+        foreach (var (key, until) in _pressed)
+            if (until <= server.CurrentTick && Block(key) is var block)
             {
-                _plates.Remove(key);
-                if (Block(key) is { } plate && Of(plate).Kind == Kind.Plate)
-                    SetPlate(key, plate, 0);
+                _pressed.Remove(key);
+                if (block is not null)
+                    Hold(key, block, 0);
             }
     }
 
-    private void Press(double x, double y, double z, bool item)
+    private void Press(double x, double y, double z, double height, bool item = false)
     {
-        int bx = (int)Math.Floor(x), by = (int)Math.Floor(y + 0.01), bz = (int)Math.Floor(z);
-        if (world.GetBlock(bx, by, bz) is not { } plate || Of(plate).Kind != Kind.Plate)
-            return;
-        if (item && plate.Name is "minecraft:stone_pressure_plate" or "minecraft:polished_blackstone_pressure_plate")
-            return; // stone ones only feel players and mobs
-        var key = Key(bx, by, bz);
-        _steppedOn[key] = _steppedOn.GetValueOrDefault(key) + 1;
+        int bx = (int)Math.Floor(x), feet = (int)Math.Floor(y + 0.01), bz = (int)Math.Floor(z);
+        for (var by = feet; by <= (int)Math.Floor(y + height); by++)
+        {
+            if (world.GetBlock(bx, by, bz) is not { } block)
+                return;
+            var kind = Of(block).Kind;
+            if (kind != Kind.Tripwire && (kind != Kind.Plate || by != feet
+                    || item && block.Name is "minecraft:stone_pressure_plate" or "minecraft:polished_blackstone_pressure_plate" && item)) // those feel no items
+                continue;
+            var key = Key(bx, by, bz);
+            _steppedOn[key] = _steppedOn.GetValueOrDefault(key) + 1;
+        }
     }
 
-    private void SetPlate(long key, BlockType plate, int signal)
+    private void Hold(long key, BlockType block, int signal)
     {
-        var old = Of(plate).Level;
-        if (old == signal)
+        var info = Of(block);
+        if (info.Level == signal)
             return;
-        Set(key, "redstone_signal", signal);
-        if (old == 0 || signal == 0)
+        var (x, y, z) = At(key);
+        switch (info.Kind)
+        {
+            case Kind.Plate:
+                Set(key, "redstone_signal", signal);
+                if (info.Level == 0 || signal == 0)
+                    Send(x, z, Packets.LevelEvent(1000, x, y, z, 0)); // click
+                break;
+            case Kind.Detector:
+                Set(key, "rail_data_bit", signal > 0 ? 1 : 0);
+                break;
+            case Kind.Tripwire:
+                if (!server.Events.HasTripwire || server.Events.OnTripwire(new TripwireEvent(null, 0, new BlockPos(x, y, z), signal > 0)))
+                    Set(key, "powered_bit", signal > 0 ? 1 : 0);
+                break;
+        }
+    }
+
+    // --- Tripwire: two hooks facing each other, 1 to 40 strings between them ---
+
+    private const int MaxStrings = 40, BrokenStringPulse = 10;
+    private readonly HashSet<long> _broken = []; // hooks going off because their string was broken
+
+    // The first block after the strings that start beside key, and those strings.
+    private (long End, List<long> Strings) Follow(long key, int d)
+    {
+        var strings = new List<long>();
+        for (var at = Next(key, d); ; at = Next(at, d))
+        {
+            if (strings.Count == MaxStrings || InfoAt(at).Kind != Kind.Tripwire)
+                return (at, strings);
+            strings.Add(at);
+            _work++;
+        }
+    }
+
+    // A hook holds on to the block on its Dir and looks the other way.
+    private bool HookTowards(long key, int d) => InfoAt(key) is { Kind: Kind.Hook } hook && hook.Dir == d;
+
+    private List<long> HooksAround(long key)
+    {
+        var hooks = new List<long>();
+        for (var d = 2; d < 6; d++)
+            if (Follow(key, d).End is var end && HookTowards(end, d))
+                hooks.Add(end);
+        return hooks;
+    }
+
+    private void StringBroke(long key)
+    {
+        foreach (var hook in HooksAround(key))
+        {
+            _broken.Add(hook);
+            Enqueue(hook);
+            Later(hook, BrokenStringPulse);
+        }
+    }
+
+    private void UpdateHook(long key, Info info)
+    {
+        var (end, strings) = Follow(key, info.Dir ^ 1);
+        var attached = strings.Count > 0 && HookTowards(end, info.Dir ^ 1);
+        var on = _broken.Contains(key) || attached && strings.Any(s => InfoAt(s) is { On: true, Locked: false });
+        Set(key, "attached_bit", attached ? 1 : 0);
+        foreach (var s in strings)
+            Set(s, "attached_bit", attached ? 1 : 0);
+        if (on != info.On)
+            Set(key, "powered_bit", on ? 1 : 0);
+    }
+
+    // --- Daylight detectors: once a second ---
+
+    private readonly HashSet<long> _sensors = [];
+
+    private void TickSensors()
+    {
+        foreach (var key in _sensors)
         {
             var (x, y, z) = At(key);
-            Send(x, z, Packets.LevelEvent(1000, x, y, z, 0)); // click
+            if (((x ^ y ^ z) + server.CurrentTick) % 20 != 0 || Block(key) is not { } block) // not all on the same tick
+                continue;
+            if (Of(block).Kind != Kind.Daylight)
+                _sensors.Remove(key);
+            else
+                Set(key, "redstone_signal", world.Dimension != 0 ? 0 : Daylight(world.Time, OpenSky(x, y, z), block.Name.EndsWith("_inverted")));
+        }
+    }
+
+    // ponytail: open sky or nothing: the server keeps no light, so no half light at the edge of a roof, and no weather.
+    private bool OpenSky(int x, int y, int z)
+    {
+        for (var above = y + 1; above <= Chunk.MaxY; above++)
+            if (world.GetBlock(x, above, z) is { IsAir: false } block && BlockPhysics.IsSolid(block) && !block.Name.Contains("glass"))
+                return false;
+        return true;
+    }
+
+    /// <summary>
+    /// Signal of a daylight detector in clear weather: sky light 15 less up to 11 at night, weakened by the height of
+    /// the sun (checked against the table of the Minecraft wiki); inverted, 15 less that sky light.
+    /// </summary>
+    internal static int Daylight(long time, bool openSky, bool inverted)
+    {
+        var day = (time % 24000 / 24000.0 + 0.75) % 1;
+        var turn = (day * 2 + 0.5 - Math.Cos(day * Math.PI) / 2) / 3;
+        var angle = turn * 2 * Math.PI;
+        var dark = (int)((1 - (0.5 + 2 * Math.Clamp(Math.Cos(angle), -0.25, 0.25))) * 11);
+        var light = openSky ? 15 - dark : 0;
+        if (inverted)
+            return 15 - light;
+        angle += ((angle < Math.PI ? 0 : 2 * Math.PI) - angle) * 0.2;
+        return Math.Clamp((int)Math.Round(light * Math.Cos(angle), MidpointRounding.AwayFromZero), 0, 15);
+    }
+
+    // --- Targets and trapped chests: their level is not in their block ---
+
+    private readonly Dictionary<long, int> _emitted = [];
+
+    /// <summary>A projectile landed at <paramref name="at"/>: a target there gives 1 to 15, the most in its middle.</summary>
+    internal void Hit(System.Numerics.Vector3 at, System.Numerics.Vector3 velocity, bool arrow)
+    {
+        var (x, y, z) = ((int)Math.Floor(at.X), (int)Math.Floor(at.Y), (int)Math.Floor(at.Z));
+        var key = Key(x, y, z);
+        if (InfoAt(key).Kind != Kind.Target)
+            return;
+        // It is a little inside already: back along its flight to the first face it came through.
+        float[] local = [at.X - x, at.Y - y, at.Z - z], speed = [velocity.X, velocity.Y, velocity.Z];
+        var back = float.PositiveInfinity;
+        var face = 1;
+        for (var axis = 0; axis < 3; axis++)
+            if (speed[axis] != 0 && (local[axis] - (speed[axis] > 0 ? 0 : 1)) / speed[axis] is var since && since < back)
+                (back, face) = (since, axis);
+        var off = 0.0;
+        for (var axis = 0; axis < 3; axis++)
+            if (axis != face)
+                off = Math.Max(off, Math.Abs(local[axis] - (float.IsFinite(back) ? speed[axis] * back : 0) - 0.5));
+        _emitted[key] = Math.Clamp((int)Math.Ceiling(15 * (0.5 - off) / 0.5), 1, 15);
+        MarkAround(key, component: true);
+        Later(key, arrow ? 20 : 8);
+    }
+
+    /// <summary><paramref name="count"/> players now look into the trapped chest at (x, y, z): its power.</summary>
+    internal void TrappedChestViewers(int x, int y, int z, int count)
+    {
+        var key = Key(x, y, z);
+        if (count > 0)
+            _emitted[key] = Math.Min(15, count);
+        else
+            _emitted.Remove(key);
+        MarkAround(key, component: true);
+    }
+
+    // --- Note blocks (Dragonfly block/note.go) ---
+
+    /// <summary>A click: one note higher (25 of them), and it plays. False when a block above keeps it silent.</summary>
+    internal bool TuneNote(int x, int y, int z)
+    {
+        if (world.GetBlock(x, y + 1, z) is not { IsAir: true })
+            return false;
+        if (world.GetBlockEntity(x, y, z) is not { } entity)
+            world.SetBlockEntity(x, y, z, entity = BlockEntity.For(world.GetBlock(x, y, z)!)!);
+        entity.Data["note"] = (byte)((Pitch(x, y, z) + 1) % 25);
+        if (world.LoadedChunk(x >> 4, z >> 4) is { } chunk)
+            chunk.Dirty = true;
+        PlayNote(x, y, z);
+        return true;
+    }
+
+    private int Pitch(int x, int y, int z) => world.GetBlockEntity(x, y, z)?.Data.GetValueOrDefault("note") is byte note ? note : 0;
+
+    private void PlayNote(int x, int y, int z)
+    {
+        if (world.GetBlock(x, y + 1, z) is not { IsAir: true })
+            return;
+        int instrument = Instrument(world.GetBlock(x, y - 1, z)), pitch = Pitch(x, y, z);
+        Send(x, z, BedrockConnection.LevelSound("note", x + 0.5f, y + 0.5f, z + 0.5f, instrument << 8 | pitch));
+        Send(x, z, new BedrockWriter().VarUInt32(26).VarInt32(x).VarInt32(y).VarInt32(z).VarInt32(instrument).VarInt32(pitch).ToArray()); // BlockEvent: the note particle
+    }
+
+    // Numbers and blocks from Dragonfly (sound/instrument.go, Instrument() of each block).
+    internal static int Instrument(BlockType? below)
+    {
+        if (below is null || below.IsAir)
+            return 0; // piano
+        var name = below.Name["minecraft:".Length..];
+        return name switch
+        {
+            "gold_block" => 6, "packed_ice" => 8, "bone_block" => 9, "iron_block" => 10, "soul_sand" => 11, "pumpkin" => 12, "emerald_block" => 13,
+            "hay_block" => 14, "glowstone" => 15, "clay" or "honeycomb_block" => 5,
+            "sand" or "red_sand" or "gravel" => 2,
+            "beacon" or "sea_lantern" => 3,
+            _ when name.StartsWith("infested_") => 5,
+            _ when name.EndsWith("_wool") => 7,
+            _ when name.EndsWith("concrete_powder") => 2,
+            _ when name.Contains("glass") => 3,
+            _ => DropRules.EffectiveTool(below) switch { "axe" => 4, "pickaxe" => 1, _ => 0 }, // wood, stone
+        };
+    }
+
+    // --- Chunks coming and going ---
+
+    // Components beside a chunk that is not loaded, by that chunk: they would read its power as none, so they wait for it.
+    private readonly Dictionary<long, HashSet<long>> _frozen = [];
+
+    private bool Freeze(long key)
+    {
+        var (x, _, z) = At(key);
+        for (var i = 0; i < 5; i++)
+        {
+            var (cx, cz) = i switch { 0 => (x, z), 1 => (x - 2, z), 2 => (x + 2, z), 3 => (x, z - 2), _ => (x, z + 2) };
+            (cx, cz) = (cx >> 4, cz >> 4);
+            if (world.LoadedChunk(cx, cz) is not null)
+                continue;
+            var chunk = World.ChunkKey(cx, cz);
+            if (!_frozen.TryGetValue(chunk, out var waiting))
+                _frozen[chunk] = waiting = [];
+            waiting.Add(key);
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>The blocks of a chunk just read that may have been waiting for a tick when it was saved (any thread).</summary>
+    internal static int[] Waiting(Chunk chunk)
+    {
+        var found = new List<int>();
+        for (var section = 0; section < Chunk.Sections; section++)
+        {
+            if (chunk.SectionEmpty(section))
+                continue;
+            for (var i = section << 12; i < (section + 1) << 12; i++)
+            {
+                int x = i & 15, z = i >> 4 & 15;
+                var info = Of(chunk.GetBlock(x, Chunk.MinY + (i >> 8), z));
+                if (info.Kind is Kind.Torch or Kind.Repeater or Kind.Comparator or Kind.Daylight or Kind.Piston
+                    || info.Kind == Kind.Wire && (x is 0 or 15 || z is 0 or 15)
+                    || info.On && info.Kind is not (Kind.None or Kind.Block or Kind.Lever or Kind.Wire))
+                    found.Add(i);
+            }
+        }
+        return [.. found];
+    }
+
+    private void WakeChunks()
+    {
+        for (var n = Math.Min(world.Arrived.Count, 32); n > 0 && world.Arrived.TryDequeue(out var arrived); n--)
+        {
+            if (world.LoadedChunk(arrived.X, arrived.Z) is null)
+            {
+                world.Arrived.Enqueue(arrived); // announced a moment before it is ready
+                continue;
+            }
+            foreach (var i in arrived.Waiting)
+                Wake(Key(arrived.X * 16 + (i & 15), Chunk.MinY + (i >> 8), arrived.Z * 16 + (i >> 4 & 15)));
+            if (_frozen.Remove(World.ChunkKey(arrived.X, arrived.Z), out var frozen))
+                foreach (var key in frozen)
+                    Wake(key);
+        }
+    }
+
+    private void Wake(long key)
+    {
+        var info = InfoAt(key);
+        switch (info.Kind)
+        {
+            case Kind.Daylight:
+                _sensors.Add(key);
+                break;
+            case Kind.Observer when info.On:
+                Later(key, ObserverDelay);
+                break;
+            case Kind.Button when info.On:
+                Later(key, 20);
+                break;
+            case Kind.Plate or Kind.Detector or Kind.Tripwire when info.On:
+                _pressed[key] = server.CurrentTick + 20;
+                break;
+            case Kind.Openable when info.On && Received(key) is var power and > 0:
+                _power[key] = power; // it was opened by power: it closes with it
+                break;
+            case Kind.Wire:
+                Enqueue(key);
+                MarkAround(key, component: true);
+                break;
+            default:
+                if (info.Receives)
+                    Enqueue(key);
+                break;
         }
     }
 }
 
-
+public sealed partial class BedrokiaServer
+{
+    /// <summary>Lit TNT whose box touches one of <paramref name="cells"/> goes along with the piston that filled them.</summary>
+    internal void PushTnt(World world, IReadOnlyCollection<BlockPos> cells, int dx, int dy, int dz)
+    {
+        foreach (var tnt in _tnt)
+            if (tnt.World == world && cells.Any(c => Redstone.Touches(c, tnt.X, tnt.Y, tnt.Z, TntHalf, TntHeight)))
+                (tnt.X, tnt.Y, tnt.Z) = (tnt.X + dx, tnt.Y + dy, tnt.Z + dz);
+    }
+}

@@ -90,10 +90,14 @@ public class MobFightTests
     {
         var (server, player) = Arena();
         Hide(player);
-        server.Mobs.Spawn(MobKind.ById[hunter], 5.5, Floor, 5.5);
+        var attacker = server.Mobs.Spawn(MobKind.ById[hunter], 5.5, Floor, 5.5)!;
         var victim = server.Mobs.Spawn(MobKind.ById[prey], 8.5, Floor, 5.5)!;
         for (var t = 1; t < 400 && victim.Health == victim.Kind.MaxHealth; t++)
+        {
+            if (attacker.Dead) // a golem can kill it in one blow
+                attacker = server.Mobs.Spawn(MobKind.ById[hunter], 5.5, Floor, 5.5)!;
             Run(server, 1, t);
+        }
         Assert.True(victim.Health < victim.Kind.MaxHealth);
     }
 

@@ -28,8 +28,8 @@ public class RedstoneTests(ITestOutputHelper output)
         var server = new BedrokiaServer(new ServerConfig { WorldsDirectory = TestWorlds.NewDirectory(), Port = 0, OnlineMode = false },
             new Logger(LogLevel.Error, null));
         server.InitWorldForTesting();
-        for (var cx = 0; cx < chunks; cx++)
-        for (var cz = 0; cz < chunks; cz++)
+        for (var cx = -1; cx <= chunks; cx++) // the chunks around too: components beside a missing one wait for it
+        for (var cz = -1; cz <= chunks; cz++)
             server.World.GetChunkAsync(cx, cz).GetAwaiter().GetResult();
         for (var x = 0; x < chunks * 16; x++)
         for (var z = 0; z < chunks * 16; z++)
@@ -53,6 +53,7 @@ public class RedstoneTests(ITestOutputHelper output)
         return block;
     }
 
+    private static Chunk Load(Task<Chunk> chunk) => chunk.GetAwaiter().GetResult();
     private static BlockType Repeater(int from, int delay = 0) => B("unpowered_repeater", ("minecraft:cardinal_direction", Cardinals[from]), ("repeater_delay", delay));
     private static BlockType Lever(bool on) => B("lever", ("lever_direction", "up_north_south"), ("open_bit", (byte)(on ? 1 : 0)));
 
@@ -335,6 +336,159 @@ public class RedstoneTests(ITestOutputHelper output)
         Assert.Equal("piston_arm_collision", Name(s, 3, Y, 9));
         Put(s, 2, Y, 9, Blocks.Air); // the arm goes with its piston
         Assert.Equal("air", Name(s, 3, Y, 9));
+    }
+
+    [Theory] // table of the Minecraft wiki, a tick before a change of level
+    [InlineData(18000, 0)]
+    [InlineData(22331, 1)]
+    [InlineData(23300, 4)]
+    [InlineData(0, 7)]
+    [InlineData(934, 10)]
+    [InlineData(2443, 12)]
+    [InlineData(6000, 15)]
+    [InlineData(8824, 14)]
+    [InlineData(12930, 3)]
+    [InlineData(13669, 1)]
+    public void Daylight_follows_the_sun(int time, int signal) => Assert.Equal(signal, Redstone.Daylight(time, openSky: true, inverted: false));
+
+    [Fact]
+    public void Inverted_daylight_gives_11_at_midnight_and_15_under_a_roof()
+    {
+        Assert.Equal(11, Redstone.Daylight(18000, openSky: true, inverted: true));
+        Assert.Equal(15, Redstone.Daylight(6000, openSky: false, inverted: true));
+        var s = Arena();
+        s.World.Time = 6000;
+        Put(s, 5, Y, 5, B("daylight_detector"));
+        for (var y = Y + 1; y < 320; y++)
+            s.World.SetBlock(5, y, 5, Blocks.Air);
+        Ticks(s, 21);
+        Assert.Equal(15, Signal(s, 5, 5));
+    }
+
+    [Fact]
+    public void Tripwire_sets_off_both_hooks_and_a_broken_string_too()
+    {
+        var s = Arena();
+        Put(s, 2, Y, 5, B("tripwire_hook", ("direction", 3))); // looks east
+        Put(s, 6, Y, 5, B("tripwire_hook", ("direction", 1)));
+        for (var x = 3; x <= 5; x++)
+            Put(s, x, Y, 5, B("trip_wire"));
+        Ticks(s, 2);
+        Assert.Equal((1, 1, 1), (State(s, 2, Y, 5, "attached_bit"), State(s, 6, Y, 5, "attached_bit"), State(s, 4, Y, 5, "attached_bit")));
+        s.DropItem(new ItemStack(Items.ByName("minecraft:stone")!, 1), 4.5f, Y + 0.1f, 5.5f, (0, 0, 0));
+        Ticks(s, 6);
+        Assert.Equal((1, 1), (State(s, 2, Y, 5, "powered_bit"), State(s, 6, Y, 5, "powered_bit")));
+        s.ClearDroppedItems();
+        Ticks(s, 6);
+        Assert.Equal(0, State(s, 2, Y, 5, "powered_bit"));
+        Put(s, 4, Y, 5, Blocks.Air);
+        Ticks(s, 2);
+        Assert.Equal((1, 0), (State(s, 2, Y, 5, "powered_bit"), State(s, 2, Y, 5, "attached_bit")));
+        Ticks(s, 12);
+        Assert.Equal(0, State(s, 2, Y, 5, "powered_bit"));
+    }
+
+    [Fact]
+    public void Targets_and_trapped_chests_give_power()
+    {
+        var s = Arena();
+        Put(s, 5, Y, 5, B("target"));
+        Put(s, 6, Y, 5, B("redstone_wire"));
+        s.World.Redstone!.Hit(new(5.1f, Y + 0.5f, 5.5f), new(1, 0, 0), arrow: true);
+        Ticks(s, 1);
+        Assert.Equal(15, Signal(s, 6, 5));
+        Ticks(s, 21);
+        Assert.Equal(0, Signal(s, 6, 5));
+        s.World.Redstone!.Hit(new(5.1f, Y + 0.95f, 5.5f), new(1, 0, 0), arrow: false);
+        Ticks(s, 1);
+        Assert.Equal(2, Signal(s, 6, 5));
+
+        Put(s, 9, Y, 9, B("trapped_chest"));
+        Put(s, 10, Y, 9, B("redstone_wire"));
+        s.World.Redstone!.TrappedChestViewers(9, Y, 9, 2);
+        Ticks(s, 1);
+        Assert.Equal(2, Signal(s, 10, 9));
+        s.World.Redstone!.TrappedChestViewers(9, Y, 9, 0);
+        Ticks(s, 1);
+        Assert.Equal(0, Signal(s, 10, 9));
+    }
+
+    [Fact]
+    public void Note_blocks_are_tuned_and_carried_by_pistons_which_push_items()
+    {
+        var s = Arena();
+        Put(s, 3, Y, 5, B("noteblock"));
+        Assert.True(s.World.Redstone!.TuneNote(3, Y, 5));
+        Assert.True(s.World.Redstone!.TuneNote(3, Y, 5));
+        Assert.Equal((4, 1, 6, 0), (Redstone.Instrument(Blocks.OakPlanks), Redstone.Instrument(Blocks.Stone), Redstone.Instrument(B("gold_block")), Redstone.Instrument(Blocks.Dirt)));
+        Put(s, 2, Y, 5, B("piston", ("facing_direction", 4)));
+        s.DropItem(new ItemStack(Items.ByName("minecraft:stone")!, 1), 4.5f, Y + 0.1f, 5.5f, (0, 0, 0));
+        Put(s, 1, Y, 5, Lever(true));
+        Ticks(s, 6);
+        Assert.Equal("noteblock", Name(s, 4, Y, 5));
+        Assert.Equal((byte)2, s.World.GetBlockEntity(4, Y, 5)!.Data["note"]);
+        Assert.Equal((byte)2, s.World.GetBlockEntity(2, Y, 5)!.Data["State"]); // out, for those who come later
+        Assert.InRange(s.World.DroppedItems.All.Single().X, 5.4f, 5.6f);
+    }
+
+    [Fact]
+    public void A_minecart_presses_a_detector_rail()
+    {
+        var s = Arena();
+        Put(s, 5, Y, 5, B("detector_rail", ("rail_direction", 1)));
+        Put(s, 5, Y, 6, B("redstone_wire"));
+        s.Vehicles.Place("minecart", s.World, 5.5, Y, 5.5, 0);
+        Ticks(s, 4);
+        Assert.Equal(15, Signal(s, 5, 6));
+    }
+
+    [Fact]
+    public void What_hangs_on_a_block_falls_with_it()
+    {
+        var s = Arena();
+        Put(s, 5, Y, 5, Blocks.Stone);
+        Put(s, 6, Y, 5, B("redstone_torch", ("torch_facing_direction", "west")));
+        Put(s, 4, Y, 5, B("stone_button", ("facing_direction", 4)));
+        Put(s, 5, Y, 6, B("redstone_torch", ("torch_facing_direction", "east"))); // held by another block
+        Put(s, 5, Y, 5, Blocks.Air);
+        Assert.Equal(("air", "air", "redstone_torch"), (Name(s, 6, Y, 5), Name(s, 4, Y, 5), Name(s, 5, Y, 6)));
+    }
+
+    [Fact]
+    public void A_clock_goes_on_after_a_restart()
+    {
+        var s = Arena();
+        var wire = B("redstone_wire");
+        foreach (var (x, z) in new[] { (4, 5), (6, 5), (4, 6), (6, 6) })
+            Put(s, x, Y, z, wire);
+        Put(s, 5, Y, 5, Repeater(from: 4));
+        Put(s, 5, Y, 6, Repeater(from: 5));
+        Ticks(s, 4);
+        Put(s, 4, Y, 5, B("redstone_block"));
+        Ticks(s, 2);
+        Put(s, 4, Y, 5, wire);
+        Ticks(s, 11);
+        Assert.True(Flips(s) > 4);
+        s.World.Save();
+
+        var again = new BedrokiaServer(s.Config, new Logger(LogLevel.Error, null));
+        again.InitWorldForTesting();
+        for (var cx = -1; cx <= 1; cx++)
+        for (var cz = -1; cz <= 1; cz++)
+            Load(again.World.GetChunkAsync(cx, cz));
+        Assert.True(Flips(again) > 4, "the clock stopped");
+
+        static int Flips(BedrokiaServer server)
+        {
+            var flips = 0;
+            for (var i = 0; i < 40; i++)
+            {
+                var before = Name(server, 5, Y, 5);
+                server.Tick();
+                flips += before != Name(server, 5, Y, 5) ? 1 : 0;
+            }
+            return flips;
+        }
     }
 
     [Fact]

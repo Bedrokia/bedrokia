@@ -104,6 +104,13 @@ public sealed partial class BedrockConnection
             _server.SetBlockAndUpdate(x, y, z, With(block, "repeater_delay", (Convert.ToInt32(delay) + 1) & 3), World);
             return true;
         }
+        if (name == "minecraft:noteblock")
+            return World.Redstone?.TuneNote(x, y, z) == true;
+        if (name is "minecraft:daylight_detector" or "minecraft:daylight_detector_inverted")
+        {
+            _server.SetBlockAndUpdate(x, y, z, Blocks.ByName(name.EndsWith("_inverted") ? "daylight_detector" : "daylight_detector_inverted")!, World);
+            return true;
+        }
         if (name.EndsWith("_comparator"))
         {
             _server.SetBlockAndUpdate(x, y, z, Toggle(block, "output_subtract_bit"), World);

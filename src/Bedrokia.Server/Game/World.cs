@@ -61,6 +61,9 @@ public sealed class World
     internal readonly Dictionary<long, (ItemStack Stack, float X, float Y, float Z)> ShownItems = [];
     public Fluids Fluids { get; internal set; } = null!;
     internal Redstone? Redstone { get; set; }
+
+    /// <summary>Chunks just loaded, with their blocks that may have been waiting for a redstone tick when they were saved.</summary>
+    internal System.Collections.Concurrent.ConcurrentQueue<(int X, int Z, int[] Waiting)> Arrived { get; } = new();
     public Entities.FallingBlocks FallingBlocks { get; internal set; } = null!;
 
     /// <summary>Spawns a custom entity in this world.</summary>
@@ -275,6 +278,7 @@ public sealed class World
     {
         var chunk = await ReadOrGenerateAsync(x, z);
         chunk.NetworkBatch(Dimension);
+        Arrived.Enqueue((x, z, Redstone.Waiting(chunk))); // looked through here, on the pool thread
         return chunk;
     }
 

@@ -394,6 +394,8 @@ public sealed class ProjectileManager(BedrokiaServer server)
         if (server.Events.HasProjectileHit
             && !server.Events.OnProjectileHit(new ProjectileHitEvent((ulong)p.EntityId, p.Identifier, (ulong)(p.Owner?.EntityId ?? p.Shooter?.EntityId ?? 0), (ulong)target, at, 0)))
             return;
+        if (player is null && mob is null)
+            p.World.Redstone?.Hit(at, p.Velocity, p.Identifier is Arrow or Trident);
         var source = p.Shooter is { } shooter ? DamageSource.EntityAttack(shooter)
             : p.Owner is { } archer ? DamageSource.PlayerAttack(archer) : DamageSource.Custom(p.Identifier);
         if (p.Type is { } type)
