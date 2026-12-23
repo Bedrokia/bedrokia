@@ -62,9 +62,9 @@ public sealed class BatchCodec(bool withHeader = true)
             return _send is null ? data : _send.Encrypt(data);
         }
 
-        var batch = new BedrockWriter(packetLen);
+        using var batch = new PooledBedrockWriter(packetLen);
         batch.ByteArray(packet);
-        return EncodePayload(batch.ToArray());
+        return EncodePayload(batch.WrittenSpan);
     }
 
     public byte[] Encode(IEnumerable<byte[]> packets)
@@ -98,24 +98,16 @@ public sealed class BatchCodec(bool withHeader = true)
 
     private byte[] EncodePayload(ReadOnlySpan<byte> payload)
     {
-        using var output = new PooledBedrockWriter(payload.Length + 16);
+        if (CompressionEnabled && payload.Length >= _compressionThreshold)
+        {
+            var data = Deflate(payload);
+            return _send is null ? data : _send.Encrypt(data);
+        }
+        using var output = new PooledBedrockWriter(payload.Length + 2);
         if (withHeader)
             output.Byte(Header);
         if (CompressionEnabled)
-        {
-            if (payload.Length >= _compressionThreshold)
-            {
-                output.Byte(CompressionFlate);
-                var compressed = Deflate(payload);
-                output.Bytes(compressed);
-                var data = output.ToArray();
-                return _send is null ? data : _send.Encrypt(data);
-            }
-            else
-            {
-                output.Byte(CompressionNone);
-            }
-        }
+            output.Byte(CompressionNone);
         output.Bytes(payload);
         var res = output.ToArray();
         return _send is null ? res : _send.Encrypt(res);
@@ -189,11 +181,22 @@ public sealed class BatchCodec(bool withHeader = true)
         }
     }
 
-    private static byte[] Deflate(ReadOnlySpan<byte> data)
+    // One output buffer per thread, reused by every connection: only the finished batch is allocated.
+    [ThreadStatic] private static MemoryStream? _deflated;
+    private const int MaxKeptBuffer = 1024 * 1024; // a rare huge batch must not keep its memory for ever
+
+    // The start of the batch (header, compression id), then the compressed data.
+    private byte[] Deflate(ReadOnlySpan<byte> data)
     {
-        using var ms = new MemoryStream(Math.Max(512, data.Length));
+        var ms = _deflated ??= new MemoryStream();
+        ms.SetLength(0);
+        if (withHeader)
+            ms.WriteByte(Header);
+        ms.WriteByte(CompressionFlate);
         using (var deflate = new DeflateStream(ms, CompressionLevel.Fastest, leaveOpen: true))
             deflate.Write(data);
+        if (ms.Capacity > MaxKeptBuffer)
+            _deflated = null;
         return ms.ToArray();
     }
 

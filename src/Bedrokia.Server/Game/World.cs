@@ -211,12 +211,12 @@ public sealed class World
 
     public void SetBlockEntity(int x, int y, int z, BlockEntity? entity) => LoadedChunk(x >> 4, z >> 4)?.SetBlockEntity(x & 15, y, z & 15, entity);
 
-    // The chunk, with its network payload already built: done here, on a pool thread, before the game sees the
+    // The chunk, with its network batch already built: done here, on a pool thread, before the game sees the
     // chunk (no race), so the game thread only sends it.
     private async Task<Chunk> LoadOrGenerateAsync(int x, int z)
     {
         var chunk = await ReadOrGenerateAsync(x, z);
-        chunk.NetworkPayload(Dimension == 1);
+        chunk.NetworkBatch(Dimension);
         return chunk;
     }
 
