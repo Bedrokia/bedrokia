@@ -29,7 +29,11 @@ public sealed class BlockEntity(string id, int slots)
     /// <summary>Bed colour (0 white .. 15 black, Bedrock dye order).</summary>
     public byte Colour { get; set; } = 14; // red
 
+    /// <summary>NBT of its own, saved and sent as it is: sign texts, the pattern of a banner, the other half of a double chest.</summary>
+    public OrderedDictionary<string, object> Data { get; private init; } = [];
+
     // Furnaces: ticks cooked so far, fuel ticks left and the total of the current fuel.
+    // Brewing stands: ticks left to brew, brews left and the total of the current blaze powder.
     public int CookTicks, BurnTicks, BurnDuration;
 
     // Custom blocks that work as furnaces (plugins, e.g. AntaCore's tiered furnaces): their cooking speed.
@@ -56,8 +60,69 @@ public sealed class BlockEntity(string id, int slots)
             "blast_furnace" or "lit_blast_furnace" => new BlockEntity("BlastFurnace", 3),
             "smoker" or "lit_smoker" => new BlockEntity("Smoker", 3),
             "bed" => new BlockEntity("Bed", 0),
+            "hopper" => new BlockEntity("Hopper", 5),
+            "dispenser" => new BlockEntity("Dispenser", 9),
+            "dropper" => new BlockEntity("Dropper", 9),
+            "brewing_stand" => new BlockEntity("BrewingStand", 5),
+            "standing_banner" or "wall_banner" => new BlockEntity("Banner", 0),
+            var n when n.EndsWith("shulker_box") => new BlockEntity("ShulkerBox", 27),
+            var n when n.EndsWith("hanging_sign") => new BlockEntity("HangingSign", 0),
+            var n when n.EndsWith("standing_sign") || n.EndsWith("wall_sign") => new BlockEntity("Sign", 0),
             _ => null,
         };
+
+    /// <summary>The item of a broken shulker box or banner: it keeps the contents, or the patterns.</summary>
+    internal ItemStack OnItem(ItemStack item)
+    {
+        var nbt = item.Nbt is null ? new OrderedDictionary<string, object>() : new OrderedDictionary<string, object>(item.Nbt);
+        if (Id == "Banner")
+        {
+            if (Data.TryGetValue("Patterns", out var patterns))
+                nbt["Patterns"] = patterns;
+            return new ItemStack(item.Type, item.Count, (short)Convert.ToInt32(Data.GetValueOrDefault("Base", 0)), item.BlockRuntimeId, nbt.Count > 0 ? nbt : null);
+        }
+        if (Id != "ShulkerBox" || PlayerData.Save(Items!) is not { Count: > 0 } saved)
+            return item;
+        // "Items" is what clients read for the tooltip; the block state travels as this server's own key.
+        nbt["Items"] = new NbtList(10, [.. saved.Select(object (s) =>
+        {
+            var entry = new OrderedDictionary<string, object> { ["Name"] = s.Item, ["Count"] = (byte)s.Count, ["Damage"] = s.Meta, ["Slot"] = (byte)s.Slot };
+            if (Items![s.Slot]!.Nbt is { Count: > 0 } tag)
+                entry["tag"] = tag;
+            if (s.Block is not null)
+                entry["bedrokia_block"] = s.Block;
+            return entry;
+        })]);
+        return new ItemStack(item.Type, item.Count, item.Meta, item.BlockRuntimeId, nbt);
+    }
+
+    /// <summary>Contents of a shulker box item, back into this placed box.</summary>
+    internal void LoadItemNbt(ItemStack item)
+    {
+        if (Items is null || item.Nbt?.GetValueOrDefault("Items") is not NbtList list)
+            return;
+        foreach (var entry in list.Values.OfType<OrderedDictionary<string, object>>())
+        {
+            if (entry.GetValueOrDefault("Name") is not string name || Game.Items.ByName(name) is not { } type)
+                continue;
+            var block = entry.GetValueOrDefault("bedrokia_block") is string key ? Blocks.ByKeyOrClosest(key) : Blocks.ByName(name);
+            Items[Convert.ToInt32(entry.GetValueOrDefault("Slot", 0))] = new ItemStack(type, Convert.ToInt32(entry.GetValueOrDefault("Count", 1)),
+                Convert.ToInt16(entry.GetValueOrDefault("Damage", 0)), block?.NetworkId ?? 0, entry.GetValueOrDefault("tag") as OrderedDictionary<string, object>);
+        }
+    }
+
+    /// <summary>Whether a player or a hopper may put <paramref name="stack"/> in this slot of a container.</summary>
+    public static bool Accepts(string kind, int slot, ItemStack stack) => kind switch
+    {
+        "ShulkerBox" => !stack.Type.Name.EndsWith("shulker_box"),
+        "BrewingStand" => slot switch
+        {
+            0 => Brewing.IsIngredient(stack),
+            4 => stack.Type.Name == "minecraft:blaze_powder",
+            _ => Brewing.IsBottle(stack),
+        },
+        _ => true,
+    };
 
     /// <summary>What the client receives (no contents: those are sent when the container is opened).</summary>
     public OrderedDictionary<string, object> NetworkNbt(int x, int y, int z)
@@ -67,12 +132,15 @@ public sealed class BlockEntity(string id, int slots)
             nbt["color"] = Colour;
         if (Id == "Chest")
             nbt["Findable"] = (byte)0;
+        foreach (var (key, value) in Data)
+            nbt[key] = value;
         return nbt;
     }
 
     internal void Write(BinaryWriter w)
     {
-        w.Write(Id);
+        // After the id, so that chunks saved before it existed still load.
+        w.Write(Data.Count == 0 ? Id : Id + '\0' + Convert.ToBase64String(Nbt.Write(Data, network: false)));
         w.Write(Items?.Size ?? 0);
         w.Write(Colour);
         w.Write(CookTicks);
@@ -83,8 +151,10 @@ public sealed class BlockEntity(string id, int slots)
 
     internal static BlockEntity Read(BinaryReader r)
     {
-        var entity = new BlockEntity(r.ReadString(), r.ReadInt32())
+        var id = r.ReadString().Split('\0');
+        var entity = new BlockEntity(id[0], r.ReadInt32())
         {
+            Data = id.Length > 1 ? Nbt.ReadAll(Convert.FromBase64String(id[1]), network: false)[0] : [],
             Colour = r.ReadByte(),
             CookTicks = r.ReadInt32(),
             BurnTicks = r.ReadInt32(),

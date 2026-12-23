@@ -15,7 +15,6 @@ namespace Bedrokia.Server.Game;
 /// Rails: their shape (rail_direction 0-9: straight north-south / east-west, four slopes, four curves) set from the
 /// rails around when one is placed, and the two exits of each shape for minecarts.
 /// </summary>
-/// <remarks>ponytail: no redstone: a powered rail is on when a redstone block, a redstone torch or an on lever is next to it.</remarks>
 public static class Rails
 {
     // Exits of each shape: (dx, dy, dz); dy = 1 is the top of a slope.
@@ -44,16 +43,12 @@ public static class Rails
 
     public static bool IsCurve(int shape) => shape >= 6;
 
-    /// <summary>A powered rail that is on: its own bit, or a power source next to it or under it.</summary>
+    /// <summary>A powered rail that is on: its own bit (kept by <see cref="Redstone"/>), or power that just reached it.</summary>
     public static bool Powered(World world, int x, int y, int z, BlockType rail)
     {
         if (rail.States.GetValueOrDefault("rail_data_bit") is byte and not 0)
             return true;
-        foreach (var (dx, dy, dz) in new[] { (1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1), (0, -1, 0), (0, 1, 0) })
-            if (world.GetBlock(x + dx, y + dy, z + dz) is { } b && (b.Name is "minecraft:redstone_block" or "minecraft:redstone_torch"
-                    || b.Name == "minecraft:lever" && b.States.GetValueOrDefault("open_bit") is byte and not 0))
-                return true;
-        return false;
+        return Redstone.PowerAt(world, x, y, z) > 0;
     }
 
     /// <summary>

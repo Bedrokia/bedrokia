@@ -37,6 +37,22 @@ public sealed class Fluids(BedrokiaServer server, World world)
 
     public static BlockType Source(string kind) => Liquid(kind, 0, still: true);
 
+    // ponytail: rails, leaves and coral also hold water in vanilla; add them when their other rules (washing away, decay) allow it.
+    private static readonly string[] WaterloggableEndings = ["_slab", "_stairs", "_fence", "_wall", "_pane", "_door", "trapdoor", "_sign", "_fence_gate",
+        "chest", "lantern", "chain", "_bars", "_grate", "shulker_box"];
+
+    /// <summary>Blocks that can share their place with a water source (Dragonfly sourceWaterDisplacer, MIT).</summary>
+    public static bool Waterloggable(BlockType block) => _waterloggable.GetOrAdd(block.Name, static name => name.StartsWith("minecraft:") && !name.Contains("double")
+        && (WaterloggableEndings.Any(name.EndsWith) || name is "minecraft:ladder" or "minecraft:hopper" or "minecraft:lightning_rod"
+            or "minecraft:brewing_stand" or "minecraft:enchanting_table" or "minecraft:lectern" or "minecraft:fence_gate"));
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _waterloggable = new();
+    private static readonly BlockType Water = Source("water");
+
+    // The liquid of a block: itself, or the water in a waterlogged one.
+    private BlockType? LiquidAt(int x, int y, int z) => world.GetBlock(x, y, z) is { } block && !IsLiquid(block) && !block.IsAir && world.IsWaterlogged(x, y, z)
+        ? Water : world.GetBlock(x, y, z);
+
     // How full a water block is: 8 for a source or falling water, less as it spreads (Java FlowingFluid amount).
     private static int Amount(BlockType block) => Depth(block) is var d && d >= 8 ? 8 : 8 - d;
 
@@ -82,7 +98,7 @@ public sealed class Fluids(BedrokiaServer server, World world)
     public void Wake(int x, int y, int z)
     {
         foreach (var (dx, dy, dz) in Around)
-            if (IsLiquid(world.GetBlock(x + dx, y + dy, z + dz)))
+            if (IsLiquid(LiquidAt(x + dx, y + dy, z + dz)))
                 Schedule(x + dx, y + dy, z + dz);
     }
 
@@ -92,7 +108,7 @@ public sealed class Fluids(BedrokiaServer server, World world)
     private void Schedule(int x, int y, int z)
     {
         var key = BlockPos.Pack(x, y, z);
-        if (!_queued.Add(key) || world.GetBlock(x, y, z) is not { } block)
+        if (!_queued.Add(key) || LiquidAt(x, y, z) is not { } block)
             return;
         // Lava is faster and flows further in the Nether (vanilla: every 10 ticks, 7 blocks).
         var due = server.CurrentTick + (IsWater(block) || !IsLiquid(block) ? 5 : world.Dimension == 1 ? 10 : 30);
@@ -120,7 +136,7 @@ public sealed class Fluids(BedrokiaServer server, World world)
 
     private void Update(int x, int y, int z)
     {
-        if (world.GetBlock(x, y, z) is not { } block || !IsLiquid(block))
+        if (LiquidAt(x, y, z) is not { } block || !IsLiquid(block))
             return;
         var kind = IsWater(block) ? "water" : "lava";
         var step = kind == "water" || world.Dimension == 1 ? 1 : 2;
@@ -159,13 +175,13 @@ public sealed class Fluids(BedrokiaServer server, World world)
     // water also becomes a source between two sources over solid ground or water.
     private int? Incoming(int x, int y, int z, string kind, int step)
     {
-        if (world.GetBlock(x, y + 1, z) is { } above && IsLiquid(above) && IsWater(above) == (kind == "water"))
+        if (LiquidAt(x, y + 1, z) is { } above && IsLiquid(above) && IsWater(above) == (kind == "water"))
             return 8;
         int? best = null;
         var sources = 0;
         foreach (var (dx, dz) in Sides)
         {
-            if (world.GetBlock(x + dx, y, z + dz) is not { } side || !IsLiquid(side) || IsWater(side) != (kind == "water"))
+            if (LiquidAt(x + dx, y, z + dz) is not { } side || !IsLiquid(side) || IsWater(side) != (kind == "water"))
                 continue;
             var sideDepth = Depth(side);
             if (sideDepth == 0)
@@ -174,7 +190,7 @@ public sealed class Fluids(BedrokiaServer server, World world)
             if (sideLevel + step <= 7)
                 best = Math.Min(best ?? 99, sideLevel + step);
         }
-        if (kind == "water" && sources >= 2 && (Entities.BlockPhysics.IsSolid(world.GetBlock(x, y - 1, z)) || IsSource(world.GetBlock(x, y - 1, z))))
+        if (kind == "water" && sources >= 2 && (Entities.BlockPhysics.IsSolid(world.GetBlock(x, y - 1, z)) || IsSource(LiquidAt(x, y - 1, z))))
             return 0;
         return best;
     }
@@ -237,7 +253,7 @@ public sealed class Fluids(BedrokiaServer server, World world)
         server.BroadcastIn(world, Protocol.Packets.UpdateBlock(x, y, z, block.NetworkId));
         foreach (var (dx, dy, dz) in Around)
             if (dx != 0 || dy != 0 || dz != 0 || IsLiquid(block))
-                if (IsLiquid(world.GetBlock(x + dx, y + dy, z + dz)))
+                if (IsLiquid(LiquidAt(x + dx, y + dy, z + dz)))
                     Schedule(x + dx, y + dy, z + dz);
     }
 }

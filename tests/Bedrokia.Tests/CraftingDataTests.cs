@@ -60,8 +60,36 @@ public class CraftingDataTests
         var userData = r.VarUInt32();
         for (var i = 0; i < userData; i++)
             Shapeless(ref r, problems);
-        for (var i = 0; i < 7; i++)
-            Assert.Equal(0u, r.VarUInt32());
+        Assert.Equal((0u, 0u), (r.VarUInt32(), r.VarUInt32())); // chemistry
+        var transforms = r.VarUInt32();
+        Assert.Equal(12u, transforms);
+        for (var i = 0; i < transforms; i++)
+        {
+            r.String();
+            for (var j = 0; j < 3; j++)
+                Descriptor(ref r, problems);
+            r.VarInt32();
+            r.Bytes(2);
+            r.VarUInt32();
+            r.VarInt32();
+            r.ByteArray();
+            Assert.Equal("smithing_table", r.String());
+            r.VarUInt32();
+        }
+        Assert.Equal(1u, r.VarUInt32()); // armour trims
+        r.String();
+        for (var j = 0; j < 3; j++)
+            Descriptor(ref r, problems);
+        r.String();
+        r.VarUInt32();
+        var potions = r.VarUInt32();
+        Assert.True(potions > 200);
+        for (var i = 0; i < potions * 6; i++)
+            r.VarInt32();
+        Assert.Equal(2u, r.VarUInt32()); // gunpowder, dragon's breath
+        for (var i = 0; i < 6; i++)
+            r.VarInt32();
+        Assert.Equal(0u, r.VarUInt32()); // material reducers
         Assert.True(r.Bool());
         Assert.Equal(0, r.Remaining);
         Assert.True(problems.Count == 0, string.Join("\n", problems.Take(20)));

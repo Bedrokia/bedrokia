@@ -98,7 +98,6 @@ public static class Recipes
         }
         MultiIds = multiIds.ToFrozenSet();
 
-        ById = byIdTemp.ToFrozenDictionary();
         ByResultItem = byResultTemp.ToFrozenDictionary(k => k.Key, k => k.Value.ToArray());
 
         VanillaShapelessCount = shapelessCount;
@@ -106,12 +105,36 @@ public static class Recipes
         var rest = new BedrockWriter()
             .VarUInt32(multiCount).Bytes(multi.ToArray())
             .VarUInt32(userDataCount).Bytes(userData.ToArray());
-        for (var i = 0; i < 7; i++) // chemistry x2, smithing transform/trim, potions, potion containers, material reducers
-            rest.VarUInt32(0);
+        rest.VarUInt32(0).VarUInt32(0); // chemistry
+        // Smithing: the data lists base, addition, template; the packet wants template, base, addition.
+        var smithing = Nbt.ReadAll(Resource("smithing_data.nbt"), network: true)[0];
+        foreach (var kind in new[] { "transform", "trim" })
+        {
+            var writer = new BedrockWriter();
+            uint count = 0;
+            foreach (OrderedDictionary<string, object> entry in List(smithing, kind))
+            {
+                if (Parse(entry, next, needsOutput: kind == "transform") is not { Inputs.Count: 3 } recipe)
+                    continue;
+                byIdTemp[recipe.NetworkId] = recipe;
+                next++;
+                count++;
+                writer.String(RecipeId(recipe.NetworkId));
+                WriteDescriptor(writer, recipe.Inputs[2]);
+                WriteDescriptor(writer, recipe.Inputs[0]);
+                WriteDescriptor(writer, recipe.Inputs[1]);
+                if (kind == "transform")
+                    WriteOutput(writer, recipe.Outputs[0]);
+                writer.String(recipe.Block).VarUInt32(recipe.NetworkId);
+            }
+            rest.VarUInt32(count).Bytes(writer.ToArray());
+        }
+        rest.Bytes(Brewing.RecipeLists()).VarUInt32(0); // potions, potion containers, material reducers
         rest.Bool(true); // clear recipes
         VanillaShapedCount = shapedCount;
         VanillaShaped = shaped.ToArray();
         AfterShapeless = rest.ToArray();
+        ById = byIdTemp.ToFrozenDictionary();
         _nextAddedId = next;
         Count = ById.Count;
     }
@@ -198,24 +221,38 @@ public static class Recipes
     /// Armour trim patterns and materials (Dragonfly session/player.go sendArmourTrimData, MIT). Without it the
     /// client treats every armour piece as unknown and refuses to craft armour (red result slot).
     /// </summary>
-    public static byte[] TrimDataPacket { get; } = BuildTrimData();
+    public static byte[] TrimDataPacket => _trimDataPacket ??= BuildTrimData();
+    private static byte[]? _trimDataPacket;
 
-    private static byte[] BuildTrimData()
-    {
-        string[] patterns = ["sentry", "vex", "wild", "coast", "dune", "wayfinder", "raiser", "shaper", "host", "ward",
+    private static readonly string[] TrimPatterns = ["sentry", "vex", "wild", "coast", "dune", "wayfinder", "raiser", "shaper", "host", "ward",
             "silence", "tide", "snout", "rib", "eye", "spire", "flow", "bolt"];
-        (string Material, string Colour, string Item)[] materials =
+    private static readonly (string Material, string Colour, string Item)[] TrimMaterials =
         [
             ("amethyst", "§u", "amethyst_shard"), ("copper", "§n", "copper_ingot"), ("diamond", "§s", "diamond"),
             ("emerald", "§q", "emerald"), ("gold", "§p", "gold_ingot"), ("iron", "§i", "iron_ingot"),
             ("lapis", "§t", "lapis_lazuli"), ("netherite", "§j", "netherite_ingot"), ("quartz", "§h", "quartz"),
             ("resin", "§v", "resin_brick"), ("redstone", "§m", "redstone"),
         ];
-        var w = new BedrockWriter().VarUInt32(TrimDataId).VarUInt32((uint)patterns.Length);
-        foreach (var pattern in patterns)
+
+    /// <summary>What a smithing table makes: the base item, its enchantments and name kept, upgraded or trimmed.</summary>
+    public static ItemStack SmithingResult(Recipe recipe, ItemStack input, ItemStack addition, ItemStack template)
+    {
+        if (recipe.Outputs.Count > 0)
+            return new ItemStack(recipe.Outputs[0].Type, 1, input.Meta, recipe.Outputs[0].BlockRuntimeId, input.Nbt);
+        var material = TrimMaterials.First(m => "minecraft:" + m.Item == addition.Type.Name).Material;
+        var pattern = TrimPatterns.First(p => template.Type.Name == $"minecraft:{p}_armor_trim_smithing_template");
+        var nbt = input.Nbt is null ? new OrderedDictionary<string, object>() : new OrderedDictionary<string, object>(input.Nbt);
+        nbt["Trim"] = new OrderedDictionary<string, object> { ["Material"] = material, ["Pattern"] = pattern };
+        return new ItemStack(input.Type, 1, input.Meta, input.BlockRuntimeId, nbt);
+    }
+
+    private static byte[] BuildTrimData()
+    {
+        var w = new BedrockWriter().VarUInt32(TrimDataId).VarUInt32((uint)TrimPatterns.Length);
+        foreach (var pattern in TrimPatterns)
             w.String($"minecraft:{pattern}_armor_trim_smithing_template").String(pattern);
-        w.VarUInt32((uint)materials.Length);
-        foreach (var (material, colour, item) in materials)
+        w.VarUInt32((uint)TrimMaterials.Length);
+        foreach (var (material, colour, item) in TrimMaterials)
             w.String(material).String(colour).String("minecraft:" + item);
         return w.ToArray();
     }
@@ -242,15 +279,20 @@ public static class Recipes
         w.VarUInt32((uint)recipe.Outputs.Count);
         foreach (var output in recipe.Outputs)
         {
-            w.VarInt32(output.Type.RuntimeId).UInt16((ushort)output.Count).VarUInt32((ushort)output.Meta)
-                .VarInt32(unchecked((int)output.BlockRuntimeId));
-            Items.WriteUserData(w, output.Nbt, output.Type.RuntimeId == Items.ShieldRuntimeId);
+            WriteOutput(w, output);
         }
         w.Uuid(Guid.Empty).String(recipe.Block).VarInt32(priority);
         if (shapedSymmetry)
             w.Bool(true);
         // Unlock requirement present, context "always unlocked" (1), so no ingredient list.
         w.Bool(true).VarInt32(1).Bool(false).VarUInt32(recipe.NetworkId);
+    }
+
+    private static void WriteOutput(BedrockWriter w, ItemStack output)
+    {
+        w.VarInt32(output.Type.RuntimeId).UInt16((ushort)output.Count).VarUInt32((ushort)output.Meta)
+            .VarInt32(unchecked((int)output.BlockRuntimeId));
+        Items.WriteUserData(w, output.Nbt, output.Type.RuntimeId == Items.ShieldRuntimeId);
     }
 
     // gophertunnel Writer.ItemDescriptorCount: variant (capped at 1), type name, descriptor, [aux], count.
@@ -265,7 +307,7 @@ public static class Recipes
         w.VarInt32(input.Count);
     }
 
-    private static Recipe? Parse(OrderedDictionary<string, object> entry, uint networkId)
+    private static Recipe? Parse(OrderedDictionary<string, object> entry, uint networkId, bool needsOutput = true)
     {
         var inputs = new List<Ingredient>();
         foreach (var raw in List(entry, "input"))
@@ -291,7 +333,7 @@ public static class Recipes
             outputs.Add(new ItemStack(type, Math.Max(1, Int(output, "count")), (short)Int(output, "meta"), block?.NetworkId ?? 0,
                 nbt is { Count: > 0 } ? nbt : null));
         }
-        return outputs.Count == 0 ? null : new Recipe(networkId, inputs, outputs, Str(entry, "block"));
+        return outputs.Count == 0 && needsOutput ? null : new Recipe(networkId, inputs, outputs, Str(entry, "block"));
     }
 
     private static IEnumerable<object> List(OrderedDictionary<string, object> c, string key) =>

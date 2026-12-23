@@ -41,6 +41,8 @@ public sealed partial class BedrockConnection
             }
         }
         var name = block.Name;
+        if (UseSign(x, y, z, face))
+            return true;
         // Mobs on a lead get tied to the fence.
         if (name.EndsWith("_fence") && _server.Mobs.TieToFence(this, x, y, z))
             return true;
@@ -75,6 +77,14 @@ public sealed partial class BedrockConnection
                 Inventory.StonecutterPos = (x, y, z);
                 Send(InventoryPackets.ContainerOpen(InventoryPackets.WindowStonecutter, InventoryPackets.ContainerTypeStonecutter, x, y, z));
                 return true;
+            case "minecraft:smithing_table":
+                Inventory.SmithingPos = (x, y, z);
+                Send(InventoryPackets.ContainerOpen(InventoryPackets.WindowSmithing, InventoryPackets.ContainerTypeSmithing, x, y, z));
+                return true;
+            case "minecraft:loom":
+                Inventory.LoomPos = (x, y, z);
+                Send(InventoryPackets.ContainerOpen(InventoryPackets.WindowLoom, InventoryPackets.ContainerTypeLoom, x, y, z));
+                return true;
             case "minecraft:bed" when World.Dimension == 1: // beds explode in the Nether
                 _server.SetBlockAndUpdate(x, y, z, Blocks.Air, World);
                 if (BlockPlacement.OtherHalf(block, x, y, z) is { } head && World.GetBlock(head.X, head.Y, head.Z)?.Name == name)
@@ -88,6 +98,17 @@ public sealed partial class BedrockConnection
                 _server.SetBlockAndUpdate(x, y, z, Toggle(block, "open_bit"), World);
                 _server.BroadcastIn(World, Packets.LevelEvent(LevelEventClick, x, y, z, 0));
                 return true;
+        }
+        if (name.EndsWith("_repeater") && block.States.TryGetValue("repeater_delay", out var delay))
+        {
+            _server.SetBlockAndUpdate(x, y, z, With(block, "repeater_delay", (Convert.ToInt32(delay) + 1) & 3), World);
+            return true;
+        }
+        if (name.EndsWith("_comparator"))
+        {
+            _server.SetBlockAndUpdate(x, y, z, Toggle(block, "output_subtract_bit"), World);
+            _server.BroadcastIn(World, Packets.LevelEvent(LevelEventClick, x, y, z, 0));
+            return true;
         }
         if (name.EndsWith("_door") && name != "minecraft:iron_door")
         {
@@ -106,12 +127,13 @@ public sealed partial class BedrockConnection
         }
         if (name.EndsWith("_button") && block.States.TryGetValue("button_pressed_bit", out var pressed) && Convert.ToInt32(pressed) == 0)
         {
-            _server.SetBlockAndUpdate(x, y, z, With(block, "button_pressed_bit", (byte)1), World);
+            var world = World; // the player may be in another one when it pops back
+            _server.SetBlockAndUpdate(x, y, z, With(block, "button_pressed_bit", (byte)1), world);
             _server.BroadcastIn(World, Packets.LevelEvent(LevelEventClick, x, y, z, 0));
             _server.Schedule(name.Contains("stone") || name.Contains("polished_blackstone") ? 20 : 30, () =>
             {
-                if (World.GetBlock(x, y, z) is { } now && now.Name == name)
-                    _server.SetBlockAndUpdate(x, y, z, With(now, "button_pressed_bit", (byte)0), World);
+                if (world.GetBlock(x, y, z) is { } now && now.Name == name)
+                    _server.SetBlockAndUpdate(x, y, z, With(now, "button_pressed_bit", (byte)0), world);
             });
             return true;
         }
@@ -125,6 +147,8 @@ public sealed partial class BedrockConnection
         var (fx, fy, fz) = FaceOffset(face);
         var world = World;
         var survival = GameMode != GameMode.Creative;
+        if (UseItemOnSign(item, x, y, z))
+            return true;
         if (UseSpecialItemOn(item, clicked, x, y, z, face))
             return true;
 
@@ -171,6 +195,15 @@ public sealed partial class BedrockConnection
         if (item == "bucket")
         {
             foreach (var (bx, by, bz) in new[] { (x, y, z), (x + fx, y + fy, z + fz) })
+            {
+                if (world.IsWaterlogged(bx, by, bz) && !SpawnProtected(bx, bz))
+                {
+                    if (_server.Events.HasPlayerBucketFill && !_server.Events.OnPlayerBucketFill(new PlayerBucketFillEvent(this, bx, by, bz, Fluids.Source("water"))))
+                        return true;
+                    _server.SetWaterlogged(world, bx, by, bz, false);
+                    GiveBucket("water_bucket");
+                    return true;
+                }
                 if (world.GetBlock(bx, by, bz) is { } liquid && Fluids.IsSource(liquid))
                 {
                     if (Server?.Events is { HasPlayerBucketFill: true } fillEvs)
@@ -182,10 +215,24 @@ public sealed partial class BedrockConnection
                     GiveBucket(liquid.Name.Contains("lava") ? "lava_bucket" : "water_bucket");
                     return true;
                 }
+            }
             return false;
         }
         if (item is "water_bucket" or "lava_bucket")
         {
+            // Water goes into the clicked block when that can hold it (fence, stairs, slab, chest...).
+            if (item == "water_bucket" && world.Dimension != 1)
+                foreach (var (bx, by, bz) in new[] { (x, y, z), (x + fx, y + fy, z + fz) })
+                {
+                    if (world.GetBlock(bx, by, bz) is not { } holder || !Fluids.Waterloggable(holder) || world.IsWaterlogged(bx, by, bz) || SpawnProtected(bx, bz))
+                        continue;
+                    if (_server.Events.HasPlayerBucketEmpty && !_server.Events.OnPlayerBucketEmpty(new PlayerBucketEmptyEvent(this, bx, by, bz, item)))
+                        return true;
+                    _server.SetWaterlogged(world, bx, by, bz, true);
+                    if (survival)
+                        GiveBucket("bucket");
+                    return true;
+                }
             if (world.GetBlock(x + fx, y + fy, z + fz) is not { } target || BlockPhysics(target) || SpawnProtected(x + fx, z + fz))
                 return false;
             if (Server?.Events is { HasPlayerBucketEmpty: true } emptyEvs)
@@ -237,6 +284,7 @@ public sealed partial class BedrockConnection
             "comparator" => "unpowered_comparator",
             "redstone" => "redstone_wire",
             "string" => "trip_wire",
+            "banner" => "standing_banner",
             _ when name.EndsWith("_sign") && !name.EndsWith("hanging_sign") => name.Replace("_sign", "_standing_sign"),
             _ => name,
         });
@@ -350,7 +398,7 @@ public sealed partial class BedrockConnection
     }
 
 
-    private static (int X, int Y, int Z) FaceOffset(int face) => face switch
+    internal static (int X, int Y, int Z) FaceOffset(int face) => face switch
     {
         0 => (0, -1, 0), 1 => (0, 1, 0), 2 => (0, 0, -1), 3 => (0, 0, 1), 4 => (-1, 0, 0), _ => (1, 0, 0),
     };

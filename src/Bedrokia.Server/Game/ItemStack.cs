@@ -212,20 +212,32 @@ public sealed class ItemStack
 public sealed class Inventory(int size)
 {
     private readonly ItemStack?[] _slots = new ItemStack?[size];
+    private readonly Inventory? _left, _right;
 
-    public int Size => _slots.Length;
+    /// <summary>Both halves of a double chest seen as one inventory: the items stay in the two halves.</summary>
+    public Inventory(Inventory left, Inventory right) : this(0) => (_left, _right) = (left, right);
+
+    public int Size => _left is null ? _slots.Length : _left.Size + _right!.Size;
 
     public ItemStack? this[int slot]
     {
-        get => slot >= 0 && slot < _slots.Length ? _slots[slot] : null;
+        get => _left is not null ? slot < _left.Size ? _left[slot] : _right![slot - _left.Size]
+            : slot >= 0 && slot < _slots.Length ? _slots[slot] : null;
         set
         {
-            if (slot >= 0 && slot < _slots.Length)
+            if (_left is not null)
+            {
+                if (slot < _left.Size)
+                    _left[slot] = value;
+                else
+                    _right![slot - _left.Size] = value;
+            }
+            else if (slot >= 0 && slot < _slots.Length)
                 _slots[slot] = value is { Count: > 0 } ? value : null;
         }
     }
 
-    public IEnumerable<ItemStack?> Slots => _slots;
+    public IEnumerable<ItemStack?> Slots => _left is null ? _slots : _left.Slots.Concat(_right!.Slots);
 
     /// <summary>Adds as much of <paramref name="stack"/> as fits; returns the changed slots and the count left over.</summary>
     public (List<int> Changed, int Remaining) Add(ItemStack stack)
@@ -234,9 +246,9 @@ public sealed class Inventory(int size)
         var changed = new List<int>();
         for (var pass = 0; pass < 2 && remaining > 0; pass++)
         {
-            for (var i = 0; i < _slots.Length && remaining > 0; i++)
+            for (var i = 0; i < Size && remaining > 0; i++)
             {
-                var slot = _slots[i];
+                var slot = this[i];
                 if (pass == 0 && slot is not null && slot.StacksWith(stack) && slot.Count < slot.MaxCount)
                 {
                     var moved = Math.Min(remaining, slot.MaxCount - slot.Count);
@@ -247,7 +259,7 @@ public sealed class Inventory(int size)
                 else if (pass == 1 && slot is null)
                 {
                     var moved = Math.Min(remaining, stack.MaxCount);
-                    _slots[i] = stack.Split(moved);
+                    this[i] = stack.Split(moved);
                     remaining -= moved;
                     changed.Add(i);
                 }
@@ -256,5 +268,10 @@ public sealed class Inventory(int size)
         return (changed, remaining);
     }
 
-    public void Clear() => Array.Clear(_slots);
+    public void Clear()
+    {
+        Array.Clear(_slots);
+        _left?.Clear();
+        _right?.Clear();
+    }
 }

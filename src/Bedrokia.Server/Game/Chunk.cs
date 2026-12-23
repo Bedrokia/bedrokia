@@ -33,6 +33,7 @@ public sealed class Chunk
     private readonly byte[]?[] _subChunkCache = new byte[Sections][];
     private readonly byte[] _biomes = new byte[256];
     private byte[]? _networkPayload;
+    private byte[]? _networkBatch;
     private uint _networkSubChunks;
 
     /// <summary>Active players having this chunk loaded and watching its block updates.</summary>
@@ -62,7 +63,31 @@ public sealed class Chunk
             BlockEntities.Remove(key);
         else
             BlockEntities[key] = entity;
+        if (entity?.Id == "Hopper")
+            _hoppers.Add(key);
+        else
+            _hoppers.Remove(key);
         _networkPayload = null;
+        Dirty = true;
+    }
+
+    // Blocks with a water source in the same place (fences, stairs, chests under water...), by packed local position.
+    private HashSet<long>? _water;
+
+    /// <summary>Hoppers of this chunk: the tick looks only at them.</summary>
+    internal IEnumerable<long> Hoppers => _hoppers;
+    internal bool HasHoppers => _hoppers.Count > 0;
+    private readonly HashSet<long> _hoppers = [];
+
+    public bool IsWaterlogged(int x, int y, int z) => _water is not null && _water.Contains(BlockPos.Pack(x, y, z));
+
+    public void SetWaterlogged(int x, int y, int z, bool water)
+    {
+        if (y is < MinY or > MaxY || !(water ? (_water ??= []).Add(BlockPos.Pack(x, y, z)) : _water?.Remove(BlockPos.Pack(x, y, z)) == true))
+            return;
+        _subChunkCache[(y - MinY) >> 4] = null;
+        _networkPayload = null;
+        _networkBatch = null;
         Dirty = true;
     }
 
@@ -115,6 +140,7 @@ public sealed class Chunk
         section[Index(x, y, z)] = block.Id;
         _subChunkCache[sectionIdx] = null;
         _networkPayload = null;
+        _networkBatch = null;
         Dirty = true;
     }
 
@@ -124,6 +150,7 @@ public sealed class Chunk
     {
         _biomes[(x << 4) | z] = biome;
         _networkPayload = null;
+        _networkBatch = null;
         Dirty = true;
     }
 
@@ -169,8 +196,11 @@ public sealed class Chunk
                 else
                 {
                     var secWriter = new BedrockWriter(2048);
-                    secWriter.Byte(9).Byte(1).Byte(unchecked((byte)((nether ? 0 : MinY >> 4) + s)));
+                    var water = WaterIn(secIdx);
+                    secWriter.Byte(9).Byte(water is null ? (byte)1 : (byte)2).Byte(unchecked((byte)((nether ? 0 : MinY >> 4) + s)));
                     WriteStorage(secWriter, section, id => unchecked((int)Blocks.ById(id).NetworkId));
+                    if (water is not null) // second layer
+                        WriteStorage(secWriter, water, id => unchecked((int)Blocks.ById(id).NetworkId));
                     var secBytes = secWriter.ToArray();
                     _subChunkCache[secIdx] = secBytes;
                     writer.Bytes(secBytes);
@@ -215,6 +245,34 @@ public sealed class Chunk
         _networkSubChunks = (uint)count;
         _networkPayload = writer.ToArray();
         return (_networkSubChunks, _networkPayload);
+    }
+
+    private ushort[]? WaterIn(int section)
+    {
+        if (_water is null || _water.Count == 0)
+            return null;
+        ushort[]? layer = null;
+        foreach (var packed in _water)
+        {
+            var (x, y, z) = BlockPos.Unpack(packed);
+            if ((y - MinY) >> 4 == section)
+                (layer ??= new ushort[4096])[Index(x, y, z)] = Fluids.Source("water").Id;
+        }
+        return layer;
+    }
+
+    /// <summary>
+    /// The LevelChunk packet as a compressed batch, ready to send (cached until the chunk changes): compressing is
+    /// most of the cost of sending a chunk, and the result is the same for every player.
+    /// </summary>
+    public byte[] NetworkBatch(int dimension)
+    {
+        if (_networkBatch is not null)
+            return _networkBatch;
+        var (count, payload) = NetworkPayload(dimension == 1);
+        var codec = new BatchCodec(withHeader: false);
+        codec.EnableCompression(BedrockConnection.CompressionThreshold);
+        return _networkBatch = codec.Encode(Packets.LevelChunk(X, Z, count, payload, dimension));
     }
 
     private static bool IsEmpty(ushort[]? section) => section is null || Array.TrueForAll(section, id => id == 0);
@@ -325,6 +383,10 @@ public sealed class Chunk
                 w.Write((byte)bz);
                 entity.Write(w);
             }
+            // Waterlogged blocks (absent from saves of older versions).
+            w.Write(_water?.Count ?? 0);
+            foreach (var packed in _water ?? [])
+                w.Write(packed);
         }
         using var output = new MemoryStream();
         output.Write(SaveMagic);
@@ -377,8 +439,18 @@ public sealed class Chunk
             for (var i = 0; i < entities; i++)
             {
                 var (bx, by, bz) = (r.ReadByte(), r.ReadInt16(), r.ReadByte());
-                chunk.BlockEntities[BlockPos.Pack(bx, by, bz)] = BlockEntity.Read(r);
+                chunk.SetBlockEntity(bx, by, bz, BlockEntity.Read(r));
             }
+            try
+            {
+                for (var i = r.ReadInt32(); i > 0; i--)
+                    (chunk._water ??= []).Add(r.ReadInt64());
+            }
+            catch (EndOfStreamException)
+            {
+                // Saved by an older version.
+            }
+            chunk.Dirty = false; // as read
         }
         catch (EndOfStreamException e)
         {

@@ -100,6 +100,7 @@ public sealed partial class BedrokiaServer
         world.Server = this;
         world.DroppedItems = new DroppedItems(world);
         world.Fluids = new Fluids(this, world);
+        world.Redstone = new Redstone(this, world);
         world.FallingBlocks = new FallingBlocks(this, world);
         Mobs.Load(world); // its animals appear when their chunks are loaded
         Vehicles.Load(world);
@@ -726,7 +727,10 @@ public sealed partial class BedrokiaServer
                         world.FallingBlocks.Tick();
 
                 using (Timings.Track(Timings.Furnaces))
+                {
                     TickFurnaces();
+                    TickHoppers();
+                }
 
                 using (Timings.Track(Timings.Blocks))
                     TickBlocks();
@@ -844,6 +848,7 @@ public sealed partial class BedrokiaServer
         {
             // 1. Game thread: each movement applied (events, chunks), its packet filed under its chunk.
             _movesByChunk.Clear();
+            _playersByChunk = null;
             for (var i = 0; i < _connections.Count; i++)
                 _connections[i].SendQueuedChunks();
             for (var i = 0; i < _connections.Count; i++)
@@ -873,6 +878,15 @@ public sealed partial class BedrokiaServer
     }
 
     private readonly Dictionary<(World, long), List<(BedrockConnection Mover, byte[] Packet)>> _movesByChunk = [];
+
+    private ILookup<(World, int, int), BedrockConnection>? _playersByChunk;
+
+    /// <summary>
+    /// Players standing in a chunk when this tick's chunks are sent. Sorted once a tick, and only if a chunk is sent:
+    /// walking every player for every chunk of every player is slow when many join.
+    /// </summary>
+    internal IEnumerable<BedrockConnection> PlayersStandingIn(World world, int chunkX, int chunkZ) =>
+        (_playersByChunk ??= _players.ToLookup(p => (p.World, p.ChunkPosition.X, p.ChunkPosition.Z)))[(world, chunkX, chunkZ)];
 
     private void DeliverMoves(BedrockConnection viewer)
     {

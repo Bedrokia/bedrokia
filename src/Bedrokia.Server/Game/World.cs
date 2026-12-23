@@ -60,6 +60,7 @@ public sealed class World
     // Items shown still in the air (BedrokiaServer.ShowItem): sent to whoever joins or enters this world.
     internal readonly Dictionary<long, (ItemStack Stack, float X, float Y, float Z)> ShownItems = [];
     public Fluids Fluids { get; internal set; } = null!;
+    internal Redstone? Redstone { get; set; }
     public Entities.FallingBlocks FallingBlocks { get; internal set; } = null!;
 
     /// <summary>Spawns a custom entity in this world.</summary>
@@ -178,24 +179,102 @@ public sealed class World
         var chunk = LoadedChunk(x >> 4, z >> 4);
         if (chunk is null || y is < Chunk.MinY or > Chunk.MaxY)
             return false;
+        var old = chunk.GetBlock(x & 15, y, z & 15);
         chunk.SetBlock(x & 15, y, z & 15, block);
         chunk.Dirty = true;
+        if (chunk.IsWaterlogged(x & 15, y, z & 15) && !Fluids.Waterloggable(block))
+        {
+            chunk.SetWaterlogged(x & 15, y, z & 15, false);
+            Server?.WaterReleased(this, x, y, z);
+        }
         // A block entity only lives with its block (furnace and lit furnace share one).
         if (chunk.GetBlockEntity(x & 15, y, z & 15) is { } entity && BlockEntity.For(block)?.Id != entity.Id)
+        {
+            if (entity.Items is not null)
+                Server?.CloseContainerFor((x, y, z), this);
+            var pair = PairOf(entity, y);
             chunk.SetBlockEntity(x & 15, y, z & 15, null);
+            if (pair is { } p && GetBlockEntity(p.X, p.Y, p.Z) is { } half) // the other half of a double chest is alone again
+            {
+                half.Data.Remove("pairx");
+                half.Data.Remove("pairz");
+                SetBlockEntity(p.X, p.Y, p.Z, half);
+                Server?.BroadcastIn(this, BlockEntity.DataPacket(p.X, p.Y, p.Z, half));
+            }
+        }
+        Redstone?.Changed(x, y, z, old, block); // here, so that every way to change a block counts
         return true;
+    }
+
+    /// <summary>The other half of a double chest, or null.</summary>
+    internal static (int X, int Y, int Z)? PairOf(BlockEntity entity, int y) =>
+        entity.Data.TryGetValue("pairx", out var x) && entity.Data.TryGetValue("pairz", out var z) ? (Convert.ToInt32(x), y, Convert.ToInt32(z)) : null;
+
+    /// <summary>Where the container of a block is known by its viewers: the same for both halves of a double chest.</summary>
+    internal (int X, int Y, int Z) ContainerAnchor(int x, int y, int z) =>
+        GetBlockEntity(x, y, z) is { } entity && PairOf(entity, y) is { } pair && (pair.X, pair.Z).CompareTo((x, z)) < 0 ? pair : (x, y, z);
+
+    /// <summary>What a container block holds, both halves of a double chest together; null for other blocks.</summary>
+    public Inventory? ContainerItems(int x, int y, int z)
+    {
+        if (GetBlockEntity(x, y, z) is not { Items: { } items } entity)
+            return null;
+        if (PairOf(entity, y) is not { } pair || GetBlockEntity(pair.X, pair.Y, pair.Z)?.Items is not { } other || GetBlock(x, y, z) is not { } block)
+            return items;
+        // The first 27 slots are those of the half on the left of who looks at the front.
+        var (rx, rz) = Right(block);
+        return (x + rx, z + rz) == (pair.X, pair.Z) ? new Inventory(other, items) : new Inventory(items, other);
+    }
+
+    // Clockwise from where a chest faces (Dragonfly cube.Direction.RotateRight).
+    private static (int X, int Z) Right(BlockType chest) => chest.States.GetValueOrDefault("minecraft:cardinal_direction") switch
+    {
+        "north" => (1, 0), "east" => (0, 1), "south" => (-1, 0), _ => (0, -1),
+    };
+
+    /// <summary>A chest was placed at (x, y, z): joins a lone chest beside it that faces the same way.</summary>
+    internal void PairChest(int x, int y, int z)
+    {
+        if (GetBlock(x, y, z) is not { Name: "minecraft:chest" or "minecraft:trapped_chest" } block || GetBlockEntity(x, y, z) is not { } entity)
+            return;
+        var (rx, rz) = Right(block);
+        foreach (var (ox, oz) in new[] { (x - rx, z - rz), (x + rx, z + rz) })
+        {
+            if (GetBlock(ox, y, oz) != block || GetBlockEntity(ox, y, oz) is not { } other || PairOf(other, y) is not null)
+                continue;
+            (entity.Data["pairx"], entity.Data["pairz"], other.Data["pairx"], other.Data["pairz"]) = (ox, oz, x, z);
+            Server?.CloseContainerFor((ox, y, oz), this);
+            SetBlockEntity(x, y, z, entity); // the cached chunk is stale
+            SetBlockEntity(ox, y, oz, other);
+            Server?.BroadcastIn(this, BlockEntity.DataPacket(ox, y, oz, other));
+            Server?.BroadcastIn(this, BlockEntity.DataPacket(x, y, z, entity));
+            return;
+        }
+    }
+
+    /// <summary>A water source in the same place as the block.</summary>
+    public bool IsWaterlogged(int x, int y, int z) => LoadedChunk(x >> 4, z >> 4)?.IsWaterlogged(x & 15, y, z & 15) == true;
+
+    internal void SetWaterlogged(int x, int y, int z, bool water) => LoadedChunk(x >> 4, z >> 4)?.SetWaterlogged(x & 15, y, z & 15, water);
+
+    /// <summary>The loaded chunks that hold hoppers.</summary>
+    internal IEnumerable<Chunk> HopperChunks()
+    {
+        foreach (var (_, lazy) in _chunks)
+            if (lazy.IsValueCreated && lazy.Value.IsCompletedSuccessfully && lazy.Value.Result is { HasHoppers: true } chunk)
+                yield return chunk;
     }
 
     public BlockEntity? GetBlockEntity(int x, int y, int z) => LoadedChunk(x >> 4, z >> 4)?.GetBlockEntity(x & 15, y, z & 15);
 
     public void SetBlockEntity(int x, int y, int z, BlockEntity? entity) => LoadedChunk(x >> 4, z >> 4)?.SetBlockEntity(x & 15, y, z & 15, entity);
 
-    // The chunk, with its network payload already built: done here, on a pool thread, before the game sees the
+    // The chunk, with its network batch already built: done here, on a pool thread, before the game sees the
     // chunk (no race), so the game thread only sends it.
     private async Task<Chunk> LoadOrGenerateAsync(int x, int z)
     {
         var chunk = await ReadOrGenerateAsync(x, z);
-        chunk.NetworkPayload(Dimension == 1);
+        chunk.NetworkBatch(Dimension);
         return chunk;
     }
 

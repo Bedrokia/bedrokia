@@ -26,14 +26,14 @@ public sealed partial class BedrockConnection
     [
         "minecraft:chest", "minecraft:trapped_chest", "minecraft:barrel", "minecraft:ender_chest",
         "minecraft:furnace", "minecraft:lit_furnace", "minecraft:blast_furnace", "minecraft:lit_blast_furnace",
-        "minecraft:smoker", "minecraft:lit_smoker",
+        "minecraft:smoker", "minecraft:lit_smoker", "minecraft:hopper", "minecraft:dispenser", "minecraft:dropper", "minecraft:brewing_stand",
     ];
 
     /// <summary>Opens the container at (x, y, z) if the block is one; returns false otherwise.</summary>
     internal bool TryOpenContainer(BlockType block, int x, int y, int z)
     {
         var custom = BlockEntity.FurnaceSpeed(block.Name) is not null;
-        if (!custom && !ContainerBlocks.Contains(block.Name))
+        if (!custom && !ContainerBlocks.Contains(block.Name) && !block.Name.EndsWith("shulker_box"))
             return false;
         var world = World;
         var entity = world.GetBlockEntity(x, y, z);
@@ -44,8 +44,8 @@ public sealed partial class BedrockConnection
         }
         if (entity is null)
             return false;
-        var contents = entity.Id == "EnderChest" ? Inventory.EnderChest : entity.Items!;
-        var type = entity.Id switch { "Furnace" => (byte)2, "BlastFurnace" => (byte)27, "Smoker" => (byte)28, _ => (byte)0 };
+        var contents = entity.Id == "EnderChest" ? Inventory.EnderChest : world.ContainerItems(x, y, z)!;
+        var type = entity.Id switch { "BrewingStand" => (byte)4, "Dispenser" => (byte)6, "Dropper" => (byte)7, "Hopper" => (byte)8, "Furnace" => (byte)2, "BlastFurnace" => (byte)27, "Smoker" => (byte)28, _ => (byte)0 };
 
         if (_server.Events.HasContainerOpen)
         {
@@ -62,14 +62,49 @@ public sealed partial class BedrockConnection
             OpenCustomFurnace(entity, x, y, z);
             return true;
         }
+        if (OpenContainerAt is not null)
+            CloseContainer(notifyClient: false); // a client that opens another without closing the first
         Inventory.OpenContainer = (contents, entity.Id);
-        OpenContainerAt = (x, y, z);
+        OpenContainerAt = world.ContainerAnchor(x, y, z);
+        ShowLid((x, y, z), entity.Id, open: true);
         Send(InventoryPackets.ContainerOpen(WindowContainer, type, x, y, z),
             InventoryPackets.InventoryContent(WindowContainer, contents));
-        if (entity.Id is "Furnace" or "BlastFurnace" or "Smoker")
+        if (entity.Id is "Furnace" or "BlastFurnace" or "Smoker" or "BrewingStand")
             _server.WatchFurnace((x, y, z), World);
         return true;
     }
+
+    // The lid and sound of a chest, for everyone: when the first player opens it and the last one closes it.
+    private void ShowLid((int X, int Y, int Z) at, string kind, bool open)
+    {
+        var world = World;
+        var anchor = world.ContainerAnchor(at.X, at.Y, at.Z);
+        if (_server.Players.Any(p => p != this && p.OpenContainerAt == anchor && p.World == world) || world.GetBlock(at.X, at.Y, at.Z) is not { } block)
+            return;
+        var sound = kind switch
+        {
+            "Chest" => open ? "random.chestopen" : "random.chestclosed",
+            "EnderChest" => open ? "random.enderchestopen" : "random.enderchestclosed",
+            "ShulkerBox" => open ? "random.shulkerboxopen" : "random.shulkerboxclosed",
+            "Barrel" => open ? "block.barrel.open" : "block.barrel.close",
+            _ => null,
+        };
+        if (sound is null)
+            return;
+        _server.PlaySound(sound, at.X + 0.5, at.Y + 0.5, at.Z + 0.5, world, 0.5f);
+        if (kind == "Barrel")
+        {
+            var shown = With(block, "open_bit", (byte)(open ? 1 : 0));
+            world.SetBlock(at.X, at.Y, at.Z, shown);
+            _server.BroadcastIn(world, Packets.UpdateBlock(at.X, at.Y, at.Z, shown.NetworkId));
+            return;
+        }
+        (int X, int Y, int Z)[] halves = world.GetBlockEntity(at.X, at.Y, at.Z) is { } entity && Game.World.PairOf(entity, at.Y) is { } pair ? [at, pair] : [at];
+        foreach (var (x, y, z) in halves) // BlockEvent (gophertunnel, MIT): 1 = chest state, 1 open / 0 closed
+            _server.BroadcastIn(world, new BedrockWriter().VarUInt32(BlockEventId).VarInt32(x).VarInt32(y).VarInt32(z).VarInt32(1).VarInt32(open ? 1 : 0).ToArray());
+    }
+
+    private const uint BlockEventId = 26;
 
     // Where the window of a custom furnace or crafting table is anchored for the client (a vanilla block only it sees).
     private (int X, int Y, int Z)? _fakeBlockAt;
@@ -124,7 +159,17 @@ public sealed partial class BedrockConnection
         var packet = InventoryPackets.InventoryContent(WindowContainer, open.Items);
         foreach (var viewer in _server.Players.Where(p => p != this && p.OpenContainerAt == at && p.World == World))
             viewer.Send(packet);
-        if (open.Kind is "Furnace" or "BlastFurnace" or "Smoker")
+        if (open.Kind != "Menu" && World.GetBlockEntity(at.X, at.Y, at.Z) is { } entity)
+        {
+            World.LoadedChunk(at.X >> 4, at.Z >> 4)!.Dirty = true;
+            World.Redstone?.ContainerChanged(at.X, at.Y, at.Z);
+            if (Game.World.PairOf(entity, at.Y) is { } pair && World.LoadedChunk(pair.X >> 4, pair.Z >> 4) is { } chunk)
+            {
+                chunk.Dirty = true;
+                World.Redstone?.ContainerChanged(pair.X, pair.Y, pair.Z);
+            }
+        }
+        if (open.Kind is "Furnace" or "BlastFurnace" or "Smoker" or "BrewingStand")
             _server.WatchFurnace(at, World);
     }
 
@@ -150,8 +195,13 @@ public sealed partial class BedrockConnection
         }
         if (notifyClient && OpenContainerAt is not null)
             CloseWindowFromServer(WindowContainer, 0);
+        var (closed, kind) = (OpenContainerAt, Inventory.OpenContainer?.Kind);
         OpenContainerAt = null;
         Inventory.OpenContainer = null;
+        if (closed is { } at && kind is not (null or "Menu"))
+            ShowLid(at, kind, open: false);
+        Inventory.SmithingPos = null;
+        Inventory.LoomPos = null;
         Inventory.CraftingTableOpen = false;
         Inventory.Enchanter = null;
         Inventory.AnvilOpen = false;

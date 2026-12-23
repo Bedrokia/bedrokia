@@ -28,13 +28,39 @@ public sealed partial class BedrokiaServer
     /// <summary>Closes the container at <paramref name="at"/> for everyone looking into it (it was broken).</summary>
     internal void CloseContainerFor((int X, int Y, int Z) at, World world)
     {
+        var broken = at;
+        at = world.ContainerAnchor(at.X, at.Y, at.Z);
         for (var i = 0; i < _players.Count; i++)
         {
             var player = _players[i];
             if (player.OpenContainerAt == at && player.World == world)
                 player.CloseContainer(notifyClient: true);
         }
-        _activeFurnaces.Remove((world, BlockPos.Pack(at.X, at.Y, at.Z)));
+        _activeFurnaces.Remove((world, BlockPos.Pack(broken.X, broken.Y, broken.Z)));
+    }
+
+    /// <summary>
+    /// The server changed what the container at (x, y, z) holds (hopper, dispenser, brewing...): saved, shown to those
+    /// looking into it, cooked or brewed, and read again by comparators.
+    /// </summary>
+    internal void ContainerChanged(World world, int x, int y, int z)
+    {
+        if (world.GetBlockEntity(x, y, z) is not { } entity)
+            return;
+        world.LoadedChunk(x >> 4, z >> 4)!.Dirty = true;
+        world.Redstone?.ContainerChanged(x, y, z);
+        if (World.PairOf(entity, y) is { } pair && world.LoadedChunk(pair.X >> 4, pair.Z >> 4) is { } otherChunk)
+        {
+            otherChunk.Dirty = true;
+            world.Redstone?.ContainerChanged(pair.X, pair.Y, pair.Z);
+        }
+        if (entity.Id is "Furnace" or "BlastFurnace" or "Smoker" or "BrewingStand")
+            WatchFurnace(x, y, z, world);
+        var at = world.ContainerAnchor(x, y, z);
+        byte[]? packet = null;
+        for (var i = 0; i < _players.Count; i++)
+            if (_players[i] is { Inventory.OpenContainer: { } open } viewer && viewer.OpenContainerAt == at && viewer.World == world)
+                viewer.Send(packet ??= InventoryPackets.InventoryContent(BedrockConnection.WindowContainer, open.Items));
     }
 
     internal void TickFurnaces()
@@ -52,6 +78,12 @@ public sealed partial class BedrokiaServer
             var (world, packedPos) = key;
             var (x, y, z) = BlockPos.Unpack(packedPos);
             var at = (x, y, z);
+            if (world.GetBlockEntity(x, y, z) is { Id: "BrewingStand" } stand)
+            {
+                if (!TickBrewing(world, at, stand))
+                    _activeFurnaces.Remove(key);
+                continue;
+            }
             if (world.GetBlockEntity(x, y, z) is not { Items: { } items } furnace || furnace.Id is not ("Furnace" or "BlastFurnace" or "Smoker"))
             {
                 _activeFurnaces.Remove(key);
@@ -114,6 +146,7 @@ public sealed partial class BedrokiaServer
                     else
                         output.SetCount(output.Count + (result?.Count ?? 1));
                     SendFurnaceContents(world, at, items);
+                    world.Redstone?.ContainerChanged(x, y, z);
                 }
                 skipSmelt:
                 if (!canCook)

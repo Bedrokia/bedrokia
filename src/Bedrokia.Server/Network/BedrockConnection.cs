@@ -26,7 +26,7 @@ public sealed partial class BedrockConnection
 {
     private enum Stage { NetworkSettings, Login, Handshake, ResourcePacks, ChunkRadius, Spawning, InGame, Closed }
 
-    private const ushort CompressionThreshold = 256;
+    internal const ushort CompressionThreshold = 256;
     public const float EyeHeight = 1.62f;
     private const double MaxReach = 12;
 
@@ -41,6 +41,8 @@ public sealed partial class BedrockConnection
     private bool _hasPendingMovement;
     private float _pendingPitch, _pendingYaw, _pendingX, _pendingY, _pendingZ;
     private readonly List<byte[]> _pendingOutgoing = [];
+    // Batches ready to send, shared by several players, and how many packets of _pendingOutgoing go before each.
+    private readonly List<(int Before, byte[] Batch)> _pendingBatches = [];
 
     internal BedrockConnection(BedrokiaServer server, IGameTransport transport, long entityId)
     {
@@ -180,6 +182,7 @@ public sealed partial class BedrockConnection
         _sentChunks.Clear();
         _requestedChunks.Clear();
         _pendingOutgoing.Clear();
+        _pendingBatches.Clear();
         CloseAllForms(FormCancelReason.Disconnected);
         DduiSession.CloseAll();
     }
@@ -348,10 +351,8 @@ public sealed partial class BedrockConnection
     {
         if (reader.Remaining == 0)
             return;
-        reader.VarInt32();
-        reader.VarUInt32();
-        reader.VarInt32();
-        _ = reader.Bytes(reader.Remaining);
+        var (x, y, z) = (reader.VarInt32(), reader.VarInt32(), reader.VarInt32());
+        OnSignText(x, y, z, reader.Bytes(reader.Remaining));
     }
 
     private void OnBlockPickRequest(ref BedrockReader reader)
@@ -1086,7 +1087,8 @@ public sealed partial class BedrockConnection
             var (bx, by, bz) = face < 0 ? (x, y, z) : Side(x, y, z, face);
             if (World.GetBlock(bx, by, bz) is not { } block)
                 continue;
-            Send(Packets.UpdateBlock(bx, by, bz, block.NetworkId));
+            Send(Packets.UpdateBlock(bx, by, bz, block.NetworkId),
+                Packets.UpdateBlock(bx, by, bz, World.IsWaterlogged(bx, by, bz) ? Fluids.Source("water").NetworkId : Blocks.Air.NetworkId, layer: 1));
             if (World.GetBlockEntity(bx, by, bz) is { } entity)
                 Send(BlockEntity.DataPacket(bx, by, bz, entity)); // a sign keeps its text
         }
@@ -1225,6 +1227,8 @@ public sealed partial class BedrockConnection
             return; // not placing a block: interaction only
         // Clicking a replaceable block (tall grass, a thin snow layer...) puts the new block in its place, as the client
         // predicts it: placing next to it left a second, ghost block on the client.
+        if (TryMergeSlab(bx, by, bz, face, heldBlock))
+            return;
         var (px, py, pz) = World.GetBlock(bx, by, bz) is { IsAir: false } target && IsReplaceable(target) ? (bx, by, bz) : Side(bx, by, bz, face);
         PlaceBlock(px, py, pz, heldBlock, face, clickY - MathF.Floor(clickY));
     }
@@ -1326,10 +1330,28 @@ public sealed partial class BedrockConnection
             {
                 if (entity.Id == "Bed" && held is not null)
                     entity.Colour = (byte)held.Meta;
+                if (entity.Id == "Banner" && held is not null)
+                {
+                    entity.Data["Base"] = (int)held.Meta;
+                    if (held.Nbt?.GetValueOrDefault("Patterns") is { } patterns)
+                        entity.Data["Patterns"] = patterns;
+                }
+                if (entity.Id == "ShulkerBox" && held is not null)
+                {
+                    _server.PlaceShulker(world, px, py, pz, held, (byte)face);
+                    continue;
+                }
                 world.SetBlockEntity(px, py, pz, entity);
                 _server.BroadcastIn(World, BlockEntity.DataPacket(px, py, pz, entity));
+                if (entity.Id == "Chest")
+                    world.PairChest(px, py, pz);
+                if (entity.Id is "Sign" or "HangingSign")
+                    EditSign(px, py, pz, front: true);
             }
         }
+        if (Fluids.IsSource(current) && current.Name.EndsWith("water") && Fluids.Waterloggable(parts[0].Block))
+            _server.SetWaterlogged(world, x, y, z, true);
+        _server.BroadcastInExcept(World, this, LevelSound("place", x + 0.5f, y + 0.5f, z + 0.5f, unchecked((int)parts[0].Block.NetworkId)));
         _server.ApplyGravity(x, y, z, World);
         World.Fluids.Wake(x, y, z);
         foreach (var (px, py, pz, _) in parts)
@@ -1366,6 +1388,14 @@ public sealed partial class BedrockConnection
         var breakEvent = new BlockEvent(this, x, y, z, current!);
         if (allowed && GameMode == GameMode.Survival)
             (breakEvent.Drops, breakEvent.Xp) = BreakDrops(current!);
+        // Shulker boxes keep their contents (even broken in creative), banners their patterns.
+        var broken = world.GetBlockEntity(x, y, z);
+        if (allowed && broken is { Id: "ShulkerBox" or "Banner" })
+        {
+            var item = ItemStack.Of(broken.Id == "Banner" ? "banner" : current!.Name) is { } bare ? broken.OnItem(bare) : null;
+            if (item is not null && (GameMode == GameMode.Survival || broken.Id == "ShulkerBox" && item.Nbt is not null))
+                breakEvent.Drops = [item];
+        }
         allowed = allowed && _server.Events.OnBreak(breakEvent);
         if (!allowed)
         {
@@ -1373,7 +1403,7 @@ public sealed partial class BedrockConnection
             return;
         }
         // Containers spill their contents (in every game mode, like vanilla) and close for their viewers.
-        if (world.GetBlockEntity(x, y, z)?.Items is { } contents)
+        if (broken is { Items: { } contents, Id: not "ShulkerBox" })
         {
             _server.CloseContainerFor((x, y, z), World);
             for (var slot = 0; slot < contents.Size; slot++)
@@ -1405,7 +1435,12 @@ public sealed partial class BedrockConnection
             Send(Packets.LevelEvent(LevelEventDestroyParticles, x, y, z, unchecked((int)current.NetworkId)),
                 LevelSound("break", x + 0.5f, y + 0.5f, z + 0.5f, unchecked((int)current.NetworkId)));
         if (GameMode != GameMode.Survival)
+        {
+            if (broken?.Id == "ShulkerBox")
+                foreach (var drop in breakEvent.Drops)
+                    _server.DropItem(drop, x + 0.5f, y + 0.25f, z + 0.5f, world: World);
             return;
+        }
         // Tools wear out on blocks that are not broken instantly (swords twice as fast).
         if (DropRules.HardnessOf(current) > 0)
             WearHeld(Inventory.Held?.Type.Name.EndsWith("_sword") == true ? 2 : 1);
@@ -1621,10 +1656,17 @@ public sealed partial class BedrockConnection
             return; // out of sight meanwhile
         _sentChunks.Add(key);
         chunk.Viewers.Add(this);
-        var (count, payload) = chunk.NetworkPayload(world.Dimension == 1);
-        Send(Packets.LevelChunk(chunk.X, chunk.Z, count, payload, world.Dimension));
+        if (_server.Events.HasDataPacketSend) // plugins see, and may change, the packet itself
+        {
+            var (count, payload) = chunk.NetworkPayload(world.Dimension == 1);
+            Send(Packets.LevelChunk(chunk.X, chunk.Z, count, payload, world.Dimension));
+        }
+        else if (_stage == Stage.InGame && _server.IsTicking)
+            _pendingBatches.Add((_pendingOutgoing.Count, chunk.NetworkBatch(world.Dimension)));
+        else
+            _transport.Send(chunk.NetworkBatch(world.Dimension));
         // Players standing in this chunk: their movements were not sent while it was out of sight.
-        foreach (var other in _server.Players)
+        foreach (var other in _server.PlayersStandingIn(world, chunk.X, chunk.Z))
             if (other != this && other.IsInGame && other.World == world && other.ChunkPosition == (chunk.X, chunk.Z))
                 Send(other.MovePacket(teleport: true));
         TrySpawn();
@@ -1680,24 +1722,35 @@ public sealed partial class BedrockConnection
     internal void FlushOutgoing()
     {
         // The buffer belongs to the tick thread; outside a tick it is already empty.
-        if (!_server.IsTicking || _pendingOutgoing.Count == 0 || _stage == Stage.Closed)
+        if (!_server.IsTicking || (_pendingOutgoing.Count == 0 && _pendingBatches.Count == 0) || _stage == Stage.Closed)
             return;
 
         try
         {
-            // At most MaxPacketsPerBatch per batch: the proxy (and PocketMine) refuse bigger ones and drop the player
-            // (a tick sending many chunks or blocks went over).
-            const int max = BatchCodec.MaxPacketsPerBatch;
-            for (var start = 0; start < _pendingOutgoing.Count; start += max)
+            var sent = 0;
+            foreach (var (before, batch) in _pendingBatches) // the order of the packets is kept
             {
-                var batch = _codec.EncodeBatch(_pendingOutgoing.Count <= max ? _pendingOutgoing : _pendingOutgoing.GetRange(start, Math.Min(max, _pendingOutgoing.Count - start)));
-                if (batch.Length > 0)
-                    _transport.Send(batch);
+                SendPending(sent, before);
+                sent = before;
+                _transport.Send(batch);
             }
+            SendPending(sent, _pendingOutgoing.Count);
         }
         finally
         {
             _pendingOutgoing.Clear();
+            _pendingBatches.Clear();
+        }
+    }
+
+    private void SendPending(int start, int end)
+    {
+        // At most MaxPacketsPerBatch per batch: the proxy (and PocketMine) refuse bigger ones and drop the player
+        // (a tick sending many chunks or blocks went over).
+        for (; start < end; start += BatchCodec.MaxPacketsPerBatch)
+        {
+            var count = Math.Min(BatchCodec.MaxPacketsPerBatch, end - start);
+            _transport.Send(_codec.EncodeBatch(count == _pendingOutgoing.Count ? _pendingOutgoing : _pendingOutgoing.GetRange(start, count)));
         }
     }
 
