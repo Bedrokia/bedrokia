@@ -42,6 +42,7 @@ public enum EffectType
     Levitation = 24,
     FatalPoison = 25,
     SlowFalling = 27,
+    Darkness = 30,
 }
 
 /// <summary>
@@ -58,7 +59,8 @@ public sealed class EffectInstance
     public EffectInstance(EffectType type, int amplifier = 0, int durationTicks = 600, bool showParticles = true, bool isAmbient = false)
     {
         Type = type;
-        Amplifier = Math.Max(0, amplifier);
+        // Below 0 only for what the client alone applies (levitation -4: a slow fall); the server's formulas need 0 or more.
+        Amplifier = type is EffectType.Levitation or EffectType.JumpBoost ? amplifier : Math.Max(0, amplifier);
         DurationTicks = durationTicks;
         ShowParticles = showParticles;
         IsAmbient = isAmbient;

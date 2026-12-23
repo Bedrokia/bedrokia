@@ -41,7 +41,7 @@ public sealed class BlockEntity(string id, int slots)
 
     /// <summary>
     /// Makes the custom block <paramref name="blockId"/> a furnace: same window, fuels and recipes as the vanilla one,
-    /// cooking <paramref name="speed"/> times as fast (AntaCore: 1 + 2 x (speed - 1) cook ticks a tick). A
+    /// cooking <paramref name="speed"/> times as fast (AntaCore: 1 + 2 x (speed - 1) cook ticks a tick, on average when that is not whole). A
     /// "...:lit" property (0/1) of the block, if any, is set while it burns.
     /// </summary>
     public static void RegisterFurnace(string blockId, float speed) => FurnaceSpeeds[blockId] = Math.Max(1, speed);

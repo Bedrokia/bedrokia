@@ -29,7 +29,7 @@ public sealed partial class BedrockConnection
     public static class Effects
     {
         public const int Speed = 1, Slowness = 2, Haste = 3, Strength = 5, JumpBoost = 8, Regeneration = 10, Resistance = 11,
-            FireResistance = 12, WaterBreathing = 13, Invisibility = 14, NightVision = 16, Levitation = 24, SlowFalling = 27;
+            FireResistance = 12, WaterBreathing = 13, Invisibility = 14, NightVision = 16, Levitation = 24, SlowFalling = 27, Darkness = 30;
     }
 
     /// <summary>Big title in the middle of the screen, with an optional subtitle. Durations in ticks.</summary>

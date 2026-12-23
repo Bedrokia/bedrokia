@@ -33,6 +33,8 @@ public sealed partial class BedrockConnection
     public float Health { get; private set; } = MaxHealth;
     public int Food { get; private set; } = MaxFood;
     public float Saturation { get; private set; } = 5;
+    /// <summary>Health points (2 a heart) left of the absorption effect: damage takes them first.</summary>
+    public float Absorption { get; private set; }
     public bool Dead { get; private set; }
     public int FireTicks;
 
@@ -210,6 +212,10 @@ public sealed partial class BedrockConnection
             case EffectType.Speed or EffectType.Slowness:
                 SendVitals();
                 break;
+            case EffectType.Absorption:
+                Absorption = 4f * (_activeEffects[type].Amplifier + 1);
+                SendVitals();
+                break;
             case EffectType.HealthBoost:
                 SetMaxHealth(CurrentMaxHealth);
                 SendVitals();
@@ -222,6 +228,10 @@ public sealed partial class BedrockConnection
         switch (type)
         {
             case EffectType.Speed or EffectType.Slowness:
+                SendVitals();
+                break;
+            case EffectType.Absorption:
+                Absorption = 0;
                 SendVitals();
                 break;
             case EffectType.HealthBoost:
@@ -310,7 +320,9 @@ public sealed partial class BedrockConnection
 
         _hurtTicks = 10;
         AddExhaustion(0.1f);
-        Health = Math.Max(0, Health - amount);
+        var absorbed = Math.Min(Absorption, amount);
+        Absorption -= absorbed;
+        Health = Math.Max(0, Health - (amount - absorbed));
         SendVitals();
         _server.BroadcastIn(World, EntityPackets.Event(EntityId, EntityPackets.EventHurt));
         if (ev.ApplyKnockback)
@@ -393,7 +405,7 @@ public sealed partial class BedrockConnection
     }
 
     private void SendVitals() =>
-        Send(PlayerPackets.PlayerAttributes(EntityId, (float)Math.Ceiling(Health), Food, Saturation, ExperienceLevel, ExperienceProgress, CurrentSpeed, CurrentMaxHealth));
+        Send(PlayerPackets.PlayerAttributes(EntityId, (float)Math.Ceiling(Health), Food, Saturation, ExperienceLevel, ExperienceProgress, CurrentSpeed, CurrentMaxHealth, (float)Math.Ceiling(Absorption)));
 
     public void AddFood(int foodAmount, float saturationAmount)
     {

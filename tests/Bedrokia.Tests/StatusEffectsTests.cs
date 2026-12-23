@@ -69,6 +69,25 @@ public sealed class StatusEffectsTests
     }
 
     [Fact]
+    public void Only_levitation_and_jump_boost_go_below_zero()
+    {
+        Assert.Equal(-4, new EffectInstance(EffectType.Levitation, -4).Amplifier);
+        Assert.Equal(0, new EffectInstance(EffectType.Regeneration, -4).Amplifier);
+    }
+
+    [Fact]
+    public void Absorption_takes_the_damage_first()
+    {
+        var (_, player) = CreateTestEnvironment();
+        player.AddEffect(new EffectInstance(EffectType.Absorption, 0, 100));
+        Assert.Equal(4, player.Absorption);
+        player.Damage(3, 0, 0, armour: false);
+        Assert.Equal((1f, 20f), (player.Absorption, player.Health));
+        player.RemoveEffect(EffectType.Absorption);
+        Assert.Equal(0, player.Absorption);
+    }
+
+    [Fact]
     public void Regeneration_Ticks_HealPlayer()
     {
         var (server, player) = CreateTestEnvironment();

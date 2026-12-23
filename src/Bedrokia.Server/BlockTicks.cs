@@ -13,6 +13,7 @@ using Bedrokia.Protocol;
 using Bedrokia.Server.Entities;
 using Bedrokia.Server.Events;
 using Bedrokia.Server.Game;
+using Bedrokia.Server.Game.Custom.Blocks;
 using Bedrokia.Server.Game.Generation;
 using Bedrokia.Server.Network;
 
@@ -514,11 +515,14 @@ public sealed partial class BedrokiaServer
     /// <summary>
     /// Vanilla blast resistance (Java values): what an explosion ray loses crossing the block. Water and lava
     /// (100) stop it, so TNT exploding in water breaks nothing; obsidian and the like (1200) are never reached.
+    /// A custom block has its own (WithBlastResistance), in the same unit.
     /// </summary>
     public static float BlastResistance(BlockType block)
     {
         if (block.IsAir)
             return 0;
+        if (CustomBlockRegistry.Get(block.Name)?.Components.GetValueOrDefault(BlockComponentIds.DestructibleByExplosion) is DestructibleByExplosionBlockComponent custom)
+            return custom.ExplosionResistance;
         if (Fluids.IsLiquid(block))
             return 100;
         if (block.Unbreakable)
@@ -541,15 +545,15 @@ public sealed partial class BedrokiaServer
     private readonly Dictionary<(World, int, int, int), int> _obsidianHits = [];
 
     /// <summary>
-    /// A vanilla explosion of strength <paramref name="radius"/> (TNT 4): 1352 rays lose force through the blocks by
+    /// A vanilla explosion of strength <paramref name="radius"/> (TNT 4, fractions allowed): 1352 rays lose force through the blocks by
     /// their blast resistance (water and obsidian stop them) and break what they get through, some dropping; TNT
     /// reached is lit, players and mobs are hurt and thrown by how much of them the blast sees (TNT is thrown too:
     /// cannons). With obsidian-durability, obsidian close by breaks after that many explosions (factions raids).
     /// </summary>
-    public void Explode(double x, double y, double z, int radius, World? world = null)
+    public void Explode(double x, double y, double z, double radius, World? world = null)
     {
         world ??= World;
-        var size = (double)radius;
+        var size = radius;
         int cx = (int)Math.Floor(x), cy = (int)Math.Floor(y), cz = (int)Math.Floor(z);
         var affected = new List<BlockPos>();
         var resistance = new Dictionary<(int, int, int), float>();
@@ -565,7 +569,8 @@ public sealed partial class BedrokiaServer
                 if (float.IsPositiveInfinity(r))
                     break;
                 force -= (r + 0.3) * 0.3;
-                if (force > 0 && r > 0 && r < 100 && seen.Add(pos))
+                // Resistance 0 is not only air: TNT, plants and torches break too.
+                if (force > 0 && r < 100 && seen.Add(pos) && (r > 0 || world.GetBlock(pos.Item1, pos.Item2, pos.Item3) is { IsAir: false }))
                     affected.Add(new BlockPos(pos.Item1, pos.Item2, pos.Item3));
                 px += ray.X;
                 py += ray.Y;
@@ -598,7 +603,7 @@ public sealed partial class BedrokiaServer
         bool dropItems = true;
         if (Events.HasExplosion)
         {
-            var ev = new ExplosionEvent(new System.Numerics.Vector3((float)x, (float)y, (float)z), radius, affected);
+            var ev = new ExplosionEvent(new System.Numerics.Vector3((float)x, (float)y, (float)z), (float)radius, affected);
             if (!Events.OnExplosion(ev))
                 return;
             size = Math.Max(0, ev.Radius);

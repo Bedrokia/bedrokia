@@ -303,6 +303,62 @@ public class BlockDetailsTests
         Assert.Equal(1, Convert.ToInt32(server.World.GetBlock(4, Floor, 4)!.States["test:lit"])); // lit while it burns
     }
 
+    [Theory]
+    [InlineData(1f, 100)]
+    [InlineData(1.25f, 150)] // 1 + 2 x 0.25 cook ticks a tick
+    [InlineData(1.5f, 200)]
+    [InlineData(6f, 1100)]
+    public void A_fractional_furnace_speed_is_right_on_average(float speed, int cooked) =>
+        Assert.Equal(cooked, Enumerable.Range(0, 100).Sum(burn => BedrokiaServer.CookStep(speed, burn)));
+
+    [Fact]
+    public void A_custom_block_resists_explosions_by_its_own_value()
+    {
+        var (server, _) = Arena();
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+        BlockType Make(string name, float resistance)
+        {
+            Bedrokia.Server.Game.Custom.Blocks.CustomBlockBuilder.Create(name + suffix).WithBlastResistance(resistance).Register();
+            return Blocks.ByName(name + suffix)!;
+        }
+        var (strong, crop) = (Make("test:strong_", 1200), Make("test:crop_", 0));
+        Assert.Equal(1200, BedrokiaServer.BlastResistance(strong));
+        Assert.Equal(float.PositiveInfinity, BedrokiaServer.BlastResistance(Blocks.ByName("light_block_15")!)); // hardness 0, but never broken
+        server.World.SetBlock(10, Floor, 10, strong);
+        server.World.SetBlock(12, Floor, 10, crop);
+        server.Explode(11.5, Floor + 0.1, 10.5, 3.4);
+        Assert.Equal(strong, server.World.GetBlock(10, Floor, 10));
+        Assert.True(server.World.GetBlock(12, Floor, 10)!.IsAir);
+    }
+
+    [Fact]
+    public void Furnace_menus_share_the_furnace_and_close_with_it()
+    {
+        var (server, player) = Arena();
+        server.World.SetBlock(4, Floor, 4, Blocks.ByName("furnace")!);
+        Assert.Null(server.FurnaceMenu(server.World, 5, Floor, 4, "", 5, "x"));
+        var one = server.FurnaceMenu(server.World, 4, Floor, 4, "", 5, "x")!;
+        var two = server.FurnaceMenu(server.World, 4, Floor, 4, "", 5, "x")!;
+        Assert.Equal(5, one.Inventory.Size);
+        one.Inventory[0] = ItemStack.Of("raw_iron");
+        one.Inventory[1] = ItemStack.Of("coal");
+        one.Inventory[3] = ItemStack.Of("dirt"); // an icon: this window's only
+        Assert.Same(one.Inventory[0], two.Inventory[0]);
+        Assert.Null(two.Inventory[3]);
+        Assert.True(one.Allows(new MenuClick(player, 0, null, null)));
+        Assert.False(one.Allows(new MenuClick(player, 3, null, null)));
+
+        server.ContainerChanged(server.World, 4, Floor, 4);
+        for (var i = 0; i < 200; i++)
+            server.TickFurnaces();
+        Assert.Equal("minecraft:iron_ingot", two.Inventory[2]?.Type.Name);
+
+        player.SendMenu(one);
+        server.World.SetBlock(4, Floor, 4, Blocks.Air);
+        Assert.Null(player.OpenMenu);
+        Assert.False(two.Allows(new MenuClick(player, 2, null, null)));
+    }
+
     [Fact]
     public void A_menu_of_any_size_opens_on_the_invisible_inventory_holder()
     {

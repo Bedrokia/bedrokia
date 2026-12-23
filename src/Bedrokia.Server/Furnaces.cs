@@ -35,15 +35,17 @@ public sealed partial class BedrokiaServer
             var player = _players[i];
             if (player.OpenContainerAt == at && player.World == world)
                 player.CloseContainer(notifyClient: true);
+            else if (player.OpenMenu is { Furnace: not null } menu && menu.FurnaceAt == (world, broken.X, broken.Y, broken.Z))
+                player.CloseContainer(notifyClient: true);
         }
         _activeFurnaces.Remove((world, BlockPos.Pack(broken.X, broken.Y, broken.Z)));
     }
 
     /// <summary>
-    /// The server changed what the container at (x, y, z) holds (hopper, dispenser, brewing...): saved, shown to those
+    /// The server or a plugin changed what the container at (x, y, z) holds (hopper, dispenser, brewing...): saved, shown to those
     /// looking into it, cooked or brewed, and read again by comparators.
     /// </summary>
-    internal void ContainerChanged(World world, int x, int y, int z)
+    public void ContainerChanged(World world, int x, int y, int z)
     {
         if (world.GetBlockEntity(x, y, z) is not { } entity)
             return;
@@ -61,6 +63,27 @@ public sealed partial class BedrokiaServer
         for (var i = 0; i < _players.Count; i++)
             if (_players[i] is { Inventory.OpenContainer: { } open } viewer && viewer.OpenContainerAt == at && viewer.World == world)
                 viewer.Send(packet ??= InventoryPackets.InventoryContent(BedrockConnection.WindowContainer, open.Items));
+        RefreshFurnaceMenus(entity.Items);
+    }
+
+    /// <summary>
+    /// A window of a plugin (see <see cref="InventoryMenu"/>) on the furnace at (x, y, z), or null when there is none:
+    /// slots 0 to 2 are the furnace's own (input, fuel, result), shared by everyone looking into it, the next ones belong
+    /// to this window (progress icons) and cannot be taken. Make one per player. It closes when the furnace is broken.
+    /// </summary>
+    public InventoryMenu? FurnaceMenu(World world, int x, int y, int z, string name, int slots, string layout)
+    {
+        var entity = world.GetBlockEntity(x, y, z);
+        if (entity is null && world.GetBlock(x, y, z) is { } block && BlockEntity.For(block) is { } created) // e.g. imported worlds or older saves
+            world.SetBlockEntity(x, y, z, entity = created);
+        return entity is { Id: "Furnace" or "BlastFurnace" or "Smoker" } ? new InventoryMenu(name, slots, layout, entity, (world, x, y, z)) : null;
+    }
+
+    internal void RefreshFurnaceMenus(Inventory? items)
+    {
+        for (var i = 0; i < _players.Count; i++)
+            if (_players[i].OpenMenu?.Furnace is { } furnace && furnace.Items == items)
+                _players[i].RefreshMenu();
     }
 
     internal void TickFurnaces()
@@ -122,7 +145,7 @@ public sealed partial class BedrokiaServer
             if (furnace.BurnTicks > 0)
             {
                 furnace.BurnTicks--;
-                if (canCook && (furnace.CookTicks += CookStep(world, x, y, z)) >= (furnace.Id == "Furnace" ? Smelting.FurnaceCookTicks : Smelting.FastCookTicks))
+                if (canCook && (furnace.CookTicks += CookStep(BlockEntity.FurnaceSpeed(world.GetBlock(x, y, z)?.Name) ?? 1, furnace.BurnTicks)) >= (furnace.Id == "Furnace" ? Smelting.FurnaceCookTicks : Smelting.FastCookTicks))
                 {
                     furnace.CookTicks = 0;
                     if (Events.HasFurnaceSmelt)
@@ -184,11 +207,16 @@ public sealed partial class BedrokiaServer
             if (viewer.OpenContainerAt == at && viewer.World == world)
                 viewer.Send(packet);
         }
+        RefreshFurnaceMenus(items);
     }
 
-    // Cook ticks a tick: 1, or for a custom furnace 1 + 2 x (speed - 1) as AntaCore's FurnaceTile (at least one more).
-    private static int CookStep(World world, int x, int y, int z) =>
-        BlockEntity.FurnaceSpeed(world.GetBlock(x, y, z)?.Name) is { } speed and > 1 ? 1 + (int)Math.Ceiling((speed - 1) * 2) : 1;
+    // Cook ticks a tick: 1, or for a custom furnace 1 + 2 x (speed - 1) as AntaCore's FurnaceTile. A fraction is spread
+    // over the ticks by the fuel left, which goes down by one each tick (1.5: 1, 2, 1, 2...).
+    internal static int CookStep(float speed, int burnTicks)
+    {
+        var perTick = 1 + (speed - 1d) * 2;
+        return (int)(Math.Floor((burnTicks + 1) * perTick) - Math.Floor(burnTicks * perTick));
+    }
 
     // furnace <-> lit_furnace (same facing), and the same for blast furnaces and smokers; a custom furnace's ":lit".
     private void SetLit(World world, int x, int y, int z, bool lit)

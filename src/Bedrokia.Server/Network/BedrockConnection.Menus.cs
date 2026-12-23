@@ -42,6 +42,25 @@ public sealed class InventoryMenu
         Layout = layout;
     }
 
+    // On a furnace (BedrokiaServer.FurnaceMenu): its slots first, the same items and not a copy, then the window's own.
+    internal InventoryMenu(string name, int slots, string layout, BlockEntity furnace, (World World, int X, int Y, int Z) at)
+    {
+        Name = name;
+        Inventory = new Inventory(furnace.Items!, new Inventory(Math.Clamp(slots - furnace.Items!.Size, 0, 252)));
+        Layout = layout;
+        Furnace = furnace;
+        FurnaceAt = at;
+    }
+
+    /// <summary>The furnace behind the window, with its progress (CookTicks out of Smelting.FurnaceCookTicks, BurnTicks out of BurnDuration), or null.</summary>
+    public BlockEntity? Furnace { get; }
+
+    internal (World World, int X, int Y, int Z) FurnaceAt { get; }
+
+    // A slot of a furnace changes only while that furnace is still there (not replaced or unloaded), and an icon never does.
+    internal bool Allows(MenuClick click) => (Listener?.Invoke(click) ?? true)
+        && (Furnace is null || click.Slot < Furnace.Items!.Size && FurnaceAt.World.GetBlockEntity(FurnaceAt.X, FurnaceAt.Y, FurnaceAt.Z) == Furnace);
+
     public string Name { get; set; }
     public bool DoubleChest { get; }
     public Inventory Inventory { get; }
@@ -94,7 +113,7 @@ public sealed partial class BedrockConnection
             if (_menu != menu || !IsInGame)
                 return;
             Inventory.OpenContainer = (menu.Inventory, "Menu");
-            Inventory.MenuListener = (slot, clicked, with) => menu.Listener?.Invoke(new MenuClick(this, slot, clicked, with)) ?? true;
+            Inventory.MenuListener = (slot, clicked, with) => menu.Allows(new MenuClick(this, slot, clicked, with));
             OpenContainerAt = feet;
             Send(InventoryPackets.ContainerOpen(WindowContainer, 0, x, y, z), InventoryPackets.InventoryContent(WindowContainer, menu.Inventory));
         });
@@ -122,7 +141,7 @@ public sealed partial class BedrockConnection
             if (_menu != menu || !IsInGame)
                 return;
             Inventory.OpenContainer = (menu.Inventory, "Menu");
-            Inventory.MenuListener = (slot, clicked, with) => menu.Listener?.Invoke(new MenuClick(this, slot, clicked, with)) ?? true;
+            Inventory.MenuListener = (slot, clicked, with) => menu.Allows(new MenuClick(this, slot, clicked, with));
             OpenContainerAt = feet;
             Send(InventoryPackets.ContainerOpen(WindowContainer, 0, feet.Item1, feet.Item2, feet.Item3, id),
                 InventoryPackets.InventoryContent(WindowContainer, menu.Inventory));

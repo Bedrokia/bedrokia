@@ -67,8 +67,8 @@ public static class Blocks
         "minecraft:bedrock", "minecraft:barrier", "minecraft:command_block", "minecraft:chain_command_block",
         "minecraft:repeating_command_block", "minecraft:structure_block", "minecraft:jigsaw", "minecraft:end_portal",
         "minecraft:end_portal_frame", "minecraft:portal", "minecraft:end_gateway", "minecraft:border_block",
-        "minecraft:allow", "minecraft:deny", "minecraft:invisible_bedrock", "minecraft:light_block",
-    }.ToFrozenSet();
+        "minecraft:allow", "minecraft:deny", "minecraft:invisible_bedrock",
+    }.Concat(Enumerable.Range(0, 16).Select(level => $"minecraft:light_block_{level}")).ToFrozenSet();
 
     private static readonly List<BlockType> All = [];
     private static readonly Dictionary<string, BlockType> ByKeyMap = [];

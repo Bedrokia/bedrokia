@@ -188,6 +188,12 @@ public sealed partial class BedrockConnection
             _server.Vehicles.ShowItems(cart, except: this);
             return;
         }
+        if (_menu is { Furnace: not null } menu && Inventory.OpenContainer?.Items == menu.Inventory)
+        {
+            var (world, x, y, z) = menu.FurnaceAt;
+            _server.ContainerChanged(world, x, y, z);
+            return;
+        }
         if (OpenContainerAt is not { } at || Inventory.OpenContainer is not { } open || open.Kind == "EnderChest")
             return;
         var packet = InventoryPackets.InventoryContent(WindowContainer, open.Items);
@@ -205,6 +211,7 @@ public sealed partial class BedrockConnection
         }
         if (open.Kind is "Furnace" or "BlastFurnace" or "Smoker" or "BrewingStand")
             _server.WatchFurnace(at, World);
+        _server.RefreshFurnaceMenus(open.Items);
     }
 
     private int _closingWindow = -1;
