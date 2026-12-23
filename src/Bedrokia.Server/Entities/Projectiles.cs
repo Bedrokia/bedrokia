@@ -114,6 +114,7 @@ public sealed class ProjectileManager(BedrokiaServer server)
     private const int MaxTicks = 1200;
 
     private readonly List<Projectile> _projectiles = [];
+    internal bool Hitting;
 
     public IReadOnlyList<Projectile> All => _projectiles;
 
@@ -284,7 +285,9 @@ public sealed class ProjectileManager(BedrokiaServer server)
                     continue;
                 }
                 Remove(i);
+                Hitting = true; // endermen dodge what a projectile does, whoever threw it
                 OnHit(p, hit.At, hit.Player, hit.Mob);
+                Hitting = false;
                 continue;
             }
             p.Position = to;

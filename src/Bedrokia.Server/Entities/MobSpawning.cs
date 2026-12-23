@@ -167,6 +167,8 @@ public sealed partial class MobManager
     /// <summary>One try around <paramref name="player"/>: a random column, its surface, then one of the caves under it.</summary>
     internal void TrySpawnNaturally(World world, BedrockConnection player)
     {
+        if (!server.Config.SpawnAnimals && !server.Config.SpawnMonsters)
+            return;
         int x = (int)Math.Floor(player.Position.X) + _random.Next(-SpawnMax, SpawnMax + 1),
             z = (int)Math.Floor(player.Position.Z) + _random.Next(-SpawnMax, SpawnMax + 1);
         if (BiomeAt(world, x, z) is not { } biome || RulesOf(biome) is not { Length: > 0 } rules)

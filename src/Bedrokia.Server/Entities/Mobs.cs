@@ -220,6 +220,14 @@ public sealed class Mob(long entityId, MobKind kind, double x, double y, double 
 
     public float MaxHealth { get; internal set; } = kind.MaxHealth;
 
+    /// <summary>Tamed, and by whom (Xbox account, or name when offline). A pet told to sit stays there.</summary>
+    public bool Tamed { get; internal set; }
+    public string? Owner { get; internal set; }
+    public bool Sitting { get; internal set; }
+
+    internal int HopTicks, WetTicks, Temper;
+    internal bool Climbing, Following;
+
     // Spawned underground: counts in the caves' cap. Ticks since it was last hurt.
     internal bool Cave;
     internal int CalmTicks;
@@ -279,6 +287,10 @@ public sealed class Mob(long entityId, MobKind kind, double x, double y, double 
                          | (FuseTicks > 0 ? EntityPackets.FlagIgnited : 0)
                          | (AngerTicks > 0 ? EntityPackets.FlagAngry : 0)
                          | (Saddled ? EntityPackets.FlagSaddled : 0)
+                         | (Tamed ? EntityPackets.FlagTamed : 0)
+                         | (Sitting ? EntityPackets.FlagSitting : 0)
+                         | (Climbing ? EntityPackets.FlagWallClimbing : 0)
+                         | (WetTicks >= 600 ? EntityPackets.FlagShaking : 0)
                          // A saddled horse is tamed and steered by its rider's keys, with the jump bar.
                          | (Saddled && MobManager.ClientSteered(Kind)
                              ? EntityPackets.FlagTamed | EntityPackets.FlagWasdControlled | EntityPackets.FlagCanPowerJump : 0);
@@ -357,6 +369,9 @@ public sealed partial class MobManager(BedrokiaServer server)
         ["minecraft:llama"] = ["hay_block"], ["minecraft:fox"] = ["sweet_berries", "glow_berries"], ["minecraft:panda"] = ["bamboo"],
         ["minecraft:turtle"] = ["seagrass"], ["minecraft:bee"] = ["dandelion", "poppy", "cornflower", "allium", "oxeye_daisy"],
         ["minecraft:frog"] = ["slime_ball"], ["minecraft:camel"] = ["cactus"], ["minecraft:sniffer"] = ["torchflower_seeds"],
+        ["minecraft:cat"] = ["cod", "salmon"],
+        ["minecraft:wolf"] = ["porkchop", "cooked_porkchop", "beef", "cooked_beef", "chicken", "cooked_chicken", "mutton", "cooked_mutton",
+            "rabbit", "cooked_rabbit", "rotten_flesh"],
         ["minecraft:strider"] = ["warped_fungus"], ["minecraft:hoglin"] = ["crimson_fungus"],
     }.ToFrozenDictionary();
 
@@ -382,7 +397,8 @@ public sealed partial class MobManager(BedrokiaServer server)
 
     /// <summary>A mob kept on disk or while its chunk is unloaded.</summary>
     private sealed record SavedMob(string Kind, double X, double Y, double Z, float Yaw, float Health, int? Colour, bool Baby, int Age, bool Sheared,
-        string? NameTag = null, int? Variant = null, int? Mark = null, int? Colour2 = null, float MaxHealth = 0);
+        string? NameTag = null, int? Variant = null, int? Mark = null, int? Colour2 = null, float MaxHealth = 0,
+        bool Saddled = false, bool Tamed = false, string? Owner = null, bool Sitting = false, int Temper = 0);
 
     public IReadOnlyList<Mob> All => _mobs;
 
@@ -501,7 +517,7 @@ public sealed partial class MobManager(BedrokiaServer server)
             if (mob.Rider is { } rider && (!rider.IsInGame || rider.Dead || rider.World != world || rider.Riding != mob))
                 mob.Rider = null;
             // A horse, donkey, mule or camel under its rider moves as the rider's client steers it.
-            var steered = mob.Rider is not null && ClientSteered(mob.Kind);
+            var steered = mob.Rider is not null && mob.Saddled && ClientSteered(mob.Kind);
             if (mob.Rider is { } driver && !steered)
                 Ride(mob, driver);
             // Entity Activation Range: full AI within 32 blocks, a quarter of the ticks up to 64, none beyond.
@@ -670,6 +686,8 @@ public sealed partial class MobManager(BedrokiaServer server)
         var speed = mob.Kind.Speed * 0.45;
         var world = mob.World!;
         var day = world.Dimension == 0 && world.Time % 24000 is < 12500 or > 23500;
+        if (Behave(mob, player, distance, speed, day))
+            return;
         if (mob.Kind.Movement == MobMovement.Fly)
         {
             ThinkFlying(mob, player, distance, speed, day);
@@ -776,8 +794,9 @@ public sealed partial class MobManager(BedrokiaServer server)
         }
 
         // Animals follow a nearby player holding their food.
-        if (player is not null && distance < 8 && !mob.Kind.Hostile && Eats(mob.Kind, player.HeldItem))
+        if (player is not null && distance < 8 && !mob.Kind.Hostile && Eats(mob.Kind, player.HeldItem) && (mob.Tamed || mob.Kind != MobKind.Wolf))
         {
+            mob.Persistent = true; // tempted: it stays in the world
             if (distance > 2.5)
                 MoveTowards(mob, player.Position.X, player.Position.Y - BedrockConnection.EyeHeight, player.Position.Z, speed, pathfind: true);
             else
@@ -846,7 +865,10 @@ public sealed partial class MobManager(BedrokiaServer server)
                 return;
             damage = attackEv.Damage;
         }
+        var before = player.Health;
         player.Damage(damage, mob.X, mob.Z, source: DamageSource.EntityAttack(mob));
+        if (player.Health < before && !player.Dead)
+            Afflict(mob, player);
     }
 
     private void Stop(Mob mob, double? lookX, double? lookZ)
@@ -1418,6 +1440,8 @@ public sealed partial class MobManager(BedrokiaServer server)
                 player.Send(player.Inventory.ConsumeHeld());
             return true;
         }
+        if (InteractPet(player, mob, name, creative) is { } done)
+            return done;
         // Saddles, then riding.
         if (name == "minecraft:saddle" && Saddleable(mob.Kind) && !mob.Saddled && !mob.Baby)
         {
@@ -1429,7 +1453,7 @@ public sealed partial class MobManager(BedrokiaServer server)
                 player.Send(player.Inventory.ConsumeHeld());
             return true;
         }
-        if (mob.Saddled && mob.Rider is null && !mob.Baby && !Eats(mob.Kind, held) && name != "minecraft:name_tag")
+        if ((mob.Saddled || mob.Tamed && TamedByRiding(mob.Kind)) && mob.Rider is null && !mob.Baby && !Eats(mob.Kind, held) && name != "minecraft:name_tag")
             return server.Vehicles.Mount(player, mob);
         // A name tag renamed on an anvil names the mob, which then stays in the world.
         if (name == "minecraft:name_tag" && held!.CustomName is { Length: > 0 } tag)
@@ -1474,7 +1498,7 @@ public sealed partial class MobManager(BedrokiaServer server)
                 player.GiveItem(filled);
             return true;
         }
-        if (!Eats(mob.Kind, held))
+        if (!Eats(mob.Kind, held) || TameItems.ContainsKey(mob.Kind.Id) && !mob.Tamed)
             return false;
         mob.Persistent = true; // fed: it stays in the world
         if (mob.Baby)
@@ -1501,7 +1525,7 @@ public sealed partial class MobManager(BedrokiaServer server)
         var feet = world.GetBlock((int)Math.Floor(mob.X), (int)Math.Floor(mob.Y), (int)Math.Floor(mob.Z));
         var inWater = feet == Blocks.Water || feet?.Name == "minecraft:flowing_water";
         Environment(mob, feet, inWater, tick);
-        if (mob.Dead)
+        if (mob.Dead || Soak(mob, inWater, tick))
             return;
         if (mob.Kind.Movement == MobMovement.Fly || mob.Kind.Movement == MobMovement.Swim && InWater(mob))
         {
@@ -1528,6 +1552,8 @@ public sealed partial class MobManager(BedrokiaServer server)
         if (mob.OnGround && (mob.Vx != 0 || mob.Vz != 0)
             && Collides(mob, mob.X + mob.Vx, mob.Y, mob.Z + mob.Vz) && !Collides(mob, mob.X + mob.Vx, mob.Y + 1.1, mob.Z + mob.Vz))
             mob.Vy = 0.42;
+        else
+            Climb(mob);
 
         var ny = mob.Y + mob.Vy;
         if (Collides(mob, mob.X, ny, mob.Z))
@@ -1634,6 +1660,8 @@ public sealed partial class MobManager(BedrokiaServer server)
 
         if (mob.Kind.FireImmune && source?.Cause is DamageCause.Fire or DamageCause.Lava)
             return false;
+        if (Dodges(mob, source))
+            return false;
         source ??= killer is not null ? DamageSource.PlayerAttack(killer) : DamageSource.Custom();
         var ev = new EntityDamageEvent(mob, source, amount, from, killer);
         if (!server.Events.OnEntityDamage(ev))
@@ -1661,7 +1689,12 @@ public sealed partial class MobManager(BedrokiaServer server)
                 mob.FleeFrom = fromPos;
             }
         }
-        if (killer is not null && mob.Kind.Neutral && killer.GameMode is not (GameMode.Creative or GameMode.Spectator))
+        if (mob.Sitting)
+        {
+            mob.Sitting = false;
+            Broadcast(mob, mob.DataPacket());
+        }
+        if (killer is not null && mob.Kind.Neutral && !(mob.Tamed && mob.Owner == OwnerKey(killer)) && killer.GameMode is not (GameMode.Creative or GameMode.Spectator))
             Anger(mob, killer);
         if (mob.Dead)
             Die(mob, killer, looting);
@@ -1696,7 +1729,7 @@ public sealed partial class MobManager(BedrokiaServer server)
         {
             foreach (var (item, min, max) in mob.Kind.Loot)
             {
-                if (item == "white_wool" && mob.Sheared)
+                if (item == "white_wool" && mob.Sheared || !DropsLoot(mob))
                     continue;
                 var count = _random.Next(min, max + 1 + (killer is null ? 0 : looting));
                 var name = item == "white_wool" && mob.Colour is { } c ? WoolColour(c)
@@ -1710,6 +1743,8 @@ public sealed partial class MobManager(BedrokiaServer server)
                 if (_random.NextDouble() < chance + bonus * looting && ItemStack.Of(item) is { } rare)
                     drops.Add(rare);
         var droppedXp = killer is null || mob.Baby ? 0 : _random.Next(mob.Kind.Experience.Min, mob.Kind.Experience.Max + 1);
+        if (killer is not null && (mob.Kind == MobKind.Slime || mob.Kind == MobKind.MagmaCube))
+            droppedXp = mob.Variant ?? 4;
         var dropItems = true;
 
         if (server.Events.HasEntityKilled)
@@ -1725,6 +1760,7 @@ public sealed partial class MobManager(BedrokiaServer server)
             dropItems = killedEv.DropItems;
         }
 
+        Split(mob);
         Broadcast(mob, EntityPackets.Event(mob.EntityId, EntityPackets.EventDeath));
         if (server.Events.HasEntityDeath)
         {
@@ -1796,7 +1832,7 @@ public sealed partial class MobManager(BedrokiaServer server)
         _dormant.TryGetValue(world, out var list) ? list : _dormant[world] = [];
 
     private static SavedMob Snapshot(Mob m) => new(m.Kind.Id, m.X, m.Y, m.Z, m.Yaw, m.Health, m.Colour, m.Baby, m.AgeTicks, m.Sheared, m.NameTag,
-        m.Variant, m.MarkVariant, m.Colour2, m.MaxHealth);
+        m.Variant, m.MarkVariant, m.Colour2, m.MaxHealth, m.Saddled, m.Tamed, m.Owner, m.Sitting, m.Temper);
 
     // Out of the simulation: persistent mobs wait on the side (and in entities.json), the others are gone.
     private void Sleep(Mob mob)
@@ -1821,6 +1857,7 @@ public sealed partial class MobManager(BedrokiaServer server)
             {
                 World = world, Yaw = s.Yaw, Health = s.Health, Colour = s.Colour, Baby = s.Baby, AgeTicks = s.Age, Sheared = s.Sheared, NameTag = s.NameTag,
                 Persistent = true, EggTicks = 6000 + _random.Next(6000),
+                Saddled = s.Saddled, Tamed = s.Tamed, Owner = s.Owner, Sitting = s.Sitting, Temper = s.Temper,
                 Variant = s.Variant ?? ByFullId[s.Kind].Variant, MarkVariant = s.Mark, Colour2 = s.Colour2, MaxHealth = s.MaxHealth > 0 ? s.MaxHealth : ByFullId[s.Kind].MaxHealth,
             });
         }
@@ -2006,7 +2043,7 @@ public sealed partial class MobManager(BedrokiaServer server)
     /// <summary>The rider of a client-steered mount reports where it is (eyes); the mount follows.</summary>
     internal void RiderInput(Mob mob, BedrockConnection rider, float x, float y, float z, float yaw)
     {
-        if (!ClientSteered(mob.Kind))
+        if (!ClientSteered(mob.Kind) || !mob.Saddled)
             return;
         (mob.X, mob.Y, mob.Z, mob.Yaw) = (x, y - SeatHeight(mob.Kind), z, yaw);
         mob.Vx = mob.Vy = mob.Vz = 0;
@@ -2015,6 +2052,14 @@ public sealed partial class MobManager(BedrokiaServer server)
     // A pig or a strider under its rider goes where the rider looks while they hold the bait on a stick.
     private void Ride(Mob mob, BedrockConnection rider)
     {
+        if (ClientSteered(mob.Kind))
+        {
+            if (mob.Tamed)
+                Stop(mob, null, null); // needs a saddle to be steered
+            else
+                Buck(mob, rider);
+            return;
+        }
         var bait = mob.Kind == MobKind.Pig ? "minecraft:carrot_on_a_stick" : "minecraft:warped_fungus_on_a_stick";
         if (rider.HeldItem?.Type.Name != bait)
         {

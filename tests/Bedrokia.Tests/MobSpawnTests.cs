@@ -43,7 +43,8 @@ public class MobSpawnTests
             server.Mobs.TrySpawnNaturally(world, player);
 
         var mobs = server.Mobs.All;
-        Assert.NotEmpty(mobs);
+        if (difficulty != Difficulty.Peaceful) // a peaceful night leaves only fish, where there is water
+            Assert.NotEmpty(mobs);
         var natural = MobManager.Rules.Select(r => r.Kind).Append(MobKind.ZombieVillager).ToHashSet();
         Assert.All(mobs, m =>
         {
