@@ -38,7 +38,14 @@ public sealed class ItemStack
     public short Meta { get; }
     public uint BlockRuntimeId { get; }
     public OrderedDictionary<string, object>? Nbt { get; }
-    public int NetworkId { get; }
+    public int NetworkId { get; private init; }
+
+    /// <summary>What a bundle holds, oldest first (<see cref="Bundles"/>); empty for other items.</summary>
+    public IReadOnlyList<ItemStack> Contents => _contents ??= Bundles.Read(Nbt);
+    private List<ItemStack>? _contents;
+
+    internal ItemStack WithContents(OrderedDictionary<string, object> nbt, List<ItemStack> contents) =>
+        new(Type, Count, Meta, BlockRuntimeId, nbt) { NetworkId = NetworkId, _contents = contents };
 
     public int MaxCount => MaxStackSizes.GetValueOrDefault(Type.Name, 64);
 
@@ -189,7 +196,7 @@ public sealed class ItemStack
         w.Int16(stack.Type.RuntimeId).UInt16((ushort)stack.Count).VarUInt32((ushort)stack.Meta)
             .Bool(true).VarInt32(stack.NetworkId)
             .VarUInt32(stack.BlockRuntimeId);
-        Items.WriteUserData(w, stack.Nbt, stack.Type.RuntimeId == Items.ShieldRuntimeId);
+        Items.WriteUserData(w, Bundles.IsBundle(stack) ? Bundles.ClientNbt(stack) : stack.Nbt, stack.Type.RuntimeId == Items.ShieldRuntimeId);
     }
 
     private static Dictionary<string, int> LoadStackSizes()

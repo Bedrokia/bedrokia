@@ -257,4 +257,48 @@ public class SpawnersAndMobsTests
         Assert.True(ProjectileManager.IsThrowable(ItemStack.Of("ice_ball")));
         Assert.NotEmpty(ActorIdentifiers.Packet);
     }
+
+    [Fact]
+    public void A_bundle_stores_items_without_duplication()
+    {
+        var (_, player) = Arena();
+        var items = player.Inventory.Main;
+        items[0] = ItemStack.Of("red_bundle");
+        items[1] = ItemStack.Of("stone", 64);
+        items[2] = ItemStack.Of("ender_pearl", 16);
+        items[3] = ItemStack.Of("shulker_box") ?? ItemStack.Of("undyed_shulker_box");
+        var id = Bundles.IdOf(items[0]!);
+        int Net(int slot) => items[slot]?.NetworkId ?? 0;
+
+        Request(player, -1, Take(40, 28, 1, Net(1), 63, 0, 0, toDynamic: id));
+        Assert.Equal((24, 40), (items[1]!.Count, items[0]!.Contents.Sum(i => i.Count)));
+        Request(player, -3, Take(16, 28, 2, Net(2), 63, 0, 0, toDynamic: id)); // 6 fit
+        Assert.Equal((16, 1), (items[2]!.Count, items[0]!.Contents.Count));
+        Request(player, -5, Take(6, 28, 2, Net(2), 63, 1, 0, toDynamic: id));
+        Assert.Equal((10, 2), (items[2]!.Count, items[0]!.Contents.Count));
+        Request(player, -7, Take(1, 28, 3, Net(3), 63, 0, 0, toDynamic: id)); // no shulker box inside
+        Request(player, -9, Take(1, 28, 0, Net(0), 63, 0, 0, toDynamic: id)); // nor itself
+        Request(player, -11, Take(1, 63, 0, 999999, 28, 5, 0, dynamic: id)); // not the item the server has there
+        Request(player, -13, Take(1, 63, 0, items[0]!.Contents[0].NetworkId, 28, 5, 0, dynamic: id + 1)); // no such bundle
+        Assert.Equal((2, 46), (items[0]!.Contents.Count, items[0]!.Contents.Sum(i => i.Count)));
+        Assert.Null(items[5]);
+
+        // A refused request undoes what it did to the bundle.
+        Request(player, -15, Take(40, 63, 0, items[0]!.Contents[0].NetworkId, 28, 5, 0, dynamic: id), Take(1, 28, 30, 5, 28, 6));
+        Assert.Equal(46, items[0]!.Contents.Sum(i => i.Count));
+        Assert.Null(items[5]);
+        Request(player, -17, Take(40, 63, 0, items[0]!.Contents[0].NetworkId, 28, 5, 0, dynamic: id));
+        Assert.Equal((40, 6, 1), (items[5]!.Count, items[0]!.Contents.Sum(i => i.Count), items[0]!.Contents.Count));
+
+        // Saved with the item, and never sent as it is: the client gets the id and a container.
+        var copy = new Inventory(36);
+        PlayerData.Load(copy, PlayerData.Save(items));
+        Assert.Equal(6, copy[0]!.Contents[0].Count);
+        Assert.Equal(id, Bundles.IdOf(copy[0]!));
+        var nbt = RoundTrip(Bundles.ClientNbt(items[0]!));
+        Assert.Equal(id, Assert.IsType<int>(Assert.Single(nbt).Value));
+        var packet = new BedrockReader(Bundles.ContentPacket(items[0]!));
+        Assert.Equal((49u, 125u, 64u), (packet.VarUInt32(), packet.VarUInt32(), packet.VarUInt32()));
+        player.SyncBundles();
+    }
 }

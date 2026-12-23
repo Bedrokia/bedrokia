@@ -1821,7 +1821,7 @@ public sealed partial class BedrockConnection
             Send(InventoryPackets.InventorySlot(InventoryPackets.WindowInventory, Inventory.SelectedSlot, Inventory.Held));
             return;
         }
-        if (UseHeldInAir())
+        if (UseHeldInAir() || EmptyBundle())
             return;
         if (Entities.ProjectileManager.IsThrowable(Inventory.Held))
         {

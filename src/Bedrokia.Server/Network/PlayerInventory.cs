@@ -89,7 +89,20 @@ public sealed class PlayerInventory
             yield return InventoryPackets.InventoryContent(BedrockConnection.WindowContainer, open.Items);
     }
 
-    private sealed record SlotRef(byte Container, byte Slot, int ClientStackId);
+    internal const byte ContainerDynamic = 63;
+
+    // Bundle: for the dynamic container, the id of the bundle the slot is in.
+    private sealed record SlotRef(byte Container, byte Slot, int ClientStackId, int Bundle = 0);
+
+    /// <summary>Where the bundle with this id is: the inventory, the offhand, the cursor or the open container; null when it is nowhere.</summary>
+    private (Inventory Inventory, int Slot)? FindBundle(int id)
+    {
+        foreach (var inventory in new[] { Main, Offhand, Ui, OpenContainer is { Kind: not "Menu" } open ? open.Items : null })
+            for (var slot = 0; slot < (inventory == Ui ? 1 : inventory?.Size ?? 0); slot++)
+                if (inventory![slot] is { } stack && Bundles.IsBundle(stack) && Bundles.IdOf(stack) == id)
+                    return (inventory, slot);
+        return null;
+    }
 
     private abstract record Op;
     private sealed record Transfer(int Count, SlotRef From, SlotRef To) : Op;
@@ -325,9 +338,8 @@ public sealed class PlayerInventory
     private static SlotRef ReadSlot(ref BedrockReader r)
     {
         var container = r.Byte();
-        if (r.Bool())
-            r.Int32();
-        return new SlotRef(container, r.Byte(), r.Int32());
+        var bundle = r.Bool() ? r.Int32() : 0;
+        return new SlotRef(container, r.Byte(), r.Int32(), bundle);
     }
 
     private (Inventory Inventory, int Slot)? Resolve(SlotRef slot) => slot.Container switch
@@ -402,7 +414,40 @@ public sealed class PlayerInventory
                 throw new InvalidOperationException("menu click refused");
         }
         List<ItemStack?> pending = [];
-        List<Action> accepted = [], refused = []; // what a trade changes outside the inventories
+        List<Action> accepted = [], refused = []; // what a trade or a bundle changes outside the inventories
+        // Puts items in a bundle or takes one out; the server's own contents decide what fits and what comes out.
+        void MoveBundled(Transfer t)
+        {
+            var into = t.To.Container == ContainerDynamic;
+            var at = FindBundle((into ? t.To : t.From).Bundle) ?? throw new InvalidOperationException("unknown bundle");
+            var bundle = at.Inventory[at.Slot]!;
+            var other = Slot(into ? t.From : t.To);
+            var there = other.Inventory[other.Slot];
+            var moved = into ? there : t.From.Slot < bundle.Contents.Count ? bundle.Contents[t.From.Slot] : null;
+            if (moved is null || other == at || t.Count <= 0 || t.Count > moved.Count || !into && t.From.ClientStackId != moved.NetworkId)
+                throw new InvalidOperationException("nothing to move");
+            if (into ? t.Count > Bundles.Room(bundle, moved) : there is not null && (!there.StacksWith(moved) || there.Count + t.Count > there.MaxCount))
+                throw new InvalidOperationException("no room");
+            CheckMenu(other, into ? null : moved);
+            if (Player is not null && !Player.Server.Events.OnInventoryTransaction(new InventoryTransactionEvent(Player, InventoryTransactionType.Transfer, moved, t.Count,
+                    (t.From.Container, t.From.Slot), (t.To.Container, t.To.Slot))))
+                throw new InvalidOperationException("inventory transaction cancelled");
+            Remember(at);
+            Remember(other);
+            if (into)
+            {
+                at.Inventory[at.Slot] = Bundles.Insert(bundle, moved, t.Count);
+                moved.SetCount(moved.Count - t.Count);
+                Set(t.From, other, moved.Count > 0 ? moved : null);
+            }
+            else
+            {
+                at.Inventory[at.Slot] = Bundles.Remove(bundle, t.From.Slot, t.Count);
+                there?.SetCount(there.Count + t.Count);
+                Set(t.To, other, there ?? moved.Split(t.Count));
+            }
+            accepted.Add(() => Player?.Server.PlaySound(into ? "bundle.insert" : "bundle.remove_one", Player.Position.X, Player.Position.Y, Player.Position.Z, Player.World));
+        }
         void Pay(ItemStack price, int count, bool auto)
         {
             var sources = new[] { (ContainerTradeFirst, Ui, TradeFirstSlot), (ContainerTradeSecond, Ui, TradeSecondSlot) }
@@ -427,6 +472,8 @@ public sealed class PlayerInventory
         void Take(byte container, Inventory inventory, int slot, int count)
         {
             var stack = inventory[slot]!;
+            if (Bundles.IsBundle(stack) && stack.Contents.Count > 0)
+                throw new InvalidOperationException("this bundle is not empty"); // dyeing it would lose what it holds
             Remember((inventory, slot));
             stack.SetCount(stack.Count - count);
             Set(new SlotRef(container, (byte)slot, 0), (inventory, slot), stack.Count > 0 ? stack : null);
@@ -474,6 +521,12 @@ public sealed class PlayerInventory
             {
                 switch (action)
                 {
+                    // The client tidies the inside of a bundle: the server keeps its own order and sends it back.
+                    case Transfer { From.Container: ContainerDynamic, To.Container: ContainerDynamic } or Swap { A.Container: ContainerDynamic, B.Container: ContainerDynamic }:
+                        break;
+                    case Transfer t when t.From.Container == ContainerDynamic || t.To.Container == ContainerDynamic:
+                        MoveBundled(t);
+                        break;
                     case Transfer t:
                     {
                         var from = Slot(t.From);
@@ -851,6 +904,7 @@ public sealed class PlayerInventory
                 inventory[slot] = stack;
             }
             refused.ForEach(undo => undo());
+            Player?.ResendBundles();
             _results.Remove(requestId);
             ok = false;
             return InventoryPackets.ItemStackResponse(requestId, false, []);
