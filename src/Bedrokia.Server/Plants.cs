@@ -33,8 +33,6 @@ public sealed partial class BedrokiaServer
         or "twisting_vines" or "weeping_vines" or "chorus_flower" or "torchflower_crop" or "pitcher_crop" or "budding_amethyst"
         or "mangrove_propagule" || name.StartsWith("cave_vines");
 
-    private static int State(BlockType block, string key) => Convert.ToInt32(block.States.GetValueOrDefault(key, 0));
-
     private static string Short(BlockType? block) => block is null ? "" : block.Name.StartsWith("minecraft:") ? block.Name["minecraft:".Length..] : block.Name;
 
     /// <summary>A whole cube, which vines, cocoa and hanging plants can hold to.</summary>
