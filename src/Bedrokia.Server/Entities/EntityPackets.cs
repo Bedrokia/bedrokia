@@ -36,6 +36,7 @@ internal static class EntityPackets
         FlagBreathing = 1L << 35,
         FlagWasdControlled = 1L << 44,
         FlagCanPowerJump = 1L << 45,
+        FlagCasting = 1L << 42,
         FlagHasCollision = 1L << 48,
         FlagGravity = 1L << 49,
         FlagFireImmune = 1L << 50,
@@ -91,6 +92,16 @@ internal static class EntityPackets
             .VarUInt32(1).VarUInt32(keyTarget).VarUInt32(typeInt64).Byte((byte)typeInt64).VarInt64(targetId)
             .VarUInt32(0).VarUInt32(0).VarUInt64(0).ToArray();
     }
+
+    /// <summary>SetActorData with one int (shulker opening 64, wither charge 48).</summary>
+    public static byte[] SetInt(long entityId, uint key, int value) =>
+        new BedrockWriter().VarUInt32(SetActorDataId).VarUInt64((ulong)entityId)
+            .VarUInt32(1).VarUInt32(key).VarUInt32(2).Byte(2).VarInt32(value)
+            .VarUInt32(0).VarUInt32(0).VarUInt64(0).ToArray();
+
+    /// <summary>SpawnParticleEffect at a position (layout from gophertunnel packet/spawn_particle_effect.go, MIT).</summary>
+    public static byte[] Particle(string name, int dimension, double x, double y, double z) =>
+        new BedrockWriter().VarUInt32(118).Byte((byte)dimension).VarInt64(-1).Vec3((float)x, (float)y, (float)z).String(name).Bool(false).ToArray();
 
     public static byte[] SetData(long entityId, long flags, float width, float height, int? colour = null,
         float scale = 1f, string? nameTag = null, long? leashHolder = null, bool alwaysShowName = false,

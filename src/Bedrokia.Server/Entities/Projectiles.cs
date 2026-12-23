@@ -65,6 +65,9 @@ public sealed class Projectile
     internal int HookWait = -1, BiteTicks;
 
     internal int Ticks;
+
+    /// <summary>The player a shulker bullet follows, or null.</summary>
+    public BedrockConnection? Target { get; internal set; }
 }
 
 /// <summary>
@@ -108,7 +111,12 @@ public sealed class ProjectileManager(BedrokiaServer server)
     public const string Snowball = "minecraft:snowball", Egg = "minecraft:egg", EnderPearl = "minecraft:ender_pearl",
         SplashPotion = "minecraft:splash_potion", Arrow = "minecraft:arrow", Fireball = "minecraft:fireball",
         SmallFireball = "minecraft:small_fireball", Trident = "minecraft:thrown_trident", FishingHook = "minecraft:fishing_hook",
-        XpBottle = "minecraft:xp_bottle", WindCharge = "minecraft:wind_charge_projectile", LingeringPotion = "minecraft:lingering_potion";
+        XpBottle = "minecraft:xp_bottle", WindCharge = "minecraft:wind_charge_projectile", LingeringPotion = "minecraft:lingering_potion",
+        WitherSkull = "minecraft:wither_skull", BlueWitherSkull = "minecraft:wither_skull_dangerous",
+        ShulkerBullet = "minecraft:shulker_bullet", DragonFireball = "minecraft:dragon_fireball";
+
+    // Fly straight: no gravity, no drag.
+    private static bool Floats(string identifier) => identifier is Fireball or SmallFireball or WitherSkull or BlueWitherSkull or ShulkerBullet or DragonFireball;
 
     private const float Gravity = 0.03f, ArrowGravity = 0.05f, PotionGravity = 0.05f, PotionThrowSpeed = 0.5f, Drag = 0.99f, SplashRadius = 4;
     private const int MaxTicks = 1200;
@@ -254,7 +262,7 @@ public sealed class ProjectileManager(BedrokiaServer server)
     {
         Arrow => ArrowGravity,
         SplashPotion or LingeringPotion => PotionGravity,
-        Fireball or SmallFireball => 0,
+        _ when Floats(p.Identifier) => 0,
         _ => Gravity,
     };
 
@@ -274,6 +282,8 @@ public sealed class ProjectileManager(BedrokiaServer server)
                 Remove(i);
                 continue;
             }
+            if (p.Target is { IsInGame: true, Dead: false } target && target.World == p.World)
+                p.Velocity = MobManager.Steer(p.Position, p.Velocity, target);
             var from = p.Position;
             var to = from + p.Velocity;
             if (FindHit(p, from, to) is { } hit)
@@ -288,7 +298,7 @@ public sealed class ProjectileManager(BedrokiaServer server)
                 continue;
             }
             p.Position = to;
-            p.Velocity = p.Identifier is Fireball or SmallFireball ? p.Velocity : p.Velocity * Drag - new Vector3(0, GravityOf(p), 0);
+            p.Velocity = Floats(p.Identifier) ? p.Velocity : p.Velocity * Drag - new Vector3(0, GravityOf(p), 0);
             if (p.Ticks % 2 == 0)
             {
                 var v = p.Velocity;
@@ -355,6 +365,8 @@ public sealed class ProjectileManager(BedrokiaServer server)
 
     private void OnHit(Projectile p, Vector3 at, BedrockConnection? player, Mob? mob)
     {
+        if (mob is not null && p.Identifier is Arrow or Trident && MobManager.DeflectsArrows(mob))
+            mob = null; // it bounces off
         var target = player?.EntityId ?? mob?.EntityId ?? 0;
         if (server.Events.HasProjectileHit
             && !server.Events.OnProjectileHit(new ProjectileHitEvent((ulong)p.EntityId, p.Identifier, (ulong)(p.Owner?.EntityId ?? p.Shooter?.EntityId ?? 0), (ulong)target, at, 0)))
@@ -417,6 +429,9 @@ public sealed class ProjectileManager(BedrokiaServer server)
             case Fireball:
                 player?.Damage(6, p.Position.X, p.Position.Z, source: source);
                 server.Explode(at.X, at.Y, at.Z, 1, p.World);
+                break;
+            case WitherSkull or BlueWitherSkull or ShulkerBullet or DragonFireball:
+                server.Mobs.BossProjectileHit(p, at, player, mob);
                 break;
             case Snowball or Egg:
                 // No damage, only the knockback (vanilla); a snowball does 3 to blazes.
