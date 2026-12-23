@@ -51,6 +51,16 @@ public sealed partial class BedrokiaServer
     public void StrikeLightning(double x, double y, double z, Game.World? world = null)
     {
         world ??= World;
+        if (NearestRod(world, x, y, z) is var (rodX, rodY, rodZ))
+            (x, y, z) = (rodX + 0.5, rodY + 1, rodZ + 0.5);
+        if (Events.HasLightningStrike)
+        {
+            var ev = new LightningStrikeEvent("api", 0, new System.Numerics.Vector3((float)x, (float)y, (float)z), fire: false);
+            if (!Events.OnLightningStrike(ev))
+                return;
+            (x, y, z) = (ev.Position.X, ev.Position.Y, ev.Position.Z);
+        }
+        StruckByLightning(world, (int)Math.Floor(x), (int)Math.Floor(y - 0.01), (int)Math.Floor(z));
         var id = NextEntityId();
         BroadcastIn(world, EntityPackets.AddActor(id, "minecraft:lightning_bolt", x, y, z, 0, 1, 1, 0, 0, 0, 0));
         Schedule(20, () => BroadcastIn(world, Packets.RemoveActor(id)));

@@ -36,6 +36,8 @@ public sealed partial class BedrockConnection
                 _server.SetBlockAndUpdate(x, y, z, Blocks.Get("cave_vines", ("growing_plant_age", block.States["growing_plant_age"])), World);
                 Pick("glow_berries", 1, "pick_berries.cave_vines", x, y, z);
                 return true;
+            case "dragon_egg":
+                return _server.TeleportDragonEgg(World, x, y, z);
         }
         return false;
     }
@@ -56,8 +58,17 @@ public sealed partial class BedrockConnection
         var there = World.GetBlock(px, py, pz);
         var below = World.GetBlock(px, py - 1, pz);
         var ground = below is null ? "" : below.Name.Replace("minecraft:", "");
+        if (item == "honeycomb" || item.EndsWith("_axe"))
+            return !SpawnProtected(x, z) && TreatCopper(name, wax: item == "honeycomb", x, y, z);
         switch (item)
         {
+            case "bucket" when name == "powder_snow" && !SpawnProtected(x, z):
+                if (_server.Events.HasPlayerBucketFill && !_server.Events.OnPlayerBucketFill(new PlayerBucketFillEvent(this, x, y, z, clicked)))
+                    return true;
+                _server.SetBlockAndUpdate(x, y, z, Blocks.Air, World);
+                _server.PlaySound("bucket.fill_powder_snow", x + 0.5, y + 0.5, z + 0.5, World);
+                GiveBucket("powder_snow_bucket");
+                return true;
             case "sweet_berries": // food: eaten when it cannot be planted
                 return face == 1 && IsReplaceable(there) && !Fluids.IsLiquid(there) && (BerryGround(ground) || ground == "farmland")
                        && Plant(px, py, pz, Blocks.Get("sweet_berry_bush", ("growth", 0)));
@@ -102,6 +113,21 @@ public sealed partial class BedrockConnection
                     or "suspicious_sand" or "suspicious_gravel"), px, py, pz, Blocks.Get("bamboo_sapling", ("age_bit", 0)));
         }
         return false;
+    }
+
+    // Honeycomb waxes copper; an axe takes the wax off, else one stage of rust. The events are gophertunnel's (MIT) WaxOn, WaxOff and Scrape.
+    private bool TreatCopper(string name, bool wax, int x, int y, int z)
+    {
+        const int waxOn = 2030, waxOff = 2031, scrape = 2032;
+        if (BedrokiaServer.CopperOf(name) is not { } copper || (wax ? copper.Waxed : !copper.Waxed && copper.Stage == 0)
+            || !_server.ChangeCopper(World, x, y, z, wax || copper.Waxed ? copper.Stage : copper.Stage - 1, wax))
+            return false;
+        _server.BroadcastIn(World, Packets.LevelEvent(wax ? waxOn : copper.Waxed ? waxOff : scrape, x, y, z, 0));
+        if (!wax)
+            WearHeld(1);
+        else if (GameMode != GameMode.Creative)
+            Send(Inventory.ConsumeHeld());
+        return true;
     }
 
     private static bool BerryGround(string name) => name is "grass_block" or "dirt" or "coarse_dirt" or "dirt_with_roots" or "podzol" or "mycelium"

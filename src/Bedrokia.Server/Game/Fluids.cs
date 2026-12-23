@@ -43,9 +43,9 @@ public sealed class Fluids(BedrokiaServer server, World world)
 
     /// <summary>Blocks that can share their place with a water source (Dragonfly sourceWaterDisplacer, MIT).</summary>
     public static bool Waterloggable(BlockType block) => _waterloggable.GetOrAdd(block.Name, static name => name.StartsWith("minecraft:") && !name.Contains("double")
-        && (WaterloggableEndings.Any(name.EndsWith) || name is "minecraft:ladder" or "minecraft:hopper" or "minecraft:lightning_rod"
+        && (WaterloggableEndings.Any(name.EndsWith) || name is "minecraft:ladder" or "minecraft:hopper"
             or "minecraft:brewing_stand" or "minecraft:enchanting_table" or "minecraft:lectern" or "minecraft:fence_gate"
-            or "minecraft:kelp" or "minecraft:dried_ghast" || name.EndsWith("_coral") || name.EndsWith("_coral_fan") || name.EndsWith("_coral_wall_fan")));
+            or "minecraft:kelp" or "minecraft:bubble_column" or "minecraft:dried_ghast" || name.EndsWith("lightning_rod") || name.EndsWith("_coral") || name.EndsWith("_coral_fan") || name.EndsWith("_coral_wall_fan")));
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _waterloggable = new();
     private static readonly BlockType Water = Source("water");
@@ -254,6 +254,7 @@ public sealed class Fluids(BedrokiaServer server, World world)
         if (!world.SetBlock(x, y, z, block))
             return;
         server.BroadcastIn(world, Protocol.Packets.UpdateBlock(x, y, z, block.NetworkId));
+        server.NeighboursChanged(world, x, y, z);
         foreach (var (dx, dy, dz) in Around)
             if (dx != 0 || dy != 0 || dz != 0 || IsLiquid(block))
                 if (IsLiquid(LiquidAt(x + dx, y + dy, z + dz)))

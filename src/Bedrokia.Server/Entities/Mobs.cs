@@ -415,7 +415,7 @@ public sealed partial class MobManager(BedrokiaServer server)
     // The same by block id, made again when plugins have added blocks.
     private static byte[] _lightById = [];
 
-    private static byte[] LightById()
+    internal static byte[] LightById()
     {
         if (_lightById.Length != Blocks.Count)
         {
@@ -1883,7 +1883,7 @@ public sealed partial class MobManager(BedrokiaServer server)
             server.Events.OnEntityDeath(deathEv);
             droppedXp = deathEv.DroppedXp;
         }
-        if (killer is not null)
+        if (!server.FeedCatalyst(mob.World!, mob.X, mob.Y, mob.Z, droppedXp) && killer is not null)
             server.DropExperience(droppedXp, mob.X, mob.Y, mob.Z, mob.World);
         if (dropItems)
         {

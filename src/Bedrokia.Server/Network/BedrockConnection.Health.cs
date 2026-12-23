@@ -854,7 +854,7 @@ public sealed partial class BedrockConnection
         {
             "minecraft:slime" => 0f,
             "minecraft:hay_block" or "minecraft:honey_block" => 0.2f,
-            "minecraft:bed" => 0.5f,
+            "minecraft:bed" or "minecraft:shelf_mushroom" => 0.5f,
             _ => 1f,
         };
         var damage = (float)Math.Floor((fallen - 3) * share);

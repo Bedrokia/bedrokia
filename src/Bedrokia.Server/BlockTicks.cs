@@ -53,6 +53,7 @@ public sealed partial class BedrokiaServer
         CheckSupport(x, y + 1, z, world);
         if (block.Name == "minecraft:fire")
             ScheduleFire(world, x, y, z);
+        NeighboursChanged(world, x, y, z);
     }
 
     /// <summary>
@@ -128,6 +129,7 @@ public sealed partial class BedrokiaServer
         }
         TickTnt();
         TickLeafDecay();
+        TickFollowed();
     }
 
     // --- Random ticks: 3 random blocks per sub-chunk per tick, in chunks near players (vanilla randomTickSpeed 3) ---
@@ -223,7 +225,7 @@ public sealed partial class BedrokiaServer
             var ticked = name is "minecraft:farmland" or "minecraft:grass_block" or "minecraft:mycelium" or "minecraft:nether_wart"
                              or "minecraft:fire" or "minecraft:wheat" or "minecraft:carrots" or "minecraft:potatoes" or "minecraft:beetroot"
                              or "minecraft:pumpkin_stem" or "minecraft:melon_stem" or "minecraft:reeds" or "minecraft:cactus"
-                         || name.EndsWith("_sapling") || Grows(Short(block));
+                         || name.EndsWith("_sapling") || Grows(Short(block)) || TicksNature(Short(block));
             known = ticked ? (byte)2 : (byte)1;
         }
         return known == 2;
@@ -238,6 +240,8 @@ public sealed partial class BedrokiaServer
         var name = block.Name["minecraft:".Length..];
         if (GrowPlant(world, x, y, z, block, name, boneMeal) is { } plantGrew)
             return plantGrew;
+        if (boneMeal && BoneMealNature(world, x, y, z, block, name) is { } mealUsed)
+            return mealUsed;
         if (name is "wheat" or "carrots" or "potatoes" or "beetroot" or "pumpkin_stem" or "melon_stem"
             && block.States.TryGetValue("growth", out var g))
         {

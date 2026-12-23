@@ -85,7 +85,7 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
             case "redstone_block": return new(Kind.Block, false, Level: 15);
             case "daylight_detector" or "daylight_detector_inverted": return new(Kind.Daylight, false, Level: Int("redstone_signal"));
             case "target": return new(Kind.Target, true);
-            case "trapped_chest": return new(Kind.TrappedChest, false);
+            case "trapped_chest" or "sculk_sensor" or "calibrated_sculk_sensor": return new(Kind.TrappedChest, false);
             case "tripwire_hook": return new(Kind.Hook, false, Support.HeldFrom(block), On("powered_bit"));
             case "trip_wire": return new(Kind.Tripwire, false, Level: On("powered_bit"), Delay: Int("attached_bit"), Locked: Int("disarmed_bit") != 0);
             case "lever":
@@ -118,6 +118,8 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
         }
         if (name.EndsWith("_button"))
             return new(Kind.Button, false, Int("facing_direction") ^ 1, On("button_pressed_bit"));
+        if (name.EndsWith("lightning_rod"))
+            return new(Kind.Button, false, Int("facing_direction") ^ 1, On("powered_bit"));
         if (name.EndsWith("_pressure_plate"))
             return new(Kind.Plate, false, 0, Int("redstone_signal"));
         if (name.EndsWith("copper_bulb"))
@@ -512,7 +514,7 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
                 UpdateHook(key, info);
                 break;
             case Kind.Button: // one that was pressed when the server stopped
-                Set(key, "button_pressed_bit", 0);
+                Set(key, block.Name.EndsWith("lightning_rod") ? "powered_bit" : "button_pressed_bit", 0);
                 break;
             case Kind.Lamp:
                 if (info.On && !_power.ContainsKey(key))
@@ -1044,7 +1046,10 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
     }
 
     /// <summary><paramref name="count"/> players now look into the trapped chest at (x, y, z): its power.</summary>
-    internal void TrappedChestViewers(int x, int y, int z, int count)
+    internal void TrappedChestViewers(int x, int y, int z, int count) => Emit(x, y, z, count);
+
+    /// <summary>The power given by a block whose state does not hold it (trapped chest, sculk sensor).</summary>
+    internal void Emit(int x, int y, int z, int count)
     {
         var key = Key(x, y, z);
         if (count > 0)
@@ -1135,7 +1140,10 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
             for (var i = section << 12; i < (section + 1) << 12; i++)
             {
                 int x = i & 15, z = i >> 4 & 15;
-                var info = Of(chunk.GetBlock(x, Chunk.MinY + (i >> 8), z));
+                var block = chunk.GetBlock(x, Chunk.MinY + (i >> 8), z);
+                if (BedrokiaServer.IsFollowed(block))
+                    found.Add(i);
+                var info = Of(block);
                 if (info.Kind is Kind.Torch or Kind.Repeater or Kind.Comparator or Kind.Daylight or Kind.Piston
                     || info.Kind == Kind.Wire && (x is 0 or 15 || z is 0 or 15)
                     || info.On && info.Kind is not (Kind.None or Kind.Block or Kind.Lever or Kind.Wire))
@@ -1165,6 +1173,8 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
     private void Wake(long key)
     {
         var info = InfoAt(key);
+        if (Block(key) is { } block && BedrokiaServer.IsFollowed(block) && At(key) is var (x, y, z))
+            server.Watch(world, x, y, z);
         switch (info.Kind)
         {
             case Kind.Daylight:

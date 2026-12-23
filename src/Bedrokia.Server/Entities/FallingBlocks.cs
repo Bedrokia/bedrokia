@@ -134,10 +134,12 @@ public sealed class FallingBlocks(BedrokiaServer server, World world)
                     server.PlaySound("random.anvil_land", falling.X + 0.5, landY, falling.Z + 0.5, world);
             }
 
+            blockToPlace = server.Landed(world, falling.X, landY, falling.Z, blockToPlace, target);
             if (!dropAsItem && target is not null && !BlockPhysics.IsSolid(target) && !blockToPlace.IsAir)
             {
                 world.SetBlock(falling.X, landY, falling.Z, blockToPlace);
                 server.BroadcastIn(world, Bedrokia.Protocol.Packets.UpdateBlock(falling.X, landY, falling.Z, blockToPlace.NetworkId));
+                server.NeighboursChanged(world, falling.X, landY, falling.Z);
             }
             else if (ItemStack.Of(falling.Block.Name) is { } item && !blockToPlace.IsAir)
                 server.DropItem(item, falling.X + 0.5f, landY + 0.5f, falling.Z + 0.5f, world: world);
