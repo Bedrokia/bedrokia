@@ -53,7 +53,7 @@ public sealed partial class BedrokiaServer
                 ScheduleFire(world, x, y, z); // fires from a saved world start burning again
                 return true;
         }
-        return false;
+        return TickNature(world, x, y, z, block);
     }
 
     // --- Leaves: without a log within 6 blocks (through other leaves, as in Java; the generated trees need it), they decay ---

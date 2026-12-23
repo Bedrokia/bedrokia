@@ -1288,7 +1288,7 @@ public sealed partial class BedrockConnection
     [
         "minecraft:air", "minecraft:water", "minecraft:flowing_water", "minecraft:lava", "minecraft:flowing_lava",
         "minecraft:short_grass", "minecraft:tall_grass", "minecraft:fern", "minecraft:large_fern", "minecraft:deadbush",
-        "minecraft:seagrass", "minecraft:vine", "minecraft:glow_lichen", "minecraft:fire", "minecraft:snow_layer",
+        "minecraft:seagrass", "minecraft:vine", "minecraft:glow_lichen", "minecraft:fire", "minecraft:snow_layer", "minecraft:bubble_column",
     ];
 
     // A snow layer is only replaced while it is one layer thick (Dragonfly block/snow.go).
@@ -1386,7 +1386,9 @@ public sealed partial class BedrockConnection
         {
             _server.UpdateShapes(px, py, pz, World);
             _server.CheckNeighbours(px, py, pz, World);
+            _server.NeighboursChanged(World, px, py, pz);
         }
+        _server.Vibrate(World, x, y, z, 13, "block_place", this);
         if (Rails.IsRail(block))
             Rails.Connect(World, x, y, z, (rx, ry, rz, shaped) => _server.SetBlockAndUpdate(rx, ry, rz, shaped, World));
         if (survival)
@@ -1435,6 +1437,11 @@ public sealed partial class BedrockConnection
             ResyncAround(x, y, z); // undo the client's prediction
             return;
         }
+        if (current!.Name == "minecraft:dragon_egg" && GameMode != GameMode.Creative && _server.TeleportDragonEgg(world, x, y, z))
+        {
+            ResyncAround(x, y, z); // punched, it goes away instead of breaking
+            return;
+        }
         // Containers spill their contents (in every game mode, like vanilla) and close for their viewers.
         if (broken is { Items: { } contents, Id: not "ShulkerBox" })
         {
@@ -1462,6 +1469,7 @@ public sealed partial class BedrockConnection
         _server.ApplyGravity(x, y + 1, z, World);
         _server.UpdateShapes(x, y, z, World);
         _server.CheckSupport(x, y + 1, z, World); // what stood on it falls (sugar cane, flowers, torches...)
+        _server.AfterBreak(this, world, x, y, z, current!);
         if (current!.Name is "minecraft:obsidian" or "minecraft:portal")
             BreakPortal(x, y, z);
         // The breaker included: its client shows no particles of its own, in survival either (seen on 1.26.71).

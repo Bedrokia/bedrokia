@@ -523,7 +523,7 @@ public sealed partial class BedrokiaServer
 
     private static bool Falls(BlockType block) =>
         block.Name is "minecraft:sand" or "minecraft:red_sand" or "minecraft:gravel" || block.Name.EndsWith("_concrete_powder")
-        || Anvil.IsAnvilBlock(block.Name);
+        || Anvil.IsAnvilBlock(block.Name) || block.Name is "minecraft:dragon_egg" or "minecraft:suspicious_sand" or "minecraft:suspicious_gravel" or "minecraft:snow_layer";
 
     /// <summary>Removes every item lying on the ground in every world (a "clear lag"); returns how many there were.</summary>
     public int ClearDroppedItems()

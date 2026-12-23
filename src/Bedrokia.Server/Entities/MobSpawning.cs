@@ -384,7 +384,7 @@ public sealed partial class MobManager
         : kind == MobKind.Zombie || kind == MobKind.Husk || kind == MobKind.Drowned || kind == MobKind.Piglin || kind == MobKind.Cow
           || kind == MobKind.Fox || kind == MobKind.Goat || kind == MobKind.Panda || kind == MobKind.Mooshroom ? 0.05 : 0;
 
-    private static void MakeBaby(Mob mob)
+    internal static void MakeBaby(Mob mob)
     {
         mob.Baby = true;
         mob.AgeTicks = -AdultAgeTicks;

@@ -54,6 +54,8 @@ public sealed partial class BedrockConnection
             OpenCustomCraftingTable(table.CraftingTags);
             return true;
         }
+        if (UseNatureBlock(block, x, y, z))
+            return true;
         switch (name)
         {
             case "minecraft:enchanting_table":
@@ -156,7 +158,7 @@ public sealed partial class BedrockConnection
         var survival = GameMode != GameMode.Creative;
         if (UseItemOnSign(item, x, y, z))
             return true;
-        if (UseSpecialItemOn(item, clicked, x, y, z, face))
+        if (UseNatureItem(item, clicked, x, y, z, face) || UseSpecialItemOn(item, clicked, x, y, z, face))
             return true;
 
         if (item.EndsWith("_hoe") && clicked.Name is "minecraft:grass_block" or "minecraft:dirt" or "minecraft:grass_path"
@@ -336,7 +338,6 @@ public sealed partial class BedrockConnection
         "pumpkin_seeds" => Blocks.ByName("pumpkin_stem"),
         "melon_seeds" => Blocks.ByName("melon_stem"),
         "sugar_cane" => Blocks.ByName("reeds"),
-        "sweet_berries" => Blocks.ByName("sweet_berry_bush"),
         _ => null,
     };
 
@@ -346,8 +347,6 @@ public sealed partial class BedrockConnection
             return ground.Name is "minecraft:grass_block" or "minecraft:dirt" or "minecraft:sand" or "minecraft:red_sand" or "minecraft:reeds"
                    && (ground.Name == "minecraft:reeds" || new[] { (1, 0), (-1, 0), (0, 1), (0, -1) }
                        .Any(d => World.GetBlock(x + d.Item1, y, z + d.Item2) is { } b && b.Name.Contains("water")));
-        if (crop.Name == "minecraft:sweet_berry_bush")
-            return ground.Name is "minecraft:grass_block" or "minecraft:dirt" or "minecraft:podzol";
         return ground.Name == "minecraft:farmland";
     }
 
