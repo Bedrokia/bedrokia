@@ -137,6 +137,9 @@ public sealed record MobKind(string Id, float Width, float Height, float MaxHeal
     // Monstres hostiles - End
     public static readonly MobKind EnderDragon = new("minecraft:ender_dragon", 13.0f, 4.0f, 200, 0.2, true, 10, [], Movement: MobMovement.Fly) { FireImmune = true };
     
+    // What heals the dragon; hostile and neutral: neither leashed nor bred, attacks nobody.
+    public static readonly MobKind EnderCrystal = new("minecraft:ender_crystal", 2.0f, 2.0f, 1, 0, true, 0, [], Neutral: true, Movement: MobMovement.Fly) { FireImmune = true, Experience = (0, 0) };
+
     // Boss
     public static readonly MobKind Wither = new("minecraft:wither", 1.0f, 3.0f, 600, 0.25, true, 8, [("nether_star", 1, 1)], Movement: MobMovement.Fly) { FireImmune = true, Experience = (50, 50) };
 
@@ -186,7 +189,7 @@ public sealed record MobKind(string Id, float Width, float Height, float MaxHeal
         ["ghast"] = Ghast, ["zombie_pigman"] = ZombiePigman, ["piglin"] = Piglin,
         ["piglin_brute"] = PiglinBrute, ["hoglin"] = Hoglin, ["zoglin"] = Zoglin,
         ["blaze"] = Blaze, ["magma_cube"] = MagmaCube, ["wither_skeleton"] = WitherSkeleton,
-        ["ender_dragon"] = EnderDragon, ["wither"] = Wither,
+        ["ender_dragon"] = EnderDragon, ["ender_crystal"] = EnderCrystal, ["wither"] = Wither,
         ["bogged"] = Bogged, ["parched"] = Parched, ["armadillo"] = Armadillo, ["trader_llama"] = TraderLlama,
         ["skeleton_horse"] = SkeletonHorse, ["zombie_horse"] = ZombieHorse, ["camel_husk"] = CamelHusk, ["copper_golem"] = CopperGolem,
         ["happy_ghast"] = HappyGhast, ["nautilus"] = Nautilus, ["zombie_nautilus"] = ZombieNautilus, ["sulfur_cube"] = SulfurCube,
@@ -253,6 +256,7 @@ public sealed partial class Mob(long entityId, MobKind kind, double x, double y,
     internal int PathIndex;
     internal (int X, int Y, int Z) PathGoal;
     internal bool Burning;
+    internal BossState? Boss; // special attacks (MobBosses.cs)
     /// <summary>Ticks left on fire (Fire Aspect, lava, fire).</summary>
     public int FireTicks;
     internal (double X, double Y, double Z, float Yaw) LastSent = (double.NaN, 0, 0, 0);
@@ -265,6 +269,7 @@ public sealed partial class Mob(long entityId, MobKind kind, double x, double y,
     // Flying mobs have no gravity: with it the client made them drop between two position updates.
     public long Flags => EntityPackets.FlagHasCollision | (Kind.Movement == MobMovement.Fly ? 0 : EntityPackets.FlagGravity) | EntityPackets.FlagBreathing
                          | (Burning ? EntityPackets.FlagOnFire : 0)
+                         | (Boss?.Flags ?? 0)
                          | (Baby ? EntityPackets.FlagBaby : 0)
                          | (LoveTicks > 0 ? EntityPackets.FlagInLove : 0)
                          | (Sheared ? EntityPackets.FlagSheared : 0)
@@ -403,6 +408,8 @@ public sealed partial class MobManager(BedrokiaServer server)
         mob.X = spawnEvent.X;
         mob.Y = spawnEvent.Y;
         mob.Z = spawnEvent.Z;
+        if (!StartBoss(mob))
+            return null;
 
         _mobs.Add(mob);
         server.Logger.Debug($"Spawned {kind.Id} #{mob.EntityId} at ({mob.X:0.#}, {mob.Y:0.#}, {mob.Z:0.#}); {_mobs.Count} mobs.");
@@ -492,7 +499,7 @@ public sealed partial class MobManager(BedrokiaServer server)
             if (mob.Rider is { } driver && !steered)
                 Ride(mob, driver);
             // Entity Activation Range: full AI within 32 blocks, a quarter of the ticks up to 64, none beyond.
-            else if (!steered && active && (nearestDist2 <= 32 * 32 || ((tick + mob.EntityId) & 3) == 0))
+            else if (!steered && active && (nearestDist2 <= 32 * 32 || mob.Kind == MobKind.Wither || mob.Kind == MobKind.EnderDragon || ((tick + mob.EntityId) & 3) == 0))
                 Think(mob, nearest, Math.Sqrt(nearestDist2), tick);
             Live(mob, tick);
             if (mob.Dead)
@@ -513,6 +520,7 @@ public sealed partial class MobManager(BedrokiaServer server)
                 Sync(_mobs[i], _playerScratch);
         }
         TickKnots(tick);
+        TickBossHazards();
     }
 
     // --- Spawning ---
@@ -848,6 +856,8 @@ public sealed partial class MobManager(BedrokiaServer server)
 
     private void Think(Mob mob, BedrockConnection? player, double distance, long tick)
     {
+        if (ThinkBoss(mob, player, distance, tick))
+            return;
         // The movement attribute is not blocks per tick: vanilla walking speed is about 0.45x it (zombie ~2 m/s).
         var speed = mob.Kind.Speed * 0.45;
         var world = mob.World!;
@@ -1009,7 +1019,13 @@ public sealed partial class MobManager(BedrokiaServer server)
             return null; // spiders are neutral in daylight
         if (distance > 4 && mob.Path is null && !LineOfSight(mob, player))
             return null; // does not notice a player behind a wall
+        return Allowed(mob, player);
+    }
 
+    // The target once the plugins had their say (null: cancelled).
+    private BedrockConnection? Allowed(Mob mob, BedrockConnection prey)
+    {
+        BedrockConnection? player = prey;
         if (server.Events.HasEntityTarget)
         {
             var targetEv = new EntityTargetEvent(mob, player);
@@ -1028,7 +1044,7 @@ public sealed partial class MobManager(BedrokiaServer server)
         return player;
     }
 
-    private void Hit(Mob mob, BedrockConnection player, float damage)
+    private void Hit(Mob mob, BedrockConnection player, float damage, bool armour = true)
     {
         if (server.Events.HasMobAttack)
         {
@@ -1037,7 +1053,7 @@ public sealed partial class MobManager(BedrokiaServer server)
                 return;
             damage = attackEv.Damage;
         }
-        player.Damage(damage, mob.X, mob.Z, source: DamageSource.EntityAttack(mob));
+        player.Damage(damage, mob.X, mob.Z, armour, DamageSource.EntityAttack(mob));
     }
 
     private void Stop(Mob mob, double? lookX, double? lookZ)
@@ -1888,6 +1904,8 @@ public sealed partial class MobManager(BedrokiaServer server)
 
     private bool Collides(Mob mob, double x, double y, double z)
     {
+        if (mob.Kind == MobKind.EnderDragon || mob.Kind == MobKind.Vex)
+            return false; // they fly through blocks
         var half = mob.Width / 2 - 0.01;
         for (var bx = (int)Math.Floor(x - half); bx <= (int)Math.Floor(x + half); bx++)
         for (var bz = (int)Math.Floor(z - half); bz <= (int)Math.Floor(z + half); bz++)
@@ -1905,7 +1923,7 @@ public sealed partial class MobManager(BedrokiaServer server)
         if (mob.Dead || mob.HurtTicks > 0 && from is not null)
             return false;
 
-        if (mob.Kind.FireImmune && source?.Cause is DamageCause.Fire or DamageCause.Lava)
+        if (mob.Kind.FireImmune && source?.Cause is DamageCause.Fire or DamageCause.Lava || BossImmune(mob, source))
             return false;
         source ??= killer is not null ? DamageSource.PlayerAttack(killer) : DamageSource.Custom();
         if (mob.Kind == MobKind.Creaking && source.Cause != DamageCause.Void && HeartOf(mob) is not null)
@@ -1939,6 +1957,7 @@ public sealed partial class MobManager(BedrokiaServer server)
         if (killer is not null && mob.Kind.Neutral && killer.GameMode is not (GameMode.Creative or GameMode.Spectator))
             Anger(mob, killer);
         Provoke(mob, source);
+        BossHurt(mob, amount, killer, source);
         if (mob.Dead)
             Die(mob, killer, looting);
         return true;
@@ -2014,6 +2033,8 @@ public sealed partial class MobManager(BedrokiaServer server)
             foreach (var stack in drops)
                 server.DropItem(stack, (float)mob.X, (float)mob.Y + 0.5f, (float)mob.Z, world: mob.World);
         }
+        if (mob.Kind == MobKind.EnderDragon)
+            server.Events.OnDragonDeath(new DragonDeathEvent((ulong)mob.EntityId, new((float)mob.X, (float)mob.Y, (float)mob.Z), droppedXp));
     }
 
     private static string WoolColour(int colour) => colour switch
@@ -2125,6 +2146,7 @@ public sealed partial class MobManager(BedrokiaServer server)
             if (visible && mob.Viewers.Add(player))
             {
                 player.Send(mob.AddPacket());
+                ShowBoss(mob, player);
                 if (WeaponOf(mob.Kind) is { } weapon) // what it holds: the bow is what the skeleton draws
                     player.Send(Network.InventoryPackets.MobEquipment(mob.EntityId, weapon, 0, 0));
                 if (mob.ShownTarget != 0)
@@ -2154,6 +2176,8 @@ public sealed partial class MobManager(BedrokiaServer server)
     {
         server.Events.OnEntityDespawn(new EntityDespawnEvent(mob, reason));
         _mobs.Remove(mob);
+        if (HasBossBar(mob))
+            Broadcast(mob, Bedrokia.Protocol.Packets.BossEventHide(mob.EntityId));
         Broadcast(mob, Bedrokia.Protocol.Packets.RemoveActor(mob.EntityId));
         mob.Viewers.Clear();
     }
