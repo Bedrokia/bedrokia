@@ -388,6 +388,8 @@ public sealed partial class BedrockConnection
         var confirming = window == _closingWindow && _server.CurrentTick - _closingTick <= 40;
         if (window == _closingWindow)
             _closingWindow = -1;
+        if (window == WindowContainer)
+            _closeAskedTick = -1;
         if (!confirming)
         {
             _inventoryOpen = false;
@@ -1200,6 +1202,18 @@ public sealed partial class BedrockConnection
             }
         }
 
+        if (action is clickBlock or clickAir && ScreenOpening)
+        {
+            if (action == clickBlock) // the client may have placed the held block already
+            {
+                var (sx, sy, sz) = Side(bx, by, bz, face);
+                foreach (var (x, y, z) in new[] { (bx, by, bz), (sx, sy, sz) })
+                    if (World.GetBlock(x, y, z) is { } real)
+                        Send(Packets.UpdateBlock(x, y, z, real.NetworkId));
+                Send(InventoryPackets.InventorySlot(InventoryPackets.WindowInventory, Inventory.SelectedSlot, Inventory.Held));
+            }
+            return;
+        }
         if (action == clickAir)
         {
             UseItemInAir();

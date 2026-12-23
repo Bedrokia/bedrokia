@@ -957,6 +957,8 @@ public sealed partial class BedrockConnection
         ApplyPendingMovementNow(); // the attacker's position of this same moment (PocketMine handles movement at once)
         var target = (long)reader.VarUInt64();
         var action = reader.VarInt32();
+        if (action == 0 && ScreenOpening)
+            return;
         if (_server.Vehicles.Find(target) is { } vehicle && vehicle.World == World)
         {
             // A chest boat is boarded; sneaking, or when someone is in it, it is opened.

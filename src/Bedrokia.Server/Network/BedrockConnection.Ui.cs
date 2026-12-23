@@ -38,9 +38,27 @@ public sealed partial class BedrockConnection
         }
 
         _activeForms[formId] = form;
-        Send(UiPackets.ModalFormRequest(formId, form.SerializeJson()));
+        _screenSentAt = Environment.TickCount64;
+        ShowForm(formId, form);
         return formId;
     }
+
+    private void ShowForm(uint formId, IForm form) => AfterWindowClosed(() =>
+    {
+        if (_activeForms.ContainsKey(formId))
+            Send(UiPackets.ModalFormRequest(formId, form.SerializeJson()));
+    });
+
+    private const int BusyFormTicks = 60, BusyRetryTicks = 5;
+
+    // When the last window, menu or form was sent.
+    private long _screenSentAt = long.MinValue / 2;
+
+    // One press sends several clicks (the button held, then the item used in the air) until the client shows the screen
+    // the first one opened: acting on them opened it again over itself, which closed it. Bounded, in case the client
+    // never shows it.
+    private bool ScreenOpening => (_menu is not null || OpenContainerAt is not null || _fakeBlockAt is not null || !_activeForms.IsEmpty)
+        && Environment.TickCount64 - _screenSentAt < 1000 + Math.Clamp(Ping, 0, 1000);
 
     /// <summary>
     /// Closes a specific active form.
@@ -122,6 +140,13 @@ public sealed partial class BedrockConnection
             return;
 
         var (formId, hasResponse, responseJson, hasCancel, cancelReason) = UiPackets.ReadModalFormResponse(ref reader);
+        // Busy: the client was still closing another screen (chat, window) and showed nothing. Asked again for a while.
+        if (hasCancel && cancelReason == 1 && _activeForms.TryGetValue(formId, out var refused)
+            && _server.CurrentTick - refused.SentTick < BusyFormTicks)
+        {
+            _server.Schedule(BusyRetryTicks, () => { if (IsInGame) ShowForm(formId, refused); });
+            return;
+        }
         if (Server?.Events is { HasPlayerFormResponse: true } formEvs)
         {
             var formEv = new PlayerFormResponseEvent(this, formId, responseJson, hasCancel, cancelReason);

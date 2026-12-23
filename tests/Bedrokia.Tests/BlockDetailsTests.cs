@@ -428,4 +428,94 @@ public class BlockDetailsTests
         player.ShowBlocks(blocks);
         Assert.Equal(2, transport.Sends); // 8192 blocks, 2 packets (outside a tick each packet goes out by itself)
     }
+
+    private static void Ticks(BedrokiaServer server, int count)
+    {
+        for (var i = 0; i < count; i++)
+        {
+            server.CurrentTick++;
+            server.TickBlocks();
+        }
+    }
+
+    private static void Receive(BedrockConnection player, uint id, Action<Bedrokia.Protocol.BedrockWriter> write)
+    {
+        var w = new Bedrokia.Protocol.BedrockWriter();
+        write(w);
+        var reader = new Bedrokia.Protocol.BedrockReader(w.ToArray());
+        player.HandleInGamePacket(id, ref reader);
+    }
+
+    // action 0: on the block, 1: in the air
+    private static void Click(BedrockConnection player, int action) => Receive(player, Bedrokia.Protocol.PacketId.InventoryTransaction, w => w
+        .VarInt32(0).Bool(false).VarUInt32(2).VarUInt32(0).VarInt32(action).Byte(0).BlockPos(4, Floor, 4)
+        .Byte(1).VarInt32(0).Byte(0).Int16(0).UInt16(0).VarUInt32(0).Bool(false).VarUInt32(0).VarUInt32(0));
+
+    [Fact]
+    public void One_press_on_a_block_opens_its_menu_or_form_once()
+    {
+        var (server, player) = Arena();
+        server.World.SetBlock(4, Floor, 4, Blocks.Stone);
+        int menus = 0, forms = 0;
+        var form = false;
+        server.Events.PlayerInteractBlock += e =>
+        {
+            e.Cancel();
+            if (form) { forms++; player.SendForm(new Bedrokia.Server.Game.Ui.Forms.SimpleForm("Form")); }
+            else { menus++; player.SendMenu(new InventoryMenu("Menu", 5, "x")); }
+        };
+        Click(player, 0);
+        var opened = player.OpenMenu;
+        Click(player, 0);
+        Ticks(server, 5);
+        Click(player, 0);
+        Assert.Equal(1, menus);
+        Assert.Same(opened, player.OpenMenu);
+
+        Receive(player, Bedrokia.Protocol.PacketId.ContainerClose, w => w.Byte(BedrockConnection.WindowContainer).Byte(0).Bool(false));
+        Assert.Null(player.OpenMenu);
+        Click(player, 0); // closed: it opens again at once
+        Assert.Equal(2, menus);
+        player.CloseWindow();
+
+        form = true;
+        Click(player, 0);
+        Click(player, 0);
+        Assert.Equal((1, 1), (forms, player.ActiveFormCount));
+    }
+
+    [Fact]
+    public void A_menu_opened_from_a_menu_waits_for_the_client_to_close_the_first()
+    {
+        var (server, player) = Arena();
+        player.SendMenu(new InventoryMenu("One", 5, "x"));
+        Ticks(server, 3);
+        Assert.NotNull(player.Inventory.OpenContainer);
+        var two = new InventoryMenu("Two", 5, "x");
+        player.SendMenu(two);
+        Ticks(server, 10);
+        Assert.Null(player.Inventory.OpenContainer); // the client has not answered yet
+        Receive(player, Bedrokia.Protocol.PacketId.ContainerClose, w => w.Byte(BedrockConnection.WindowContainer).Byte(0).Bool(true));
+        Ticks(server, 2);
+        Assert.Same(two.Inventory, player.Inventory.OpenContainer?.Items);
+
+        var three = new InventoryMenu("Three", 5, "x");
+        player.SendMenu(three);
+        Ticks(server, 25); // no answer at all: it opens anyway
+        Assert.Same(three.Inventory, player.Inventory.OpenContainer?.Items);
+    }
+
+    [Fact]
+    public void A_form_the_busy_client_refused_is_sent_again_for_a_while()
+    {
+        var (server, player) = Arena();
+        Bedrokia.Server.Game.Ui.Forms.FormCancelReason? closed = null;
+        var id = player.SendForm(new Bedrokia.Server.Game.Ui.Forms.SimpleForm("Form").OnClose((_, r) => closed = r));
+        void Busy() => Receive(player, Bedrokia.Protocol.PacketId.ModalFormResponse, w => w.VarUInt32(id).Bool(false).Bool(true).Byte(1));
+        Busy();
+        Assert.Equal((null, 1), (closed, player.ActiveFormCount));
+        Ticks(server, 70);
+        Busy();
+        Assert.Equal((Bedrokia.Server.Game.Ui.Forms.FormCancelReason.UserBusy, 0), (closed!.Value, player.ActiveFormCount));
+    }
 }

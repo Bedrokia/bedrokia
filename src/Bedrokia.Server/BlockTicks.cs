@@ -112,7 +112,7 @@ public sealed partial class BedrokiaServer
         }
     }
 
-    private void TickBlocks()
+    internal void TickBlocks()
     {
         while (_scheduled.Count > 0 && _scheduled.First().Key <= CurrentTick)
         {

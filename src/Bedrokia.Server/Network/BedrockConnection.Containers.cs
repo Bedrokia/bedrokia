@@ -66,6 +66,7 @@ public sealed partial class BedrockConnection
             CloseContainer(notifyClient: false); // a client that opens another without closing the first
         Inventory.OpenContainer = (contents, entity.Id);
         OpenContainerAt = world.ContainerAnchor(x, y, z);
+        _screenSentAt = Environment.TickCount64;
         ShowLid((x, y, z), entity.Id, open: true);
         Send(InventoryPackets.ContainerOpen(WindowContainer, type, x, y, z),
             InventoryPackets.InventoryContent(WindowContainer, contents));
@@ -93,6 +94,7 @@ public sealed partial class BedrockConnection
         Inventory.OpenContainer = (items, "Cart");
         OpenContainerAt = (at.X, at.Y, at.Z);
         OpenCart = cart;
+        _screenSentAt = Environment.TickCount64;
         Send(InventoryPackets.ContainerOpen(WindowContainer, cart.WindowType, at.X, at.Y, at.Z, cart.EntityId),
             InventoryPackets.InventoryContent(WindowContainer, items));
     }
@@ -145,10 +147,11 @@ public sealed partial class BedrockConnection
         CloseContainer(notifyClient: true);
         var fake = ((int)Math.Floor(Position.X), (int)Math.Floor(Position.Y - EyeHeight) - 2, (int)Math.Floor(Position.Z));
         _fakeBlockAt = fake;
+        _screenSentAt = Environment.TickCount64;
         Send(Packets.UpdateBlock(fake.Item1, fake.Item2, fake.Item3, Blocks.ByName("furnace")!.NetworkId),
             BlockEntity.DataPacket(fake.Item1, fake.Item2, fake.Item3, entity));
         var world = World;
-        _server.Schedule(3, () => // the client needs the furnace before it accepts the window
+        _server.Schedule(3, () => AfterWindowClosed(() => // the client needs the furnace before it accepts the window
         {
             if (_fakeBlockAt != fake || !IsInGame || World != world || world.GetBlockEntity(x, y, z) != entity)
                 return;
@@ -157,7 +160,7 @@ public sealed partial class BedrockConnection
             Send(InventoryPackets.ContainerOpen(WindowContainer, 2, fake.Item1, fake.Item2, fake.Item3),
                 InventoryPackets.InventoryContent(WindowContainer, entity.Items!));
             _server.WatchFurnace((x, y, z), world);
-        });
+        }));
     }
 
     // A custom crafting table: the client computes no result in its own screen for a custom table (tested with 1.26.60),
@@ -226,6 +229,19 @@ public sealed partial class BedrockConnection
         Send(InventoryPackets.ContainerClose(window, type, serverInitiated: true));
     }
 
+    private const int CloseAnswerTicks = 20;
+    private long _closeAskedTick = -1; // -1: no open window waits for the client's answer to its close
+
+    // A screen sent before the client has answered the close of the previous window is closed with it, so it waits for
+    // that answer (as PocketMine's InventoryManager), one second at most.
+    private void AfterWindowClosed(Action open)
+    {
+        if (_closeAskedTick < 0 || _server.CurrentTick - _closeAskedTick > CloseAnswerTicks)
+            open();
+        else
+            _server.Schedule(1, () => AfterWindowClosed(open));
+    }
+
     /// <summary>The container was broken or the window was closed.</summary>
     internal void CloseContainer(bool notifyClient)
     {
@@ -235,7 +251,10 @@ public sealed partial class BedrockConnection
                 _server.Events.OnContainerClose(new ContainerCloseEvent(this, WindowContainer));
         }
         if (notifyClient && OpenContainerAt is not null)
+        {
             CloseWindowFromServer(WindowContainer, 0);
+            _closeAskedTick = _server.CurrentTick;
+        }
         var (closed, kind) = (OpenContainerAt, Inventory.OpenContainer?.Kind);
         OpenContainerAt = null;
         OpenCart = null;

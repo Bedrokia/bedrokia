@@ -94,6 +94,7 @@ public sealed partial class BedrockConnection
     public void SendMenu(InventoryMenu menu)
     {
         CloseContainer(notifyClient: true);
+        _screenSentAt = Environment.TickCount64;
         if (menu.Layout is { } layout)
         {
             SendLayoutMenu(menu, layout);
@@ -108,7 +109,7 @@ public sealed partial class BedrockConnection
         if (menu.DoubleChest)
             Send(Packets.UpdateBlock(x + 1, y, z, chest.NetworkId), MenuChestData(x + 1, y, z, menu, pairX: x));
         // The client needs the chest and its data before it accepts the window.
-        _server.Schedule(3, () =>
+        _server.Schedule(3, () => AfterWindowClosed(() =>
         {
             if (_menu != menu || !IsInGame)
                 return;
@@ -116,7 +117,7 @@ public sealed partial class BedrockConnection
             Inventory.MenuListener = (slot, clicked, with) => menu.Allows(new MenuClick(this, slot, clicked, with));
             OpenContainerAt = feet;
             Send(InventoryPackets.ContainerOpen(WindowContainer, 0, x, y, z), InventoryPackets.InventoryContent(WindowContainer, menu.Inventory));
-        });
+        }));
     }
 
     private long _menuEntity = -1;
@@ -136,7 +137,7 @@ public sealed partial class BedrockConnection
                 invisible, nameTag: layout + menu.Name, showName: false), // the name after the code: the pack can show it ($container_title)
             Entities.EntityPackets.ContainerData(id, containerInventory, menu.Inventory.Size),
             Entities.VehicleManager.Link(EntityId, id, mount: true));
-        _server.Schedule(2, () =>
+        _server.Schedule(2, () => AfterWindowClosed(() =>
         {
             if (_menu != menu || !IsInGame)
                 return;
@@ -145,7 +146,7 @@ public sealed partial class BedrockConnection
             OpenContainerAt = feet;
             Send(InventoryPackets.ContainerOpen(WindowContainer, 0, feet.Item1, feet.Item2, feet.Item3, id),
                 InventoryPackets.InventoryContent(WindowContainer, menu.Inventory));
-        });
+        }));
     }
 
     /// <summary>Closes the open window (menu, chest, furnace...), like PocketMine removeCurrentWindow.</summary>
