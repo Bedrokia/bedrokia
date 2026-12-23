@@ -126,6 +126,7 @@ public sealed class ProjectileManager(BedrokiaServer server)
         XpBottle = "minecraft:xp_bottle", WindCharge = "minecraft:wind_charge_projectile", LingeringPotion = "minecraft:lingering_potion",
         BreezeWindCharge = "minecraft:breeze_wind_charge_projectile",
         WitherSkull = "minecraft:wither_skull", BlueWitherSkull = "minecraft:wither_skull_dangerous",
+        IceBall = "minecraft:ice_ball",
         ShulkerBullet = "minecraft:shulker_bullet", DragonFireball = "minecraft:dragon_fireball";
 
     // Fly straight: no gravity, no drag.
@@ -152,7 +153,7 @@ public sealed class ProjectileManager(BedrokiaServer server)
     }
 
     /// <summary>True for the items a right click throws.</summary>
-    public static bool IsThrowable(ItemStack? item) => item is not null && Throwables.ContainsKey(item.Type.Name) || item?.Type.Name is Snowball or Egg or EnderPearl or SplashPotion or LingeringPotion
+    public static bool IsThrowable(ItemStack? item) => item is not null && Throwables.ContainsKey(item.Type.Name) || item?.Type.Name is Snowball or IceBall or Egg or EnderPearl or SplashPotion or LingeringPotion
         or "minecraft:experience_bottle" or "minecraft:wind_charge";
 
     /// <summary>
@@ -589,7 +590,7 @@ public sealed class ProjectileManager(BedrokiaServer server)
             case WitherSkull or BlueWitherSkull or ShulkerBullet or DragonFireball:
                 server.Mobs.BossProjectileHit(p, at, player, mob);
                 break;
-            case Snowball or Egg:
+            case Snowball or Egg or IceBall:
                 // No damage, only the knockback (vanilla); a snowball does 3 to blazes.
                 player?.Damage(0, p.Position.X, p.Position.Z, source: p.Owner is { } thrower ? DamageSource.PlayerAttack(thrower) : null);
                 if (mob is not null)

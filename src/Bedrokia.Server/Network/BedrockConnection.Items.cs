@@ -276,7 +276,7 @@ public sealed partial class BedrockConnection
     // A boat item aimed at water: the boat floats on it.
     private bool PlaceBoatOnWater(ItemStack held)
     {
-        if (VehicleManager.ForItem(held.Type.Name) is not { } kind || kind.Identifier.Contains("minecart") || WaterInSight() is not var (x, y, z))
+        if (VehicleManager.ForItem(held.Type.Name) is not { } kind || !kind.Identifier.Contains("boat") || WaterInSight() is not var (x, y, z))
             return false;
         _server.Vehicles.Place(held.Type.Name, World, x + 0.5, y + 0.9, z + 0.5, Yaw);
         if (GameMode != GameMode.Creative)

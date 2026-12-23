@@ -19,12 +19,21 @@ namespace Bedrokia.Server.Entities;
 /// </summary>
 internal static class ActorProperties
 {
+    private static readonly string[] Archetypes = ["none", "bouncy", "regular", "slow_bouncy", "slow_flat", "fast_flat", "light", "fast_sliding", "slow_sliding",
+        "sticky", "high_resistance", "explosive", "hot"];
+
+    /// <summary>What a sulfur cube holding this item is, as its synced property counts them: 0 for none or an item it does not take.</summary>
+    internal static int ArchetypeOf(string? item) => item is null ? 0
+        : Math.Max(0, Array.FindIndex(Archetypes, a => Game.Recipes.Tags.TryGetValue("minecraft:sulfur_cube_archetype_" + a, out var items) && items.Contains(item)));
+
     internal static readonly OrderedDictionary<string, object>[] All =
     [
         Entity("minecraft:copper_golem",
             Enum("minecraft:chest_interaction", "none", "take", "take_fail", "put", "put_fail"),
             Bool("minecraft:has_flower"),
             Enum("minecraft:oxidation_level", "unoxidized", "exposed", "weathered", "oxidized")),
+        Entity("minecraft:happy_ghast", Bool("minecraft:can_move")),
+        Entity("minecraft:sulfur_cube", Enum("minecraft:sulfur_cube_archetype", Archetypes)),
     ];
 
     internal static readonly byte[][] Packets = [.. All.Select(Bedrokia.Protocol.Packets.SyncActorProperty)];

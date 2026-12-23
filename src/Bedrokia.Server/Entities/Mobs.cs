@@ -156,6 +156,7 @@ public sealed record MobKind(string Id, float Width, float Height, float MaxHeal
     public static readonly MobKind Nautilus = new("minecraft:nautilus", 0.875f, 0.95f, 15, 0.07, false, 3, [], Neutral: true, Movement: MobMovement.Swim)
         { RareLoot = [("nautilus_shell", 0.05, 0.01)] };
     public static readonly MobKind ZombieNautilus = new("minecraft:zombie_nautilus", 0.875f, 0.95f, 15, 0.1, false, 3, [("rotten_flesh", 0, 3)], Neutral: true, Movement: MobMovement.Swim);
+    public static readonly MobKind Frostbite = new("minecraft:frostbite", 0.6f, 1.9f, 24, 0.21, true, 3, [("rotten_flesh", 0, 2), ("ice_ball", 0, 3)], BurnsInDaylight: true);
     public static readonly MobKind SulfurCube = new("minecraft:sulfur_cube", 0.98f, 0.98f, 8, 0.4, false, 0, []) { Variant = 2, Experience = (1, 2) };
 
     // The breeze's damage is its wind charge's direct hit.
@@ -192,7 +193,7 @@ public sealed record MobKind(string Id, float Width, float Height, float MaxHeal
         ["ender_dragon"] = EnderDragon, ["ender_crystal"] = EnderCrystal, ["wither"] = Wither,
         ["bogged"] = Bogged, ["parched"] = Parched, ["armadillo"] = Armadillo, ["trader_llama"] = TraderLlama,
         ["skeleton_horse"] = SkeletonHorse, ["zombie_horse"] = ZombieHorse, ["camel_husk"] = CamelHusk, ["copper_golem"] = CopperGolem,
-        ["happy_ghast"] = HappyGhast, ["nautilus"] = Nautilus, ["zombie_nautilus"] = ZombieNautilus, ["sulfur_cube"] = SulfurCube,
+        ["happy_ghast"] = HappyGhast, ["nautilus"] = Nautilus, ["zombie_nautilus"] = ZombieNautilus, ["sulfur_cube"] = SulfurCube, ["frostbite"] = Frostbite,
         ["breeze"] = Breeze, ["creaking"] = Creaking,
     };
 }
@@ -823,7 +824,7 @@ public sealed partial class MobManager(BedrokiaServer server)
                 else if (mob.FuseTicks > 0 && --mob.FuseTicks == 0)
                     Broadcast(mob, mob.DataPacket());
             }
-            else if (ThrowsTrident(mob, target, dist))
+            else if (ThrowsTrident(mob, target, dist) || ThrowIceBall(mob, target, dist))
                 moving = false;
             else if (dist < 1.2 + mob.Width && mob.AttackCooldown == 0 && Math.Abs(feetY - mob.Y) < 2)
             {
@@ -1558,7 +1559,8 @@ public sealed partial class MobManager(BedrokiaServer server)
         }
         if (InteractPet(player, mob, name, creative) is { } done)
             return done;
-        if (InteractGolem(player, mob, name, creative) || InteractTrader(player, mob, name, creative))
+        if (InteractGolem(player, mob, name, creative) || InteractTrader(player, mob, name, creative)
+            || InteractSulfurCube(player, mob, name, creative))
             return true;
         // Saddles, then riding.
         if (name == "minecraft:saddle" && Saddleable(mob.Kind) && !mob.Saddled && !mob.Baby)
@@ -2017,7 +2019,7 @@ public sealed partial class MobManager(BedrokiaServer server)
             {
                 player.Send(mob.AddPacket());
                 ShowBoss(mob, player);
-                if ((mob.Carried ?? (mob.Trident ? Trident.Value : WeaponOf(mob.Kind))) is { } weapon) // what it holds: the bow is what the skeleton draws
+                if ((mob.Carried ?? (mob.Trident ? Trident.Value : ThrowsIce(mob) ? IceBall.Value : WeaponOf(mob.Kind))) is { } weapon) // what it holds: the bow is what the skeleton draws
                     player.Send(Network.InventoryPackets.MobEquipment(mob.EntityId, weapon, 0, 0));
                 if (mob.ShownTarget != 0)
                     player.Send(EntityPackets.SetTarget(mob.EntityId, mob.ShownTarget));

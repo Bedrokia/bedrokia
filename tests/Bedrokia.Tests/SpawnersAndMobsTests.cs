@@ -239,4 +239,22 @@ public class SpawnersAndMobsTests
         Assert.Null(piglin.Carried);
         Assert.NotEmpty(server.World.DroppedItems.All);
     }
+
+    [Fact]
+    public void Frostbites_cushions_and_sulfur_cubes()
+    {
+        var (server, player) = Arena();
+        var frostbite = server.Mobs.Spawn(MobKind.Frostbite, 7, Floor, 4, server.World)!;
+        Assert.Equal(24, frostbite.Health);
+        var cube = server.Mobs.Spawn(MobKind.SulfurCube, 7, Floor, 4, server.World)!;
+        player.Inventory.Main[0] = ItemStack.Of("tnt", 2);
+        Assert.True(server.Mobs.Interact(player, cube));
+        Assert.Equal((1, "minecraft:tnt"), (player.Inventory.Main[0]!.Count, cube.Carried!.Type.Name));
+        server.Mobs.Interact(player, cube); // already full
+        Assert.Equal(1, player.Inventory.Main[0]!.Count);
+        Assert.Equal((Vehicle.Cushion, 15), VehicleManager.ForItem("minecraft:white_cushion"));
+        Assert.Null(VehicleManager.ForItem("minecraft:stone"));
+        Assert.True(ProjectileManager.IsThrowable(ItemStack.Of("ice_ball")));
+        Assert.NotEmpty(ActorIdentifiers.Packet);
+    }
 }

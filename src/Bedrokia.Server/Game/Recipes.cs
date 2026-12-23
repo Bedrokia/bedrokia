@@ -42,7 +42,7 @@ public static class Recipes
 
     private static readonly FrozenDictionary<uint, Recipe> ById;
     private static readonly FrozenDictionary<string, Recipe[]> ByResultItem;
-    private static readonly FrozenDictionary<string, FrozenSet<string>> Tags = LoadTags();
+    internal static readonly FrozenDictionary<string, FrozenSet<string>> Tags = LoadTags();
 
     static Recipes()
     {

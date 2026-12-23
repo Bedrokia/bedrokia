@@ -46,7 +46,10 @@ public sealed partial class Mob
     public ItemStack? Carried { get; internal set; }
 
     // Values of its synced properties, in the order of ActorProperties; null: none.
-    private (uint, int)[]? Properties => Kind == MobKind.CopperGolem ? [(0, ChestUse), (1, 0), (2, State.Oxidation)] : null;
+    private (uint, int)[]? Properties =>
+        Kind == MobKind.CopperGolem ? [(0, ChestUse), (1, 0), (2, State.Oxidation)]
+        : Kind == MobKind.SulfurCube ? [(0, ActorProperties.ArchetypeOf(Carried?.Type.Name))]
+        : null;
 
     internal static List<PlayerData.SavedStack>? SaveStack(ItemStack? stack) => stack is null ? null : PlayerData.Save(new Inventory(1) { [0] = stack });
 
