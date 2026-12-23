@@ -45,7 +45,7 @@ public sealed partial class MobManager
         if (mob.Kind == MobKind.SnowGolem)
             return prey.Hostile;
         if (mob.Kind == MobKind.Wolf)
-            return IsSkeleton(prey) || mob.Master is null && (prey == MobKind.Sheep || prey == MobKind.Rabbit || prey == MobKind.Fox);
+            return IsSkeleton(prey) || !mob.Tamed && mob.Master is null && (prey == MobKind.Sheep || prey == MobKind.Rabbit || prey == MobKind.Fox);
         return IsZombie(mob.Kind) && (prey == MobKind.Villager || prey == MobKind.WanderingTrader || prey == MobKind.IronGolem || prey == MobKind.SnowGolem);
     }
 
@@ -194,5 +194,5 @@ public sealed partial class MobManager
     }
 
     private List<Mob> WolvesOf(BedrockConnection master) =>
-        _mobs.Where(m => m.Master == master && m.Kind == MobKind.Wolf && !m.Dead && !m.Baby && m.World == master.World && Distance2(m, master) < FoeRange * FoeRange).ToList();
+        _mobs.Where(m => m.Master == master && m.Kind == MobKind.Wolf && !m.Sitting && !m.Dead && !m.Baby && m.World == master.World && Distance2(m, master) < FoeRange * FoeRange).ToList();
 }

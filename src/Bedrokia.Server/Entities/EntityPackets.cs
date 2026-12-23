@@ -29,7 +29,10 @@ internal static class EntityPackets
         FlagBaby = 1L << 11,
         FlagShowName = 1L << 14,
         FlagAlwaysShowName = 1L << 15,
-        FlagCanClimb = 1L << 16,
+        FlagCanClimb = 1L << 19,
+        FlagWallClimbing = 1L << 18,
+        FlagSitting = 1L << 24,
+        FlagShaking = 1L << 40,
         FlagAngry = 1L << 25,
         FlagTamed = 1L << 28,
         FlagSheared = 1L << 31,
@@ -40,14 +43,14 @@ internal static class EntityPackets
         FlagHasCollision = 1L << 48,
         FlagGravity = 1L << 49,
         FlagFireImmune = 1L << 50,
-        FlagChested = 1L << 53,
-        FlagCharged = 1L << 54;
+        FlagChested = 1L << 36,
+        FlagCharged = 1L << 27;
 
     public static byte[] AddActor(long entityId, string type, double x, double y, double z, float yaw, float health,
         float maxHealth, float speed, float width, float height, long flags, int? colour = null, int? variant = null,
         float scale = 1f, string? nameTag = null, OrderedDictionary<string, object>? displayNbt = null,
         long? leashHolder = null, float pitch = 0, bool showName = true, bool alwaysShowName = false,
-        int? markVariant = null, int? skinId = null,
+        int? markVariant = null, int? skinId = null, int? colour2 = null, long flagsTwo = 0,
         IReadOnlyList<(uint Index, int Value)>? intProperties = null,
         IReadOnlyList<(uint Index, float Value)>? floatProperties = null,
         IReadOnlyList<(long VehicleId, long RiderId, byte Type, bool Immediate, bool RiderInitiated)>? links = null)
@@ -58,7 +61,7 @@ internal static class EntityPackets
         w.VarUInt32(2); // attributes: name, min, value, max
         w.String("minecraft:health").Float32(0).Float32(health).Float32(maxHealth);
         w.String("minecraft:movement").Float32(0).Float32(speed).Float32(float.MaxValue);
-        Metadata(w, flags, width, height, colour, variant, scale, nameTag, displayNbt, leashHolder, showName, alwaysShowName, markVariant, skinId);
+        Metadata(w, flags, width, height, colour, variant, scale, nameTag, displayNbt, leashHolder, showName, alwaysShowName, markVariant, skinId, colour2, flagsTwo);
         WriteProperties(w, intProperties, floatProperties);
         if (links is { Count: > 0 })
         {
@@ -105,13 +108,14 @@ internal static class EntityPackets
 
     public static byte[] SetData(long entityId, long flags, float width, float height, int? colour = null,
         float scale = 1f, string? nameTag = null, long? leashHolder = null, bool alwaysShowName = false,
-        int? variant = null, int? markVariant = null, int? skinId = null,
+        int? variant = null, int? markVariant = null, int? skinId = null, int? colour2 = null, long flagsTwo = 0,
         IReadOnlyList<(uint Index, int Value)>? intProperties = null,
         IReadOnlyList<(uint Index, float Value)>? floatProperties = null)
     {
         var w = new BedrockWriter().VarUInt32(SetActorDataId).VarUInt64((ulong)entityId);
         Metadata(w, flags, width, height, colour, variant: variant, scale: scale, nameTag: nameTag, leashHolder: leashHolder,
-            showName: nameTag is not null, alwaysShowName: alwaysShowName, markVariant: markVariant, skinId: skinId);
+            showName: nameTag is not null, alwaysShowName: alwaysShowName, markVariant: markVariant, skinId: skinId,
+            colour2: colour2, flagsTwo: flagsTwo);
         WriteProperties(w, intProperties, floatProperties);
         return w.VarUInt64(0).ToArray();
     }
@@ -120,7 +124,7 @@ internal static class EntityPackets
     private static void Metadata(BedrockWriter w, long flags, float width, float height, int? colour = null, int? variant = null,
         float scale = 1f, string? nameTag = null, OrderedDictionary<string, object>? displayNbt = null,
         long? leashHolder = null, bool showName = true, bool alwaysShowName = false,
-        int? markVariant = null, int? skinId = null)
+        int? markVariant = null, int? skinId = null, int? colour2 = null, long flagsTwo = 0)
     {
         const uint typeByte = 0, typeInt16 = 1, typeInt32 = 2, typeFloat = 3, typeString = 4, typeCompound = 5, typeInt64 = 7;
         void Key(uint key, uint type) => w.VarUInt32(key).VarUInt32(type).Byte((byte)type);
@@ -130,7 +134,7 @@ internal static class EntityPackets
         if (leashHolder is not null)
             flags |= 1L << 30; // leashed
 
-        uint count = 6u;
+        uint count = 7u;
         if (colour is not null) count++;
         if (variant is not null) count++;
         if (nameTag is not null) count++;
@@ -139,9 +143,11 @@ internal static class EntityPackets
         if (alwaysShowName) count++;
         if (markVariant is not null) count++;
         if (skinId is not null) count++;
+        if (colour2 is not null) count++;
 
         w.VarUInt32(count);
         Key(0, typeInt64); w.VarInt64(flags);
+        Key(92, typeInt64); w.VarInt64(flagsTwo); // actor flags from bit 64
         Key(7, typeInt16); w.Int16(300); // air supply
         Key(42, typeInt16); w.Int16(300); // max air supply
         if (nameTag is not null)
@@ -163,6 +169,7 @@ internal static class EntityPackets
         if (variant is { } v) { Key(2, typeInt32); w.VarInt32(v); }
         if (alwaysShowName) { Key(81, typeByte); w.Byte(1); }
         if (markVariant is { } mv) { Key(43, typeInt32); w.VarInt32(mv); }
+        if (colour2 is { } c2) { Key(82, typeByte); w.Byte((byte)c2); }
         if (skinId is { } si) { Key(103, typeInt32); w.VarInt32(si); }
     }
 
