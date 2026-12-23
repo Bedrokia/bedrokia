@@ -184,7 +184,7 @@ internal static class EntityPackets
         if (markVariant is { } mv) { Key(43, typeInt32); w.VarInt32(mv); }
         if (colour2 is { } c2) { Key(82, typeByte); w.Byte((byte)c2); }
         if (experience is { } xp) { Key(15, typeInt32); w.VarInt32(xp); } // what an orb is worth: its size
-        if (skinId is { } si) { Key(103, typeInt32); w.VarInt32(si); }
+        if (skinId is { } si) { Key(104, typeInt32); w.VarInt32(si); }
     }
 
     /// <summary>The pose (0 to 12) of an armor stand: key 79 of gophertunnel's entity_metadata.go (MIT), an int.</summary>

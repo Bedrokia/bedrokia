@@ -255,10 +255,7 @@ public class MobSystemTests
     [Fact]
     public void Every_mob_is_known_to_the_client_and_drops_real_items()
     {
-        using var stream = typeof(MobKind).Assembly.GetManifestResourceStream("entity_identifiers.nbt")!;
-        using var buffer = new MemoryStream();
-        stream.CopyTo(buffer);
-        var known = System.Text.Encoding.UTF8.GetString(buffer.ToArray());
+        var known = System.Text.Encoding.UTF8.GetString(ActorIdentifiers.Packet); // what the client gets
         Assert.All(MobKind.ById.Values, kind =>
         {
             Assert.True(known.Contains(kind.Id), kind.Id);

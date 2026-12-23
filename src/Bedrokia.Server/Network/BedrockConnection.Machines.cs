@@ -72,17 +72,17 @@ public sealed partial class BedrockConnection
             case "beacon":
                 BedrokiaServer.MachineAt(world, x, y, z);
                 Inventory.BeaconPos = (x, y, z);
-                Send(InventoryPackets.ContainerOpen(InventoryPackets.WindowBeacon, InventoryPackets.ContainerTypeBeacon, x, y, z));
+                Send(OpenWindow(InventoryPackets.WindowBeacon, InventoryPackets.ContainerTypeBeacon, x, y, z));
                 return true;
             case "cartography_table":
                 Inventory.CartographyPos = (x, y, z);
-                Send(InventoryPackets.ContainerOpen(InventoryPackets.WindowCartography, InventoryPackets.ContainerTypeCartography, x, y, z));
+                Send(OpenWindow(InventoryPackets.WindowCartography, InventoryPackets.ContainerTypeCartography, x, y, z));
                 return true;
             case "bell":
                 _server.RingBell(world, x, y, z);
                 return true;
             case "lectern" when world.GetBlockEntity(x, y, z)?.Data.ContainsKey("book") == true:
-                Send(InventoryPackets.ContainerOpen(11, 25, x, y, z)); // 25: lectern; the client sends no close for it
+                Send(OpenWindow(11, 25, x, y, z)); // 25: lectern; the client sends no close for it
                 return true;
         }
         if (name is not ("frame" or "glow_frame" or "campfire" or "soul_campfire" or "composter" or "cake" or "respawn_anchor" or "jukebox" or "lectern"
