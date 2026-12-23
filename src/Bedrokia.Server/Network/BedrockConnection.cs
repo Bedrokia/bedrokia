@@ -313,6 +313,8 @@ public sealed partial class BedrockConnection
         _handlers[PacketId.InventoryTransaction] = OnInventoryTransactionPacket;
         _handlers[PacketId.ItemStackRequest] = OnItemStackRequest;
         _handlers[PacketId.LecternUpdate] = OnLecternUpdate;
+        _handlers[ToggleCrafterSlotId] = OnToggleCrafterSlot;
+        _handlers[PositionTrackingRequestId] = OnPositionTrackingRequest;
         _handlers[PacketId.MobEquipment] = OnMobEquipment;
         _handlers[PacketId.ModalFormResponse] = OnModalFormResponse;
         _handlers[PacketId.ServerSettingsRequest] = OnServerSettingsRequest;
@@ -360,11 +362,6 @@ public sealed partial class BedrockConnection
         if (reader.Remaining == 0)
             return;
         OnBlockPick(reader.VarInt32(), reader.VarInt32(), reader.VarInt32());
-    }
-
-    private void OnBookEdit(ref BedrockReader reader)
-    {
-        _ = reader.Bytes(reader.Remaining);
     }
 
     private void OnClientCacheBlobStatus(ref BedrockReader reader)
@@ -460,11 +457,6 @@ public sealed partial class BedrockConnection
         Send([.. Inventory.HandleRequests(ref reader, GameMode, DropFromHand)]);
         RefreshEnchantOptions();
         SyncOpenContainer();
-    }
-
-    private void OnLecternUpdate(ref BedrockReader reader)
-    {
-        _ = reader.Bytes(reader.Remaining);
     }
 
     private void OnMobEquipment(ref BedrockReader reader)
@@ -979,7 +971,7 @@ public sealed partial class BedrockConnection
                 _breakFxTicker = 0;
                 _breakProgress = 0;
                 _breakSpeed = 0;
-                if (action == StartBreak && PutOutFire(x, y, z, face))
+                if (action == StartBreak && (PutOutFire(x, y, z, face) || PunchMachine(x, y, z, face)))
                     return;
                 if (GameMode == GameMode.Creative || World.GetBlock(x, y, z) is not { IsAir: false } block)
                     return;
@@ -999,7 +991,8 @@ public sealed partial class BedrockConnection
             case PredictDestroyBlock or CreativeDestroyBlock:
                 _breaking = null;
                 _server.BroadcastIn(World, Packets.LevelEvent(LevelEventStopCracking, x, y, z, 0));
-                BreakBlock(x, y, z);
+                if (!JustPunched(x, y, z))
+                    BreakBlock(x, y, z);
                 break;
         }
     }
@@ -1099,7 +1092,7 @@ public sealed partial class BedrockConnection
                 continue;
             Send(Packets.UpdateBlock(bx, by, bz, block.NetworkId),
                 Packets.UpdateBlock(bx, by, bz, World.IsWaterlogged(bx, by, bz) ? Fluids.Source("water").NetworkId : Blocks.Air.NetworkId, layer: 1));
-            if (World.GetBlockEntity(bx, by, bz) is { } entity)
+            if (World.GetBlockEntity(bx, by, bz) is { Hidden: false } entity)
                 Send(BlockEntity.DataPacket(bx, by, bz, entity)); // a sign keeps its text
         }
     }
@@ -1184,10 +1177,13 @@ public sealed partial class BedrockConnection
         var heldBlock = Blocks.ByNetworkId(reader.VarUInt32());
         reader.ByteArray();
         var clickY = 0f;
+        _clickedAt = (0.5f, 0.5f, 0.5f);
         if (reader.Remaining > 0) // the short form used by tests stops after the held item
         {
             var positions = reader.Bytes(24); // player position, clicked position (x, y, z)
             clickY = System.Buffers.Binary.BinaryPrimitives.ReadSingleLittleEndian(positions[16..]);
+            _clickedAt = (System.Buffers.Binary.BinaryPrimitives.ReadSingleLittleEndian(positions[12..]), clickY,
+                System.Buffers.Binary.BinaryPrimitives.ReadSingleLittleEndian(positions[20..]));
             reader.VarUInt32(); // clicked block runtime id
             reader.Bytes(2); // client prediction, cooldown state
             // PocketMine's "client spam bug" filter: holding right click on a block resends the very same click
@@ -1369,8 +1365,11 @@ public sealed partial class BedrockConnection
                     _server.PlaceShulker(world, px, py, pz, held, (byte)face);
                     continue;
                 }
+                if (entity.Id == "DecoratedPot" && held?.Nbt?.GetValueOrDefault("sherds") is NbtList { ElementType: 8, Values.Count: 4 } sherds)
+                    entity.Data["sherds"] = sherds;
                 world.SetBlockEntity(px, py, pz, entity);
-                _server.BroadcastIn(World, BlockEntity.DataPacket(px, py, pz, entity));
+                if (!entity.Hidden)
+                    _server.BroadcastIn(World, BlockEntity.DataPacket(px, py, pz, entity));
                 if (entity.Id == "Chest")
                     world.PairChest(px, py, pz);
                 if (entity.Id is "Sign" or "HangingSign")
@@ -1465,6 +1464,11 @@ public sealed partial class BedrockConnection
         {
             world.SetBlock(other.X, other.Y, other.Z, Blocks.Air);
             _server.BroadcastIn(World, Packets.UpdateBlock(other.X, other.Y, other.Z, Blocks.Air.NetworkId));
+        }
+        if (StrawHalf(current!, x, y, z) is var (strawX, strawY, strawZ))
+        {
+            world.SetBlock(strawX, strawY, strawZ, Blocks.Air);
+            _server.BroadcastIn(World, Packets.UpdateBlock(strawX, strawY, strawZ, Blocks.Air.NetworkId));
         }
         _server.ApplyGravity(x, y + 1, z, World);
         _server.UpdateShapes(x, y, z, World);

@@ -39,6 +39,14 @@ public sealed class PlayerInventory
     private const byte ContainerLoomInput = 41, ContainerLoomDye = 42, ContainerLoomMaterial = 43;
     public const int LoomInputSlot = 9, LoomDyeSlot = 10, LoomMaterialSlot = 11;
 
+    // Slot of Dragonfly's (MIT) session/handler_beacon.go.
+    private const byte ContainerBeaconPayment = 8;
+    public const int BeaconPaymentSlot = 27;
+
+    // Ids of gophertunnel's container.go (MIT).
+    private const byte ContainerCartographyInput = 55, ContainerCartographyAdditional = 56, ContainerCartographyResultPreview = 57, ContainerCrafter = 62;
+    public const int CartographyInputSlot = 12, CartographyAdditionalSlot = 13;
+
     // Brewing stand: 0 ingredient, 1-3 bottles, 4 blaze powder.
     private const byte ContainerBrewingInput = 9, ContainerBrewingResult = 10, ContainerBrewingFuel = 11, ContainerShulkerBox = 30;
 
@@ -125,6 +133,10 @@ public sealed class PlayerInventory
     public (int X, int Y, int Z)? SmithingPos { get; set; }
     public (int X, int Y, int Z)? LoomPos { get; set; }
 
+    /// <summary>The open beacon or cartography table, or null.</summary>
+    public (int X, int Y, int Z)? BeaconPos { get; set; }
+    public (int X, int Y, int Z)? CartographyPos { get; set; }
+
     private const byte ContainerEnchantingInput = 22, ContainerEnchantingMaterial = 23;
     public const int EnchantInputSlot = 14, EnchantLapisSlot = 15;
 
@@ -135,6 +147,7 @@ public sealed class PlayerInventory
     /// <summary>Set while an anvil is open: called after each use (sound, the anvil wearing out).</summary>
     public Action? AnvilUsed { get; set; }
 
+    private sealed record BeaconPay(int Primary, int Secondary) : Op;
     private sealed record AnvilCraft(int FilterIndex) : Op;
     private sealed record LoomCraft(string Pattern, int Times) : Op;
     private readonly List<string> _filters = [];
@@ -232,9 +245,7 @@ public sealed class PlayerInventory
             case 9:
                 return new Unsupported("lab table");
             case 10:
-                r.VarInt32();
-                r.VarInt32();
-                return new Unsupported("beacon");
+                return new BeaconPay(r.VarInt32(), r.VarInt32());
             case 11: // mine block: only verifies the held stack
             {
                 var hotbar = r.VarInt32();
@@ -333,10 +344,11 @@ public sealed class PlayerInventory
             or ContainerGrindstoneInput or ContainerGrindstoneAdditional or ContainerGrindstoneResultPreview
             or ContainerStonecutterInput or ContainerStonecutterResultPreview
             or ContainerSmithingInput or ContainerSmithingMaterial or ContainerSmithingTemplate
-            or ContainerLoomInput or ContainerLoomDye or ContainerLoomMaterial => (Ui, slot.Slot),
+            or ContainerLoomInput or ContainerLoomDye or ContainerLoomMaterial
+            or ContainerBeaconPayment or ContainerCartographyInput or ContainerCartographyAdditional or ContainerCartographyResultPreview => (Ui, slot.Slot),
         ContainerAnvilInput or ContainerAnvilMaterial when AnvilUsed is not null || AnvilOpen => (Ui, slot.Slot),
         // The open chest, barrel or ender chest; furnaces: ingredient 0, fuel 1, result 2.
-        ContainerLevelEntity or ContainerBarrel or ContainerShulkerBox when OpenContainer is { } open => (open.Items, slot.Slot),
+        ContainerLevelEntity or ContainerBarrel or ContainerShulkerBox or ContainerCrafter when OpenContainer is { } open => (open.Items, slot.Slot),
         ContainerBrewingInput or ContainerBrewingResult or ContainerBrewingFuel when OpenContainer is { Kind: "BrewingStand" } open => (open.Items, slot.Slot),
         ContainerFurnaceIngredient or ContainerBlastFurnaceIngredient or ContainerSmokerIngredient when OpenContainer is { } open => (open.Items, 0),
         ContainerFurnaceFuel when OpenContainer is { } open => (open.Items, 1),
@@ -395,6 +407,7 @@ public sealed class PlayerInventory
                 throw new InvalidOperationException("menu click refused");
         }
         List<ItemStack?> pending = [];
+        Action? accepted = null; // what the request does outside the inventory, once all of it is accepted
         void CreateResult(ItemStack? result)
         {
             if (result is null)
@@ -529,6 +542,8 @@ public sealed class PlayerInventory
                         Set(d.From, from, source.Count > 0 ? source : null);
                         break;
                     }
+                    case Destroy when accepted is not null:
+                        break; // the client destroys the ingot it paid the beacon with, which is gone already
                     case Destroy x:
                     {
                         if (mode != GameMode.Creative)
@@ -568,6 +583,25 @@ public sealed class PlayerInventory
                                 throw new InvalidOperationException("creative craft cancelled");
                         }
                         CreateResult(template.Split(template.MaxCount));
+                        break;
+                    }
+                    case AnvilCraft a when CartographyPos is { } chart:
+                    {
+                        // ponytail: maps are renamed and copied; zoom, lock and locator need maps of other scales first (MapManager).
+                        var map = Ui[CartographyInputSlot] ?? throw new InvalidOperationException("nothing on the cartography table");
+                        var extra = Ui[CartographyAdditionalSlot];
+                        var title = a.FilterIndex >= 0 && a.FilterIndex < _filters.Count ? _filters[a.FilterIndex] : null;
+                        if (map.Type.Name != "minecraft:filled_map" || extra is not null && extra.Type.Name != "minecraft:empty_map" || extra is null && string.IsNullOrWhiteSpace(title)
+                            || title?.Length > 50)
+                            throw new InvalidOperationException("the cartography table cannot do that");
+                        var made = map.Split(extra is null ? 1 : 2);
+                        if (!string.IsNullOrWhiteSpace(title) && title != map.CustomName)
+                            made = made.WithName(title);
+                        Take(ContainerCartographyInput, Ui, CartographyInputSlot, 1);
+                        if (extra is not null)
+                            Take(ContainerCartographyAdditional, Ui, CartographyAdditionalSlot, 1);
+                        CreateResult(made);
+                        Player?.Server.PlaySound("block.cartography_table.use", chart.X + 0.5, chart.Y + 0.5, chart.Z + 0.5, Player.World);
                         break;
                     }
                     case AnvilCraft a when AnvilUsed is not null:
@@ -685,6 +719,20 @@ public sealed class PlayerInventory
                         CreateResult(banner.Split(times));
                         break;
                     }
+                    case BeaconPay b when BeaconPos is { } beacon && Player is not null:
+                    {
+                        if (Ui[BeaconPaymentSlot]?.Type.Name is not ("minecraft:iron_ingot" or "minecraft:gold_ingot" or "minecraft:emerald"
+                            or "minecraft:diamond" or "minecraft:netherite_ingot"))
+                            throw new InvalidOperationException("nothing to pay the beacon with");
+                        var beaconWorld = Player.World;
+                        if (!Player.Server.BeaconAllows(beaconWorld, beacon.X, beacon.Y, beacon.Z, b.Primary, b.Secondary))
+                            throw new InvalidOperationException($"effects {b.Primary} and {b.Secondary} are not allowed for this beacon");
+                        Take(ContainerBeaconPayment, Ui, BeaconPaymentSlot, 1);
+                        accepted = () => Player.Server.SetBeacon(beaconWorld, beacon.X, beacon.Y, beacon.Z, b.Primary, b.Secondary);
+                        break;
+                    }
+                    case BeaconPay:
+                        throw new InvalidOperationException("no beacon is open");
                     case LoomCraft:
                         throw new InvalidOperationException("no loom is open");
                     case Craft c when StonecutterOpen && Recipes.ByNetworkId(c.RecipeId) is { Block: "stonecutter" } recipe && c.Times >= 1:
@@ -810,6 +858,7 @@ public sealed class PlayerInventory
         if (OpenContainer is { } furnace && before.TryGetValue((furnace.Items, 2), out var had) && had.Stack is not null
             && (furnace.Items[2] is not { } left || left != had.Stack || left.Count < had.Count))
             Player?.TakeFurnaceExperience();
+        accepted?.Invoke();
         var result = changes.ToDictionary(c => (c.Value.Inventory, c.Value.Slot), c => c.Value.Inventory[c.Value.Slot]?.NetworkId ?? 0);
         _results[requestId] = result;
         _resultOrder.Enqueue(requestId);
@@ -846,6 +895,8 @@ public sealed class PlayerInventory
         StonecutterPos = null;
         SmithingPos = null;
         LoomPos = null;
+        BeaconPos = null;
+        CartographyPos = null;
         Ui[CreatedOutputSlot] = null;
         foreach (var slot in Enumerable.Range(SmallGridOffset, LargeGridOffset + LargeGridSize - SmallGridOffset)
             .Prepend(0)
@@ -854,7 +905,8 @@ public sealed class PlayerInventory
             .Append(GrindstoneFirstInputSlot).Append(GrindstoneSecondInputSlot)
             .Append(StonecutterInputSlot)
             .Append(SmithingInputSlot).Append(SmithingMaterialSlot).Append(SmithingTemplateSlot)
-            .Append(LoomInputSlot).Append(LoomDyeSlot).Append(LoomMaterialSlot))
+            .Append(LoomInputSlot).Append(LoomDyeSlot).Append(LoomMaterialSlot)
+            .Append(BeaconPaymentSlot).Append(CartographyInputSlot).Append(CartographyAdditionalSlot))
         {
             if (Ui[slot] is not { } stack)
                 continue;

@@ -50,6 +50,8 @@ public sealed partial class BedrokiaServer
         if (world.GetBlockEntity(x, y, z) is not { } entity)
             return;
         world.LoadedChunk(x >> 4, z >> 4)!.Dirty = true;
+        if (entity.Id == "ChiseledBookshelf")
+            ShowBooks(world, x, y, z, entity);
         world.Redstone?.ContainerChanged(x, y, z);
         if (World.PairOf(entity, y) is { } pair && world.LoadedChunk(pair.X >> 4, pair.Z >> 4) is { } otherChunk)
         {

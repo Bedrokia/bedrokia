@@ -187,6 +187,14 @@ internal static class EntityPackets
         if (skinId is { } si) { Key(103, typeInt32); w.VarInt32(si); }
     }
 
+    /// <summary>The pose (0 to 12) of an armor stand: key 79 of gophertunnel's entity_metadata.go (MIT), an int.</summary>
+    public static byte[] ArmorStandPose(long entityId, int pose)
+    {
+        var w = new BedrockWriter().VarUInt32(SetActorDataId).VarUInt64((ulong)entityId).VarUInt32(1).VarUInt32(79).VarUInt32(2).Byte(2).VarInt32(pose);
+        WriteProperties(w, null, null);
+        return w.VarUInt64(0).ToArray();
+    }
+
     private static void WriteProperties(BedrockWriter w, IReadOnlyList<(uint Index, int Value)>? intProps, IReadOnlyList<(uint Index, float Value)>? floatProps)
     {
         if (intProps is { Count: > 0 })

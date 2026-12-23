@@ -85,7 +85,7 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
             case "redstone_block": return new(Kind.Block, false, Level: 15);
             case "daylight_detector" or "daylight_detector_inverted": return new(Kind.Daylight, false, Level: Int("redstone_signal"));
             case "target": return new(Kind.Target, true);
-            case "trapped_chest" or "sculk_sensor" or "calibrated_sculk_sensor": return new(Kind.TrappedChest, false);
+            case "trapped_chest" or "jukebox" or "sculk_sensor" or "calibrated_sculk_sensor": return new(Kind.TrappedChest, false);
             case "tripwire_hook": return new(Kind.Hook, false, Support.HeldFrom(block), On("powered_bit"));
             case "trip_wire": return new(Kind.Tripwire, false, Level: On("powered_bit"), Delay: Int("attached_bit"), Locked: Int("disarmed_bit") != 0);
             case "lever":
@@ -109,9 +109,10 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
                 return new(Kind.Comparator, false, Side("minecraft:cardinal_direction"), name == "powered_comparator" ? 15 : 0, Subtract: Int("output_subtract_bit") != 0);
             case "redstone_lamp" or "lit_redstone_lamp": return new(Kind.Lamp, true, Level: name == "lit_redstone_lamp" ? 15 : 0);
             case "tnt": return new(Kind.Tnt, false);
-            case "noteblock": return new(Kind.Note, true);
+            case "lectern": return new(Kind.Block, false, Level: On("powered_bit"));
+            case "noteblock" or "bell": return new(Kind.Note, true);
             case "golden_rail" or "activator_rail": return new(Kind.Rail, false, Level: On("rail_data_bit"));
-            case "dispenser" or "dropper": return new(Kind.Dispenser, true, Level: On("triggered_bit"));
+            case "dispenser" or "dropper" or "crafter": return new(Kind.Dispenser, true, Level: On("triggered_bit"));
             case "hopper": return new(Kind.Hopper, false, Level: On("toggle_bit"));
             case "piston" or "sticky_piston": return new(Kind.Piston, false, Pushes());
             case "piston_arm_collision" or "sticky_piston_arm_collision": return new(Kind.Arm, false, Pushes());
@@ -586,6 +587,8 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
     private int? Fill(long key)
     {
         var (x, y, z) = At(key);
+        if (BedrokiaServer.MachineLevel(world, x, y, z) is { } level)
+            return level;
         if ((world.GetBlockEntity(x, y, z)?.Items ?? (InfoAt(key).Kind == Kind.Detector ? _carried.GetValueOrDefault(key) : null)) is not { } items)
             return null;
         var full = 0.0;
@@ -757,7 +760,9 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
                 server.PrimeTnt(x, y, z, world: world);
                 break;
             case Kind.Note:
-                if (on && !was)
+                if (on && !was && block.Name == "minecraft:bell")
+                    server.RingBell(world, x, y, z);
+                else if (on && !was)
                     PlayNote(x, y, z);
                 break;
             case Kind.Rail:

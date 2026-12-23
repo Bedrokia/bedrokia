@@ -30,7 +30,11 @@ public sealed record Ingredient(string Name, int Meta, string Tag, int Count)
 }
 
 /// <summary>A crafting recipe; <see cref="Block"/> is where it is crafted ("crafting_table", "furnace"...).</summary>
-public sealed record Recipe(uint NetworkId, IReadOnlyList<Ingredient> Inputs, IReadOnlyList<ItemStack> Outputs, string Block);
+public sealed record Recipe(uint NetworkId, IReadOnlyList<Ingredient> Inputs, IReadOnlyList<ItemStack> Outputs, string Block)
+{
+    /// <summary>Columns of a shaped recipe (its inputs are row by row), 0 for a shapeless one.</summary>
+    public int Width { get; init; }
+}
 
 /// <summary>
 /// Vanilla recipes from Dragonfly's (MIT) crafting_data.nbt and item_tags.json, and the CraftingData packet
@@ -71,6 +75,7 @@ public static class Recipes
         {
             if (Parse(entry, next) is not { } recipe)
                 continue;
+            recipe = recipe with { Width = Int(entry, "width") };
             IndexRecipe(recipe);
             next++;
             shapedCount++;
@@ -182,7 +187,7 @@ public static class Recipes
                 else
                     inputs.Add(item.StartsWith("tag:") ? new Ingredient("", 0, item[4..], 1) : new Ingredient(item, Ingredient.AnyMeta, "", 1));
             }
-        var recipe = new Recipe(_nextAddedId++, inputs, [output], block);
+        var recipe = new Recipe(_nextAddedId++, inputs, [output], block) { Width = width };
         Added[recipe.NetworkId] = recipe;
         AddedShaped.String(RecipeId(recipe.NetworkId)).VarInt32(width).VarInt32(pattern.Length);
         WriteRecipeBody(AddedShaped, AsSent(recipe), 0, shapedSymmetry: true);

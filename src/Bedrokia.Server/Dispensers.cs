@@ -25,6 +25,11 @@ public sealed partial class BedrokiaServer
     {
         if (world.GetBlockEntity(x, y, z)?.Items is not { } items)
             return;
+        if (block.Name == "minecraft:crafter")
+        {
+            RunCrafter(world, x, y, z, block, world.GetBlockEntity(x, y, z)!);
+            return;
+        }
         var filled = Enumerable.Range(0, items.Size).Where(slot => items[slot] is not null).ToList();
         if (filled.Count == 0)
         {
@@ -38,7 +43,8 @@ public sealed partial class BedrokiaServer
         var front = (X: x + dx, Y: y + dy, Z: z + dz);
         var dropper = block.Name == "minecraft:dropper";
 
-        if (dropper && world.ContainerItems(front.X, front.Y, front.Z) is not null)
+        if (dropper && (world.ContainerItems(front.X, front.Y, front.Z) is not null
+            || world.GetBlock(front.X, front.Y, front.Z)?.Name is "minecraft:composter" or "minecraft:jukebox" or "minecraft:decorated_pot"))
         {
             MoveOne(world, items, chosen, stack, (x, y, z), front, fromAbove: facing == 0);
             return;
@@ -88,6 +94,8 @@ public sealed partial class BedrokiaServer
             return used;
         }
 
+        if (UseOnMachine(world, name, item, front, facing, at, velocity) is { } done)
+            return done;
         switch (name)
         {
             case "arrow":

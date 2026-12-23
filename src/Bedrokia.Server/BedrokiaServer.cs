@@ -64,6 +64,9 @@ public sealed partial class BedrokiaServer
     /// <summary>Boats and minecarts, and players riding them or saddled mobs.</summary>
     public VehicleManager Vehicles { get; }
 
+    /// <summary>Armor stands.</summary>
+    public DecorationManager Decorations => field ??= new DecorationManager(this);
+
     /// <summary>Filled maps: their pixels, drawn from the world.</summary>
     public MapManager Maps { get; }
 
@@ -105,6 +108,7 @@ public sealed partial class BedrokiaServer
         world.ExperienceOrbs = new ExperienceOrbs(this, world);
         Mobs.Load(world); // its animals appear when their chunks are loaded
         Vehicles.Load(world);
+        Decorations.Load(world);
     }
 
     internal long NextEntityId() => Interlocked.Increment(ref _nextEntityId);
@@ -481,6 +485,7 @@ public sealed partial class BedrokiaServer
             {
                 Mobs.Save(world); // before the chunks: their save waits for the writes when asked to
                 Vehicles.Save(world);
+                Decorations.Save(world);
                 if (world.Save(wait) is > 0 and var saved)
                     Logger.Debug($"Saved {saved} chunk(s).");
             }
@@ -729,6 +734,7 @@ public sealed partial class BedrokiaServer
                 {
                     Mobs.Tick(CurrentTick);
                     Vehicles.Tick(CurrentTick);
+                    Decorations.Tick(CurrentTick);
                     Maps.Tick(CurrentTick);
                     Npcs.Tick(CurrentTick);
                     CustomEntities.Tick(CurrentTick);
@@ -744,6 +750,7 @@ public sealed partial class BedrokiaServer
                 {
                     TickFurnaces();
                     TickHoppers();
+                    TickMachines();
                 }
 
                 using (Timings.Track(Timings.Blocks))
@@ -993,6 +1000,7 @@ public sealed partial class BedrokiaServer
         Vehicles.Dismount(connection, teleport: false);
         Mobs.Forget(connection);
         Vehicles.Forget(connection);
+        Decorations.Forget(connection);
         Npcs.Forget(connection);
         CustomEntities.Forget(connection);
         _players.Remove(connection);
