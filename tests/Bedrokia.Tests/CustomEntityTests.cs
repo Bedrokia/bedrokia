@@ -374,6 +374,35 @@ public sealed class CustomEntityTests
     }
 
     /// <summary>
+    /// A player who goes to another world of the same dimension keeps nothing of the old one on screen, the bar going first.
+    /// </summary>
+    [Fact]
+    public async Task CustomEntityInstance_Leaves_The_Screen_When_The_Player_Changes_World()
+    {
+        CustomEntityBuilder.Create("custom:left_boss").WithBoss("Boss", hudRange: 64).WithPhysics(false, false).Register();
+        var server = CreateTestServer();
+        var folder = Path.Combine(server.Config.WorldsDirectory, "arena");
+        new WorldSettings { Generator = "flat" }.Save(folder);
+        World.OpenOrCreate(folder, 1);
+        var arena = server.LoadWorld("arena");
+        await arena.GetChunkAsync(0, 0);
+        var client = new FakeTransport();
+        var player = new BedrockConnection(server, client, 100) { Position = (8, 100, 8), IsInGame = true, Info = new PlayerInfo(Guid.NewGuid(), 100, "p", "", 1, new byte[64]) };
+        var boss = server.CustomEntities.Spawn("custom:left_boss", server.World, 8, 100, 8)!;
+        boss.Tick(2, [player]);
+        Assert.Contains(player, boss.BossViewers);
+
+        player.ChangeDimension(arena, 8, 100, 8); // same coordinates: only the world tells them apart
+        client.Sent.Clear();
+        boss.Tick(4, [player]);
+        var packets = client.Sent.SelectMany(b => player.Codec.Decode(b)).ToList();
+        var bar = packets.FindIndex(p => p.SequenceEqual(Packets.BossEventHide(boss.EntityId)));
+        var gone = packets.FindIndex(p => p.SequenceEqual(Packets.RemoveActor(boss.EntityId)));
+        Assert.True(bar >= 0 && gone > bar);
+        Assert.Empty(boss.Viewers);
+    }
+
+    /// <summary>
     /// Verifies entity properties get/set and client sync behavior.
     /// </summary>
     [Fact]

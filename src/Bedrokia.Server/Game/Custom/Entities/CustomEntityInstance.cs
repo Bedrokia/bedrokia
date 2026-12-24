@@ -727,10 +727,9 @@ public sealed class CustomEntityInstance
         const int viewDistance2 = 64 * 64;
         foreach (var p in players)
         {
-            if (p.World != World) continue;
             var dx = p.Position.X - X;
             var dz = p.Position.Z - Z;
-            var visible = dx * dx + dz * dz <= viewDistance2;
+            var visible = p.World == World && dx * dx + dz * dz <= viewDistance2;
 
             if (visible && Viewers.Add(p))
             {
@@ -739,6 +738,8 @@ public sealed class CustomEntityInstance
             }
             else if (!visible && Viewers.Remove(p))
             {
+                if (BossViewers.Remove(p)) // before the entity: the client ignores the bar of one it no longer has
+                    p.Send(Packets.BossEventHide(EntityId));
                 p.Send(Packets.RemoveActor(EntityId));
             }
         }

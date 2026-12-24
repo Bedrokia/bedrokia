@@ -83,13 +83,13 @@ public sealed class CustomEntityManager
             return;
 
         entity.Dismount();
-        foreach (var viewer in entity.Viewers)
-            viewer.Send(Packets.RemoveActor(entity.EntityId));
-        entity.Viewers.Clear();
-
         foreach (var viewer in entity.BossViewers)
             viewer.Send(Packets.BossEventHide(entity.EntityId));
         entity.BossViewers.Clear();
+
+        foreach (var viewer in entity.Viewers)
+            viewer.Send(Packets.RemoveActor(entity.EntityId));
+        entity.Viewers.Clear();
     }
 
     /// <summary>
