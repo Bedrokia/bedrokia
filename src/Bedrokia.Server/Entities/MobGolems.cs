@@ -231,7 +231,7 @@ public sealed partial class MobManager
             server.PlaySound("mob.irongolem.repair", mob.X, mob.Y, mob.Z, mob.World);
             Use();
         }
-        else if (mob.Kind == MobKind.SnowGolem && name == "minecraft:shears" && !mob.Sheared)
+        else if (mob.Kind == MobKind.SnowGolem && DropRules.IsTool(name, "shears") && !mob.Sheared)
         {
             mob.Sheared = true;
             if (ItemStack.Of("carved_pumpkin") is { } pumpkin)
@@ -252,7 +252,7 @@ public sealed partial class MobManager
             server.PlaySound("copper.wax.on", mob.X, mob.Y, mob.Z, mob.World);
             Use();
         }
-        else if (name?.EndsWith("_axe") == true && (state.Waxed || state.Oxidation > 0))
+        else if (DropRules.IsTool(name, "axe") && (state.Waxed || state.Oxidation > 0))
         {
             server.PlaySound(state.Waxed ? "copper.wax.off" : "scrape", mob.X, mob.Y, mob.Z, mob.World);
             if (!state.Waxed)

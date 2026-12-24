@@ -371,7 +371,7 @@ public sealed partial class BedrockConnection
             return true;
         }
         var acts = item is "flint_and_steel" or "fire_charge" && (name.EndsWith("campfire") || name.Contains("candle"))
-                   || item.EndsWith("_shovel") && name.EndsWith("campfire")
+                   || DropRules.IsTool(item, "shovel") && name.EndsWith("campfire")
                    || name == "cauldron" && (item is "bucket" or "glass_bottle" or "potion" || item.EndsWith("_bucket") || item.StartsWith("leather_") || item == "banner" || item.EndsWith("shulker_box"))
                    || item is "shears" or "glass_bottle" && name is "bee_nest" or "beehive"
                    || item == "compass" && name == "lodestone";
@@ -409,7 +409,7 @@ public sealed partial class BedrockConnection
             }
             return true;
         }
-        if (item.EndsWith("_shovel"))
+        if (DropRules.IsTool(item, "shovel"))
         {
             if (Convert.ToInt32(clicked.States["extinguished"]) != 0)
                 return false;

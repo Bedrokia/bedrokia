@@ -167,6 +167,20 @@ public class CustomToolTests
         Assert.NotEmpty(DropRules.Drops(diamondOre, stick, new Random(1)));
         Assert.True(DropRules.BreakTicks(diamondOre, stick) < hand);
     }
+
+    [Fact]
+    public void A_tool_of_several_kinds_digs_like_each_of_them()
+    {
+        DropRules.RegisterTool("minecraft:armadillo_scute", "pickaxe axe shovel", 3, 8);
+        var paxel = ItemStack.Of("armadillo_scute")!;
+        foreach (var (block, tool) in new[] { ("stone", "diamond_pickaxe"), ("oak_log", "diamond_axe"), ("dirt", "diamond_shovel") })
+            Assert.Equal(DropRules.BreakTicks(Blocks.ByName(block)!, ItemStack.Of(tool)), DropRules.BreakTicks(Blocks.ByName(block)!, paxel));
+        Assert.NotEmpty(DropRules.Drops(Blocks.ByName("snow_layer")!, paxel, new Random(1)));
+        Assert.Equal(("pickaxe", 3), DropRules.ToolInfo(paxel));
+        Assert.True(Enchanting.All.Single(e => e.Name == "efficiency").Fits("armadillo_scute"));
+        Assert.True(DropRules.IsTool("diamond_axe", "axe"));
+        Assert.False(DropRules.IsTool("diamond_pickaxe", "axe"));
+    }
 }
 
 public class ToolInfoTests

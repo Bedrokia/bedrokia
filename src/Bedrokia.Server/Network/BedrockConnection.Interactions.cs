@@ -151,6 +151,17 @@ public sealed partial class BedrockConnection
         return false;
     }
 
+    // What a hoe or a shovel makes of the ground (Minecraft wiki). Only rooted dirt is hoed from any side, covered or not.
+    private static string? Worked(string item, string ground, bool open) => ground switch
+    {
+        "minecraft:grass_block" or "minecraft:dirt" or "minecraft:grass_path" when open && DropRules.IsTool(item, "hoe") => "farmland",
+        "minecraft:coarse_dirt" when open && DropRules.IsTool(item, "hoe") => "dirt",
+        "minecraft:dirt_with_roots" when DropRules.IsTool(item, "hoe") => "dirt",
+        "minecraft:grass_block" or "minecraft:dirt" or "minecraft:coarse_dirt" or "minecraft:podzol" or "minecraft:mycelium" or "minecraft:dirt_with_roots"
+            when open && DropRules.IsTool(item, "shovel") => "grass_path",
+        _ => null,
+    };
+
     /// <summary>Uses the held item on the clicked block; returns true when it did something.</summary>
     private bool UseItemOn(ItemStack held, BlockType clicked, int x, int y, int z, int face)
     {
@@ -158,6 +169,8 @@ public sealed partial class BedrockConnection
         var (fx, fy, fz) = FaceOffset(face);
         var world = World;
         var survival = GameMode != GameMode.Creative;
+        if (DropRules.IsTool(item, "shears"))
+            item = "shears"; // custom ones too
         if (UseItemOnSign(item, x, y, z))
             return true;
         if (UseItemOnMachine(item, clicked, x, y, z, face))
@@ -165,16 +178,17 @@ public sealed partial class BedrockConnection
         if (UseNatureItem(item, clicked, x, y, z, face) || UseSpecialItemOn(item, clicked, x, y, z, face))
             return true;
 
-        if (item.EndsWith("_hoe") && clicked.Name is "minecraft:grass_block" or "minecraft:dirt" or "minecraft:grass_path"
-            && face != 0 && world.GetBlock(x, y + 1, z) is { IsAir: true })
+        if (Worked(item, clicked.Name, face != 0 && world.GetBlock(x, y + 1, z) is { IsAir: true }) is { } worked)
         {
-            _server.SetBlockAndUpdate(x, y, z, Blocks.ByName("farmland")!, World);
-            WearHeld(1);
-            return true;
-        }
-        if (item.EndsWith("_shovel") && clicked.Name == "minecraft:grass_block" && face != 0 && world.GetBlock(x, y + 1, z) is { IsAir: true })
-        {
-            _server.SetBlockAndUpdate(x, y, z, Blocks.ByName("grass_path")!, World);
+            if (SpawnProtected(x, z))
+            {
+                ResyncAround(x, y, z);
+                return true;
+            }
+            _server.SetBlockAndUpdate(x, y, z, Blocks.ByName(worked)!, World);
+            if (clicked.Name == "minecraft:dirt_with_roots" && worked == "dirt")
+                _server.DropItem(ItemStack.Of("hanging_roots")!, x + 0.5f + fx * 0.6f, y + 0.5f + fy * 0.6f, z + 0.5f + fz * 0.6f, world: World);
+            _server.PlaySound(worked == "grass_path" ? "use.grass" : "use.gravel", x + 0.5, y + 0.5, z + 0.5, World);
             WearHeld(1);
             return true;
         }

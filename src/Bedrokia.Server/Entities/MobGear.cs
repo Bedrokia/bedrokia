@@ -54,7 +54,7 @@ public sealed partial class MobManager
             server.PlaySound(mob.Kind == MobKind.HappyGhast ? "mob.happy_ghast.harness_equip" : "armor.equip_generic", mob.X, mob.Y, mob.Z, mob.World);
             return true;
         }
-        if (name == "minecraft:shears" && mine && mob.Rider is null && (mob.Body is not null || mob.Saddled))
+        if (DropRules.IsTool(name, "shears") && mine && mob.Rider is null && (mob.Body is not null || mob.Saddled))
         {
             var taken = mob.Body ?? ItemStack.Of("saddle")!;
             if (mob.Body is not null)

@@ -1637,7 +1637,7 @@ public sealed partial class MobManager(BedrokiaServer server)
             player.GiveItem(cube);
             return true;
         }
-        if (name == "minecraft:shears" && mob.Kind == MobKind.Sheep && !mob.Sheared && !mob.Baby)
+        if (DropRules.IsTool(name, "shears") && mob.Kind == MobKind.Sheep && !mob.Sheared && !mob.Baby)
         {
             if (server.Events.HasSheepShear)
             {

@@ -299,11 +299,16 @@ public sealed partial class BedrockConnection
         var survival = GameMode != GameMode.Creative;
 
         // Axe: strips logs, wood, stems and bamboo blocks.
-        if (item.EndsWith("_axe") && !clicked.Name.Contains("stripped_")
+        if (DropRules.IsTool(item, "axe") && !clicked.Name.Contains("stripped_")
             && (clicked.Name.EndsWith("_log") || clicked.Name.EndsWith("_wood") || clicked.Name.EndsWith("_stem")
                 || clicked.Name.EndsWith("_hyphae") || clicked.Name == "minecraft:bamboo_block")
             && Blocks.ByName("stripped_" + clicked.Name["minecraft:".Length..]) is not null)
         {
+            if (SpawnProtected(x, z))
+            {
+                ResyncAround(x, y, z);
+                return true;
+            }
             var stripped = Blocks.Get("stripped_" + clicked.Name["minecraft:".Length..], [.. clicked.States.Select(s => (s.Key, s.Value))]);
             _server.SetBlockAndUpdate(x, y, z, stripped, World);
             _server.PlaySound("use.wood", x + 0.5, y + 0.5, z + 0.5, World);
@@ -321,7 +326,7 @@ public sealed partial class BedrockConnection
             _server.TryBuildGolem(World, x, y, z);
             return true;
         }
-        if (item.EndsWith("_axe") && UseAxeOnStatue(clicked, x, y, z))
+        if (DropRules.IsTool(item, "axe") && UseAxeOnStatue(clicked, x, y, z))
             return true;
         // Fire charge: like flint and steel, used up instead of worn.
         if (item == "fire_charge")
@@ -557,6 +562,6 @@ public sealed partial class BedrockConnection
     {
         WindBurstAfterSmash();
         var name = Inventory.Held?.Type.Name ?? "";
-        WearHeld(name.EndsWith("_sword") || name.EndsWith("_spear") || name.EndsWith("_axe") || name is "minecraft:trident" or "minecraft:mace" ? 1 : 2);
+        WearHeld(DropRules.IsTool(name, "sword") || name.EndsWith("_spear") || DropRules.IsTool(name, "axe") || name is "minecraft:trident" or "minecraft:mace" ? 1 : 2);
     }
 }

@@ -116,7 +116,7 @@ public sealed partial class MobManager
                 player.Send(player.Inventory.ConsumeHeld());
             return true;
         }
-        if (name == "minecraft:shears" && mob.Carried is { } inside && !player.Sneaking)
+        if (DropRules.IsTool(name, "shears") && mob.Carried is { } inside && !player.Sneaking)
         {
             Swallow(mob, null);
             DropAt(inside);

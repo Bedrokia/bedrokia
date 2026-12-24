@@ -214,6 +214,7 @@ public class ItemUseTests
     public void An_axe_strips_logs()
     {
         var (server, player) = Arena();
+        server.Config.SpawnProtection = 0;
         server.World.SetBlock(4, Floor, 4, Blocks.Get("oak_log", ("pillar_axis", "x")));
         Hold(player, "iron_axe");
         var used = (bool)typeof(BedrockConnection).GetMethod("UseSpecialItemOn", BindingFlags.NonPublic | BindingFlags.Instance)!
@@ -223,6 +224,51 @@ public class ItemUseTests
         Assert.Equal("minecraft:stripped_oak_log", stripped.Name);
         Assert.Equal("x", stripped.States["pillar_axis"]);
         Assert.Equal(1, Durability.Damage(player.Inventory.Held));
+    }
+
+    [Theory]
+    [InlineData("iron_shovel", "grass_block", 1, false, "grass_path")]
+    [InlineData("iron_shovel", "dirt", 1, false, "grass_path")]
+    [InlineData("iron_shovel", "podzol", 1, false, "grass_path")]
+    [InlineData("iron_shovel", "stone", 1, false, null)]
+    [InlineData("iron_shovel", "dirt", 0, false, null)]
+    [InlineData("iron_shovel", "dirt", 1, true, null)]
+    [InlineData("iron_hoe", "grass_path", 1, false, "farmland")]
+    [InlineData("iron_hoe", "podzol", 1, false, null)]
+    [InlineData("iron_hoe", "coarse_dirt", 1, false, "dirt")]
+    [InlineData("iron_hoe", "dirt_with_roots", 0, true, "dirt")]
+    [InlineData("blaze_rod", "dirt", 1, false, "farmland")] // a custom hoe whose name does not say so
+    [InlineData("breeze_rod", "dirt", 1, false, "grass_path")] // a paxel
+    [InlineData("breeze_rod", "oak_log", 1, false, "stripped_oak_log")]
+    public void Hoes_and_shovels_work_the_ground(string tool, string ground, int face, bool covered, string? expected)
+    {
+        DropRules.RegisterTool("minecraft:blaze_rod", "hoe", 4, 9);
+        DropRules.RegisterTool("minecraft:breeze_rod", "pickaxe axe shovel", 4, 9);
+        var (server, player) = Arena();
+        server.Config.SpawnProtection = 0;
+        server.World.SetBlock(4, Floor, 4, Blocks.ByName(ground)!);
+        if (covered)
+            server.World.SetBlock(4, Floor + 1, 4, Blocks.Stone);
+        Hold(player, tool);
+        var used = (bool)typeof(BedrockConnection).GetMethod("UseItemOn", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .Invoke(player, [player.Inventory.Held!, server.World.GetBlock(4, Floor, 4)!, 4, Floor, 4, face])!;
+        Assert.Equal(expected is not null, used);
+        Assert.Equal("minecraft:" + (expected ?? ground), server.World.GetBlock(4, Floor, 4)!.Name);
+        if (tool.StartsWith("iron"))
+            Assert.Equal(used ? 1 : 0, Durability.Damage(player.Inventory.Held));
+    }
+
+    [Fact]
+    public void The_ground_at_the_protected_spawn_stays()
+    {
+        var (server, player) = Arena();
+        server.Config.SpawnProtection = 100_000;
+        server.World.SetBlock(4, Floor, 4, Blocks.ByName("dirt")!);
+        Hold(player, "iron_hoe");
+        typeof(BedrockConnection).GetMethod("UseItemOn", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .Invoke(player, [player.Inventory.Held!, server.World.GetBlock(4, Floor, 4)!, 4, Floor, 4, 1]);
+        Assert.Equal("minecraft:dirt", server.World.GetBlock(4, Floor, 4)!.Name);
+        Assert.Equal(0, Durability.Damage(player.Inventory.Held));
     }
 
     [Fact]

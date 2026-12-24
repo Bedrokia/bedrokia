@@ -58,7 +58,7 @@ public sealed partial class BedrockConnection
         var there = World.GetBlock(px, py, pz);
         var below = World.GetBlock(px, py - 1, pz);
         var ground = below is null ? "" : below.Name.Replace("minecraft:", "");
-        if (item == "honeycomb" || item.EndsWith("_axe"))
+        if (item == "honeycomb" || DropRules.IsTool(item, "axe"))
             return !SpawnProtected(x, z) && TreatCopper(name, wax: item == "honeycomb", x, y, z);
         switch (item)
         {

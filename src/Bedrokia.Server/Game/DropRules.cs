@@ -94,13 +94,13 @@ public static class DropRules
         var name = block.Name["minecraft:".Length..];
 
         // Shears collect leaves and plants themselves.
-        if (tool?.Type.Name == "minecraft:shears" && (name.EndsWith("_leaves") || ShearedPlants.Contains(name)))
+        if (IsTool(tool?.Type.Name, "shears") && (name.EndsWith("_leaves") || ShearedPlants.Contains(name)))
         {
             Add(drops, name is "tall_grass" ? "short_grass" : name is "large_fern" ? "fern" : name, name is "tall_grass" or "large_fern" ? 2 : 1);
             return drops;
         }
 
-        if (name == "web" && ToolKind(tool) == "sword")
+        if (name == "web" && IsTool(tool?.Type.Name, "sword"))
         {
             Add(drops, "string", 1);
             return drops;
@@ -178,7 +178,7 @@ public static class DropRules
             if (rule.Item.Length > 0)
             {
                 var count = random.Next(rule.Min, rule.Max + 1);
-                if (name == "amethyst_cluster" && ToolKind(tool) != "pickaxe")
+                if (name == "amethyst_cluster" && !IsTool(tool?.Type.Name, "pickaxe"))
                     count = 2;
                 // Fortune adds up to one a level, or multiplies.
                 if (fortune > 0 && name is "redstone_ore" or "deepslate_redstone_ore" or "lit_redstone_ore" or "lit_deepslate_redstone_ore")
@@ -295,11 +295,11 @@ public static class DropRules
         if (hardness <= 0)
             return 0;
         var name = block.Name.StartsWith("minecraft:") ? block.Name["minecraft:".Length..] : block.Name;
-        var kind = ToolKind(tool);
-        if (kind == "sword" && name is "bamboo" or "bamboo_sapling")
+        var kinds = ToolKinds(tool?.Type.Name);
+        if (kinds.Contains("sword") && name is "bamboo" or "bamboo_sapling")
             return 0;
         var canHarvest = CanHarvest(name, tool);
-        var speed = kind != "" && canHarvest && Tools.TryGetValue(name, out var tools) && tools.Kinds.Contains(kind) ? ToolSpeed(kind, tool, name) : 1.0;
+        var speed = canHarvest && Tools.TryGetValue(name, out var tools) && kinds.FirstOrDefault(tools.Kinds.Contains) is { } kind ? ToolSpeed(kind, tool, name) : 1.0;
         if (speed > 1 && Enchanting.Level(tool, "efficiency") is var efficiency and > 0)
             speed += efficiency * efficiency + 1;
         var damage = speed / hardness / (canHarvest ? 30.0 : 100.0);
@@ -312,24 +312,27 @@ public static class DropRules
 
     internal static bool CanHarvest(string block, ItemStack? tool) =>
         !Tools.TryGetValue(block, out var needed) || needed.Tier < 0
-        || ToolInfo(tool) is var (kind, level) && level >= needed.Tier && needed.Kinds.Contains(kind);
+        || ToolInfo(tool).Level >= needed.Tier && ToolKinds(tool?.Type.Name).Any(needed.Kinds.Contains);
 
-    // Custom tools (plugins): kind (pickaxe, axe, shovel, hoe, sword), harvest level (0 wood .. 3 diamond, 4 netherite) and speed.
-    private static readonly Dictionary<string, (string Kind, int Level, double Speed)> CustomTools = [];
+    // Custom tools (plugins): kinds (pickaxe, axe, shovel, hoe, sword, shears), harvest level (0 wood .. 3 diamond, 4 netherite) and speed.
+    private static readonly Dictionary<string, (string[] Kinds, int Level, double Speed)> CustomTools = [];
 
-    /// <summary>Makes a custom item mine like a vanilla tool: which blocks, which ores it can harvest, how fast.</summary>
-    public static void RegisterTool(string itemName, string kind, int level, double speed) => CustomTools[itemName] = (kind, level, speed);
+    /// <summary>Makes a custom item work like a vanilla tool: which blocks, which ores it can harvest, how fast.</summary>
+    /// <param name="kind">One kind, or several separated by spaces: "pickaxe axe shovel".</param>
+    public static void RegisterTool(string itemName, string kind, int level, double speed) => CustomTools[itemName] = (kind.Split(' '), level, speed);
+
+    /// <summary>Whether an item ("diamond_axe" or "minecraft:diamond_axe", custom or not) works as that kind of tool.</summary>
+    public static bool IsTool(string? itemName, string kind) => ToolKinds(itemName).Contains(kind);
 
     /// <summary>
     /// What a held item is as a tool: kind (pickaxe, axe, shovel, hoe, sword, shears, or "" for none) and harvest level
-    /// (0 wood/gold, 1 stone, 2 iron, 3 diamond, 4 netherite, -1 for none). Custom tools from <see cref="RegisterTool"/>.
+    /// (0 wood/gold, 1 stone, 2 iron, 3 diamond, 4 netherite, -1 for none). Custom tools from <see cref="RegisterTool"/>: their first kind.
     /// </summary>
     public static (string Kind, int Level) ToolInfo(ItemStack? tool)
     {
         if (tool is not null && CustomTools.TryGetValue(tool.Type.Name, out var custom))
-            return (custom.Kind, custom.Level);
-        var kind = ToolKind(tool);
-        if (kind == "")
+            return (custom.Kinds[0], custom.Level);
+        if (ToolKinds(tool?.Type.Name) is not [var kind, ..])
             return ("", -1);
         return (kind, tool!.Type.Name.Split(':')[1].Split('_')[0] switch
         {
@@ -342,20 +345,28 @@ public static class DropRules
         });
     }
 
-    private static string ToolKind(ItemStack? tool)
+    private static readonly string[][] VanillaKinds = [["pickaxe"], ["axe"], ["shovel"], ["hoe"], ["sword"], ["shears"]];
+
+    private static string[] ToolKinds(string? name)
     {
-        var name = tool?.Type.Name ?? "";
+        if (name is null)
+            return [];
+        if (!name.Contains(':'))
+            name = "minecraft:" + name;
         if (CustomTools.TryGetValue(name, out var custom))
-            return custom.Kind;
-        foreach (var kind in new[] { "pickaxe", "axe", "shovel", "hoe", "sword" })
-            if (name.EndsWith("_" + kind))
-                return kind;
-        return name == "minecraft:shears" ? "shears" : "";
+            return custom.Kinds;
+        if (name == "minecraft:shears")
+            return VanillaKinds[^1];
+        foreach (var kinds in VanillaKinds)
+            if (name.EndsWith("_" + kinds[0]))
+                return kinds;
+        return [];
     }
 
     private static double ToolSpeed(string kind, ItemStack? tool, string block) =>
-        tool is not null && CustomTools.TryGetValue(tool.Type.Name, out var custom) ? custom.Speed
-        : kind is "sword" or "shears" ? block == "web" || kind == "shears" && block.Contains("leaves") ? 15 : kind == "shears" && block.Contains("wool") ? 5 : 1.5
+        kind is "sword" or "shears" && (block == "web" || kind == "shears" && block.Contains("leaves")) ? 15
+        : tool is not null && CustomTools.TryGetValue(tool.Type.Name, out var custom) ? custom.Speed
+        : kind is "sword" or "shears" ? kind == "shears" && block.Contains("wool") ? 5 : 1.5
         : tool?.Type.Name.Split(':')[1].Split('_')[0] switch
     {
         "wooden" => 2,

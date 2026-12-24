@@ -1468,7 +1468,7 @@ public sealed partial class BedrockConnection
                     contents[slot] = null;
                 }
         }
-        if (current!.Name == "minecraft:trip_wire" && Inventory.Held?.Type.Name == "minecraft:shears")
+        if (current!.Name == "minecraft:trip_wire" && DropRules.IsTool(Inventory.Held?.Type.Name, "shears"))
             world.SetBlock(x, y, z, With(current, "disarmed_bit", (byte)1)); // cut with shears: the hooks do not go off
         world.SetBlock(x, y, z, Blocks.Air);
         _server.LeafSupportChanged(world, x, y, z, current!, Blocks.Air);
@@ -1505,7 +1505,7 @@ public sealed partial class BedrockConnection
         }
         // Tools wear out on blocks that are not broken instantly (swords twice as fast).
         if (DropRules.HardnessOf(current) > 0)
-            WearHeld(Inventory.Held?.Type.Name.EndsWith("_sword") == true ? 2 : 1);
+            WearHeld(DropRules.IsTool(Inventory.Held?.Type.Name, "sword") ? 2 : 1);
         if (breakEvent.Xp > 0)
             _server.DropExperience(breakEvent.Xp, x + 0.5, y + 0.5, z + 0.5, World);
         foreach (var drop in breakEvent.Drops)

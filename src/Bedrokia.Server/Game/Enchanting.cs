@@ -25,12 +25,12 @@ public static class Enchanting
     private const int Common = 10, Uncommon = 5, Rare = 2, VeryRare = 1;
 
     private static bool Armour(string n) => n.EndsWith("_helmet") || n.EndsWith("_chestplate") || n.EndsWith("_leggings") || n.EndsWith("_boots") || n == "turtle_helmet";
-    private static bool Sword(string n) => n.EndsWith("_sword");
+    private static bool Sword(string n) => DropRules.IsTool(n, "sword");
     private static bool Spear(string n) => n.EndsWith("_spear");
     private static bool Melee(string n) => Sword(n) || Spear(n);
-    private static bool Axe(string n) => n.EndsWith("_axe");
-    private static bool Digger(string n) => n.EndsWith("_pickaxe") || n.EndsWith("_shovel") || Axe(n) || n.EndsWith("_hoe");
-    private static bool Durable(string n) => Armour(n) || Sword(n) || Digger(n) || Spear(n) || n is "mace" or "bow" or "crossbow" or "trident" or "shears" or "fishing_rod" or "flint_and_steel" or "shield" or "elytra";
+    private static bool Axe(string n) => DropRules.IsTool(n, "axe");
+    private static bool Digger(string n) => DropRules.IsTool(n, "pickaxe") || DropRules.IsTool(n, "shovel") || Axe(n) || DropRules.IsTool(n, "hoe");
+    private static bool Durable(string n) => Armour(n) || Sword(n) || Digger(n) || Spear(n) || DropRules.IsTool(n, "shears") || n is "mace" or "bow" or "crossbow" or "trident" or "fishing_rod" or "flint_and_steel" or "shield" or "elytra";
 
     public static readonly Enchantment[] All =
     [
