@@ -175,6 +175,24 @@ public class CustomContentTests
         Assert.Contains(states, s => (bool)s["custom:lit"] == true);
     }
 
+    /// <summary>Without them the client shows "item.black_wool_slab.name" and no texture.</summary>
+    [Fact]
+    public void Data_driven_vanilla_blocks_are_described_with_the_ids_of_the_item_list()
+    {
+        var vanilla = CustomBlockRegistry.GetDefinitions().Where(d => d.Name.StartsWith("minecraft:")).ToList();
+        Assert.Equal(125, vanilla.Count);
+        var data = Items.Resource("vanilla_block_definitions.nbt");
+        Assert.Equal(data, Nbt.Write(Nbt.ReadAll(data, network: true)[0], network: true)); // what the client gets is what BDS sends
+        Assert.Contains(vanilla, d => d.Name == "minecraft:light_gray_wool_stairs");
+        Assert.All(vanilla, d =>
+        {
+            var id = (int)((OrderedDictionary<string, object>)d.Nbt["vanilla_block_data"])["block_id"];
+            Assert.NotNull(Blocks.ByName(d.Name));
+            var item = (int)Items.ByName(d.Name)!.RuntimeId;
+            Assert.True(item == 255 - id || item > 0, d.Name); // two plants have an item id of their own
+        });
+    }
+
     [Fact]
     public void Custom_block_nbt_generation_contains_correct_structure()
     {

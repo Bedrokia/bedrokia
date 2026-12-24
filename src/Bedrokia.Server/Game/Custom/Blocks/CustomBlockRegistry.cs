@@ -18,12 +18,17 @@ public static class CustomBlockRegistry
 {
     private static int _nextRuntimeId = 10000;
     private static readonly Dictionary<string, CustomBlock> ByIdentifier = [];
-    private static readonly List<Packets.CustomBlockDefinition> Definitions = [];
+    // The vanilla blocks the client does not know by itself since 1.26.50 (wool stairs, calcite slabs...): the server
+    // describes them in StartGame like custom blocks, as Bedrock Dedicated Server does. Without: no name, no texture.
+    private static readonly List<Packets.CustomBlockDefinition> Definitions =
+        [.. Nbt.ReadAll(Bedrokia.Server.Game.Items.Resource("vanilla_block_definitions.nbt"), network: true)[0]
+            .Select(b => new Packets.CustomBlockDefinition(b.Key, (OrderedDictionary<string, object>)b.Value))];
 
     public static int Count => ByIdentifier.Count;
 
     public static IReadOnlyCollection<CustomBlock> All => ByIdentifier.Values;
 
+    /// <summary>Every block described in StartGame: the vanilla ones above, then the custom ones.</summary>
     public static IReadOnlyList<Packets.CustomBlockDefinition> GetDefinitions() => Definitions;
 
     public static void Register(CustomBlock block)
