@@ -103,7 +103,7 @@ public static class BedrockWorldImport
         return columns.Count;
     }
 
-    private static void SubChunk(Chunk chunk, sbyte keyY, byte[] data, HashSet<string> unknown)
+    internal static void SubChunk(Chunk chunk, sbyte keyY, byte[] data, HashSet<string> unknown)
     {
         var reader = new BedrockReader(data);
         var version = reader.Byte();
@@ -132,7 +132,9 @@ public static class BedrockWorldImport
     {
         var bits = reader.Byte() >> 1;
         var indices = bits == 0 ? null : Unpack(ref reader, bits);
-        var count = BinaryPrimitives.ReadInt32LittleEndian(reader.Bytes(4));
+        // A section of one block: PocketMine-MP leaves its palette count out, the block comes at once.
+        var single = reader;
+        var count = bits == 0 && single.Byte() == Nbt.Compound ? 1 : BinaryPrimitives.ReadInt32LittleEndian(reader.Bytes(4));
         var palette = new BlockType[count];
         for (var i = 0; i < count; i++)
         {
