@@ -23,7 +23,8 @@ public class SulfurCubeTests
 
     private static (BedrokiaServer Server, BedrockConnection Player) Arena()
     {
-        var server = new BedrokiaServer(new ServerConfig { WorldsDirectory = TestWorlds.NewDirectory(), Port = 0, OnlineMode = false, SpawnProtection = 0 },
+        var server = new BedrokiaServer(new ServerConfig { WorldsDirectory = TestWorlds.NewDirectory(), Port = 0, OnlineMode = false, SpawnProtection = 0,
+            SpawnAnimals = false, SpawnMonsters = false }, // else a monster of the caves below is counted with the cubes
             new Logger(LogLevel.Error, null));
         server.InitWorldForTesting();
         server.World.Time = 6000;
