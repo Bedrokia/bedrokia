@@ -406,7 +406,7 @@ public static class Packets
             .Bool(false).Bool(false).Bool(false) // locked behaviour pack, locked texture pack, from locked template
             .Bool(false).Bool(false).Bool(false) // MSA gamertags only, from world template, template settings locked
             .Bool(false).Bool(false).Bool(false).Bool(false) // only v1 villagers, persona, custom skins disabled, emote chat muted
-            .String("*") // base game version
+            .String(ProtocolInfo.GameVersion) // base game version: with "*" the client leaves out the blocks added since 1.26.50
             .Int32(0).Int32(0) // limited world width, depth
             .Bool(false) // new nether
             .String("").String("") // education shared resource URI
