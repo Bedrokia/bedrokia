@@ -80,6 +80,40 @@ public class MachineTests
     }
 
     [Fact]
+    public void An_armor_stand_is_placed_dressed_undressed_and_broken()
+    {
+        var (server, player) = Arena();
+        player.Inventory.Main[player.Inventory.SelectedSlot] = ItemStack.Of("armor_stand", 2);
+        Assert.True((bool)typeof(BedrockConnection).GetMethod("UseItemOn", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .Invoke(player, [player.Inventory.Held!, server.World.GetBlock(8, Floor - 1, 5)!, 8, Floor - 1, 5, 1])!);
+        Assert.Equal(1, player.Inventory.Held!.Count);
+        var stands = (List<Bedrokia.Server.Entities.ArmorStand>)typeof(Bedrokia.Server.Entities.DecorationManager).GetField("_stands", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(server.Decorations)!;
+        var stand = Assert.Single(stands);
+        Assert.Equal((8.5, (double)Floor, 5.5), (stand.X, stand.Y, stand.Z));
+        for (var i = 0; i < 40; i++) server.Decorations.Tick(i);
+        Assert.Equal(Floor, stand.Y);
+
+        void Hold(string? item) => player.Inventory.Main[player.Inventory.SelectedSlot] = item is null ? null : ItemStack.Of(item);
+        void OnStand(int action)
+        {
+            var reader = new Bedrokia.Protocol.BedrockReader(new Bedrokia.Protocol.BedrockWriter().VarUInt64((ulong)stand.EntityId).VarInt32(action).ToArray());
+            player.OnUseItemOnEntity(ref reader);
+        }
+        Hold("diamond_helmet");
+        OnStand(0);
+        Assert.Equal("minecraft:diamond_helmet", stand.Items[0]?.Type.Name);
+        Assert.Null(player.Inventory.Held);
+        OnStand(0); // empty hand: undressed
+        Assert.Null(stand.Items[0]);
+        Assert.Contains(Enumerable.Range(0, 36), i => player.Inventory.Main[i]?.Type.Name == "minecraft:diamond_helmet");
+        OnStand(1);
+        Assert.Single(stands);
+        OnStand(1); // a second quick hit breaks it
+        Assert.Empty(stands);
+        Assert.Contains(server.World.DroppedItems.All, d => d.Stack.Type.Name == "minecraft:armor_stand");
+    }
+
+    [Fact]
     public void A_campfire_cooks()
     {
         var (server, player) = Arena();
