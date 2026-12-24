@@ -14,6 +14,7 @@ Code from PocketMine-MP, PowerNukkitX (LGPL) and Bedrock Dedicated Server (propr
 | [gophertunnel](https://github.com/Sandertv/gophertunnel) | Bedrock protocol: packet layouts, login, NetherNet | MIT | Copyright (c) 2019 Sandertv |
 | [Geyser](https://github.com/GeyserMC/Geyser) | NBT and synced properties as Bedrock clients read them: spawners, vaults, trades, bundles, statues, copper golem, shelves | MIT | Copyright (c) 2019-2026 GeyserMC. http://geysermc.org |
 | [CloudburstMC/Data](https://github.com/CloudburstMC/Data) | Identifiers of three entities of 1.26.70 (`Entities/ActorIdentifiers.cs`) | Apache License 2.0 | See the LICENSE file of the repository |
+| [CloudburstMC/Protocol](https://github.com/CloudburstMC/Protocol) | Numbers of the entity flags and metadata keys of 1.26.70 (`Network/BedrockConnection.Spears.cs`, hidden armour) | Apache License 2.0 | See the LICENSE file of the repository |
 | [Glowstone](https://github.com/GlowstoneMC/Glowstone) | World generation: biome layers, terrain density | MIT | Glowstone Copyright (C) 2015-2022 The Glowstone Project. Glowstone Copyright (C) 2011-2014 Tad Hardesty. Lightstone Copyright (C) 2010-2011 Graham Edgecombe. |
 | [minecraft-data (PrismarineJS)](https://github.com/PrismarineJS/minecraft-data) | Biome data, block properties, collision shapes and light | MIT | See the LICENSE file of the repository |
 | [Cuberite](https://github.com/cuberite/cuberite) | Generation details | Apache License 2.0 | The Cuberite Team |
