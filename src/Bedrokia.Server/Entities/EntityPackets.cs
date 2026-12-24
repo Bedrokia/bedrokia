@@ -70,7 +70,7 @@ internal static class EntityPackets
         {
             w.VarUInt32((uint)links.Count);
             foreach (var l in links)
-                w.VarInt64(l.VehicleId).VarInt64(l.RiderId).Byte(l.Type).Bool(l.Immediate).Bool(l.RiderInitiated);
+                w.VarInt64(l.VehicleId).VarInt64(l.RiderId).Byte(l.Type).Bool(l.Immediate).Bool(l.RiderInitiated).Float32(0); // angular velocity of the vehicle
         }
         else
         {

@@ -489,6 +489,7 @@ public static class Packets
             .Byte(linkType)
             .Bool(immediate)
             .Bool(riderInitiated)
+            .Float32(0) // angular velocity of the vehicle
             .ToArray();
 
     /// <summary>
