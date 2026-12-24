@@ -47,6 +47,10 @@ public static class CustomBlockRegistry
         foreach (var state in states)
             Bedrokia.Server.Game.Blocks.RegisterCustom(block.Identifier, state);
 
+        // The same time as the client: its hardness, and the tools its tags name.
+        DropRules.RegisterBlock(block.Identifier, (block.Components.GetValueOrDefault(BlockComponentIds.DestructibleByMining) as DestructibleByMiningBlockComponent)?.SecondsToDestroy ?? 1.5f,
+            [.. block.Tags.Select(CustomBlock.BareTag).Where(t => t.StartsWith("minecraft:is_") && t.EndsWith("_item_destructible")).Select(t => t["minecraft:is_".Length..^"_item_destructible".Length])]);
+
         var displayName = block.Components.TryGetValue(BlockComponentIds.DisplayName, out var comp)
                           && comp is DisplayNameBlockComponent nameComp
             ? nameComp.Value

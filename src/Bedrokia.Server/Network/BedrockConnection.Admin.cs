@@ -76,15 +76,23 @@ public sealed partial class BedrockConnection
     internal byte[] AddPlayerPacket()
     {
         _equipmentShown = false; // whoever gets this player now also needs its armour and held item (next tick)
-        return PlayerPackets.AddPlayer(Info!, Position.X, Position.Y, Position.Z, Pitch, Yaw, (int)GameMode, _nameTagVisible, NameTag, ActionFlags, ArmourHidden);
+        return PlayerPackets.AddPlayer(Info!, Position.X, Position.Y, Position.Z, Pitch, Yaw, (int)GameMode, _nameTagVisible, NameTag, ActionFlags, ArmourHidden, _crawling);
+    }
+
+    /// <summary>The player again, for the others in its world: the list they have it in is not sent again, so its skin is.</summary>
+    internal void ShowToOthers()
+    {
+        _server.BroadcastInExcept(World, this, AddPlayerPacket());
+        _server.BroadcastInExcept(World, this, PlayerPackets.PlayerSkin(Info!));
     }
 
     // What the others see of this player: name, riding seat and actions (sneaking, sprinting, swimming, gliding).
-    internal byte[] DataPacket() => PlayerPackets.SetPlayerData(EntityId, NameTag, _nameTagVisible, _seatY, ActionFlags, Math.Max(0, _air), _breathing, ArmourHidden);
+    internal byte[] DataPacket() => PlayerPackets.SetPlayerData(EntityId, NameTag, _nameTagVisible, _seatY, ActionFlags, Math.Max(0, _air), _breathing, ArmourHidden, _crawling);
 
     private float? _seatY;
     private bool _sprinting, _swimming, _gliding;
     private long _shownActionFlags;
+    private bool _shownCrawling;
 
     // Entity flags (gophertunnel EntityDataFlag): on fire 0, sneaking 1, sprinting 3, using an item 4 (a lowered spear), gliding 32, swimming 57.
     private long ActionFlags => (FireTicks > 0 ? 1L : 0) | (Sneaking ? 1L << 1 : 0) | (_sprinting ? 1L << 3 : 0) | (_spearSince is not null ? 1L << 4 : 0) | (_gliding ? 1L << 32 : 0) | (_swimming ? 1L << 57 : 0);
@@ -116,10 +124,10 @@ public sealed partial class BedrockConnection
 
     private void SyncActionFlags()
     {
-        if (ActionFlags == _shownActionFlags)
+        if (ActionFlags == _shownActionFlags && _crawling == _shownCrawling)
             return;
         var tellSelf = ((ActionFlags ^ _shownActionFlags) & (1L << 32 | 1L)) != 0;
-        _shownActionFlags = ActionFlags;
+        (_shownActionFlags, _shownCrawling) = (ActionFlags, _crawling);
         _server.BroadcastInExcept(World, this, DataPacket());
         if (tellSelf)
             Send(DataPacket()); // the flames; and as PocketMine: the glider is told too, or its client keeps flying on its own
@@ -131,6 +139,8 @@ public sealed partial class BedrockConnection
 
     private void StartGliding()
     {
+        if (!_gliding)
+            _glideTicks = 0;
         _gliding = CanGlide();
         if (!_gliding)
             Send(DataPacket()); // refused: the client stops gliding
@@ -156,6 +166,8 @@ public sealed partial class BedrockConnection
         nbt["Damage"] = Math.Min(Game.Durability.Damage(elytra) + 1, Game.Durability.Max(elytra) - 1);
         var worn = new Game.ItemStack(elytra.Type, elytra.Count, elytra.Meta, elytra.BlockRuntimeId, nbt);
         Inventory.Armour[1] = worn;
+        if (ReferenceEquals(_shownEquipment[2], elytra))
+            _shownEquipment[2] = worn; // only the wear changed: put on again for the others, its wings would start over every second
         Send(InventoryPackets.InventorySlot(InventoryPackets.WindowArmour, 1, worn));
     }
 
@@ -190,7 +202,7 @@ public sealed partial class BedrockConnection
             if (value)
                 _server.BroadcastInExcept(World, this, Packets.RemoveActor(EntityId));
             else
-                _server.BroadcastInExcept(World, this, AddPlayerPacket());
+                ShowToOthers();
         }
     }
 

@@ -582,7 +582,7 @@ public sealed partial class BedrockConnection
         // Others still see the corpse: re-add the player.
         _server.BroadcastInExcept(World, this, Packets.RemoveActor(EntityId));
         if (Info is not null && !Vanished)
-            _server.BroadcastInExcept(World, this, AddPlayerPacket());
+            ShowToOthers();
     }
 
     /// <summary>Called every tick by the server.</summary>
@@ -985,6 +985,8 @@ public sealed partial class BedrockConnection
         var action = reader.VarInt32();
         if (action == 0 && ScreenOpening)
             return;
+        if (action == 1 && !Dead) // whatever is hit: a mob, a player, a boat, an armor stand...
+            _server.BroadcastInExcept(World, this, EntityPackets.Swing(EntityId));
         if (_server.Vehicles.Find(target) is { } vehicle && vehicle.World == World)
         {
             // A chest boat is boarded; sneaking, or when someone is in it, it is opened.
@@ -1065,10 +1067,7 @@ public sealed partial class BedrockConnection
             damage = Math.Max(0f, damage - 4f * (weak.Amplifier + 1));
         AddExhaustion(0.1f);
         if (!charge)
-        {
-            _server.BroadcastInExcept(World, this, EntityPackets.Swing(EntityId));
             Lunge();
-        }
         if (_server.CustomEntities.Find(target) is { } customEnt)
         {
             var dx = customEnt.X - Position.X;

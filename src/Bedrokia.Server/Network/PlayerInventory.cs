@@ -87,9 +87,17 @@ public sealed class PlayerInventory
     public ItemStack? Held => Main[SelectedSlot];
 
     /// <summary>InventoryContent packets for a full resync.</summary>
-    public IEnumerable<byte[]> ContentPackets()
+    /// <param name="newIds">False when the client already knows the stack ids of what is worn: the pieces are not cleared first.</param>
+    public IEnumerable<byte[]> ContentPackets(bool newIds = true)
     {
         yield return InventoryPackets.InventoryContent(InventoryPackets.WindowInventory, Main);
+        // The client ignores a new stack id on an identical item in the armour and offhand slots: it kept the ids from
+        // before a reload, and every request to take a piece off was refused. Empty slots first make it read them again.
+        if (newIds)
+        {
+            yield return InventoryPackets.InventoryContent(InventoryPackets.WindowArmour, new Inventory(Armour.Size));
+            yield return InventoryPackets.InventoryContent(InventoryPackets.WindowOffhand, new Inventory(Offhand.Size));
+        }
         yield return InventoryPackets.InventoryContent(InventoryPackets.WindowArmour, Armour);
         yield return InventoryPackets.InventoryContent(InventoryPackets.WindowOffhand, Offhand);
         yield return InventoryPackets.InventoryContent(InventoryPackets.WindowUi, Ui);

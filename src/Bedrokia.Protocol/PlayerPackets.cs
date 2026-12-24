@@ -47,7 +47,7 @@ public static class PlayerPackets
     /// <param name="actionFlags">Sneaking, sprinting, swimming, gliding...: what the others see the player do.</param>
     /// <param name="hideArmour">Hide armour flag (132). Flags from 128 are in a third long, key 139 (CloudburstMC Protocol, Bedrock_v975 and v2259).</param>
     public static BedrockWriter PlayerMetadata(this BedrockWriter w, string name, bool showName = true, float? seatY = null, long actionFlags = 0,
-        int air = 300, bool breathing = true, bool hideArmour = false)
+        int air = 300, bool breathing = true, bool hideArmour = false, bool crawling = false)
     {
         const int typeInt16 = 1, typeFloat = 3, typeString = 4, typeInt64 = 7, typeVec3 = 8;
         const long nameFlags = 1L << 14; // show name (when looked at), not "always show name": it showed through everything
@@ -56,7 +56,7 @@ public static class PlayerPackets
                     | actionFlags;
         void Key(uint key, uint type) => w.VarUInt32(key).VarUInt32(type).Byte((byte)type); // type + legacy type byte
 
-        w.VarUInt32(seatY is null ? 8u : 9u);
+        w.VarUInt32(seatY is null ? 9u : 10u);
         if (seatY is { } seat)
         {
             Key(56, typeVec3); w.Vec3(0, seat, 0); // seat offset
@@ -67,7 +67,8 @@ public static class PlayerPackets
         Key(38, typeFloat); w.Float32(1); // scale
         Key(42, typeInt16); w.Int16(300); // max air supply
         Key(53, typeFloat); w.Float32(0.6f); // width
-        Key(54, typeFloat); w.Float32(1.8f); // height
+        Key(54, typeFloat); w.Float32(crawling || (actionFlags & (1L << 32 | 1L << 57)) != 0 ? 0.6f : 1.8f); // height: lying down when crawling, gliding or swimming
+        Key(92, typeInt64); w.VarInt64(crawling ? 1L << (114 - 64) : 0); // flags from 64: crawling (114), always sent so that it ends
         Key(139, typeInt64); w.VarInt64(hideArmour ? 1L << (132 - 128) : 0); // always sent: 0 shows the armour again
         return w;
     }
@@ -97,9 +98,9 @@ public static class PlayerPackets
 
     /// <summary>SetActorData for an entity's metadata (here: a player, including the receiving client itself).</summary>
     public static byte[] SetPlayerData(long entityId, string name, bool showName = true, float? seatY = null, long actionFlags = 0,
-        int air = 300, bool breathing = true, bool hideArmour = false) => new BedrockWriter().VarUInt32(PacketId.SetActorData)
+        int air = 300, bool breathing = true, bool hideArmour = false, bool crawling = false) => new BedrockWriter().VarUInt32(PacketId.SetActorData)
         .VarUInt64((ulong)entityId)
-        .PlayerMetadata(name, showName, seatY, actionFlags, air, breathing, hideArmour)
+        .PlayerMetadata(name, showName, seatY, actionFlags, air, breathing, hideArmour, crawling)
         .VarUInt32(0).VarUInt32(0) // entity properties
         .VarUInt64(0) // tick
         .ToArray();
@@ -130,7 +131,7 @@ public static class PlayerPackets
         .ToArray();
 
     public static byte[] AddPlayer(PlayerInfo p, float x, float y, float z, float pitch, float yaw, int gameMode, bool showName = true, string? nameTag = null,
-        long actionFlags = 0, bool hideArmour = false) =>
+        long actionFlags = 0, bool hideArmour = false, bool crawling = false) =>
         new BedrockWriter().VarUInt32(PacketId.AddPlayer)
             .Uuid(p.Uuid)
             .String(p.Name)
@@ -141,7 +142,7 @@ public static class PlayerPackets
             .Float32(pitch).Float32(yaw).Float32(yaw)
             .Int16(0).UInt16(0).VarUInt32(0).Bool(false).VarUInt32(0).VarUInt32(0) // held item: air
             .VarInt32(gameMode)
-            .PlayerMetadata(nameTag ?? p.Name, showName, actionFlags: actionFlags, hideArmour: hideArmour)
+            .PlayerMetadata(nameTag ?? p.Name, showName, actionFlags: actionFlags, hideArmour: hideArmour, crawling: crawling)
             .VarUInt32(0).VarUInt32(0) // entity properties (int, float)
             .Int64(p.EntityId).Byte(1).Byte(0).VarUInt32(0) // abilities: member, normal commands, no layers
             .VarUInt32(0) // entity links
@@ -151,8 +152,24 @@ public static class PlayerPackets
             .ToArray();
 
     /// <summary>
+    /// PlayerSkin: shows <paramref name="p"/>'s skin again. The client only takes it for a player of its list, and can lose the
+    /// skin of a player it removed: sent after each AddPlayer that has no PlayerList before it, with a new skin id each time,
+    /// as Dragonfly (MIT) does (session/world.go ViewSkin, session_list.go skinToProtocol).
+    /// </summary>
+    public static byte[] PlayerSkin(PlayerInfo p)
+    {
+        var skin = new BedrockReader(p.Skin);
+        skin.String(); // the previous skin id
+        return new BedrockWriter(p.Skin.Length + 64).VarUInt32(PacketId.PlayerSkin)
+            .Uuid(p.Uuid)
+            .String(Guid.NewGuid().ToString()).Bytes(skin.Bytes(skin.Remaining))
+            .String("").String("") // new and old skin names, unused
+            .ToArray();
+    }
+
+    /// <summary>
     /// Encodes the skin carried in the client data of the Login packet.
-    /// ponytail: persona pieces and their tints are not forwarded (classic rendering of the skin texture).
+    /// ponytail: persona pieces and their tints are not forwarded (the texture and geometry already hold the whole persona).
     /// </summary>
     /// <exception cref="InvalidDataException">Missing or inconsistent skin fields.</exception>
     public static byte[] Skin(JsonElement clientData)
@@ -164,58 +181,103 @@ public static class PlayerPackets
             bool Bool(string name) => clientData.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
             byte[] B64(string name) => Convert.FromBase64String(Str(name));
 
-            var w = new BedrockWriter(32 * 1024);
-            var width = UInt("SkinImageWidth");
-            var height = UInt("SkinImageHeight");
-            var skin = B64("SkinData");
-            Check(width, height, skin);
-
-            w.String(Str("SkinId")).ByteArray(B64("SkinResourcePatch")) // 1.26.60: PlayFab id left the skin
-                .UInt32(width).UInt32(height).ByteArray(skin);
-
             var animations = clientData.TryGetProperty("AnimatedImageData", out var a) && a.ValueKind == JsonValueKind.Array
-                ? a.EnumerateArray().ToList()
+                ? a.EnumerateArray().Select(animation => new SkinAnimation(
+                    new SkinImage(animation.GetProperty("ImageWidth").GetUInt32(), animation.GetProperty("ImageHeight").GetUInt32(),
+                        Convert.FromBase64String(animation.GetProperty("Image").GetString()!)),
+                    animation.GetProperty("Type").GetUInt32(),
+                    animation.GetProperty("Frames").GetSingle(),
+                    animation.TryGetProperty("AnimationExpression", out var e) ? e.GetUInt32() : 0)).ToList()
                 : [];
-            w.VarUInt32((uint)animations.Count);
-            foreach (var animation in animations)
-            {
-                var aw = animation.GetProperty("ImageWidth").GetUInt32();
-                var ah = animation.GetProperty("ImageHeight").GetUInt32();
-                var image = Convert.FromBase64String(animation.GetProperty("Image").GetString()!);
-                Check(aw, ah, image);
-                w.UInt32(aw).UInt32(ah).ByteArray(image)
-                    .VarUInt32(animation.GetProperty("Type").GetUInt32())
-                    .Float32(animation.GetProperty("Frames").GetSingle())
-                    .VarUInt32(animation.TryGetProperty("AnimationExpression", out var e) ? e.GetUInt32() : 0);
-            }
-
-            var capeWidth = UInt("CapeImageWidth");
-            var capeHeight = UInt("CapeImageHeight");
-            var cape = B64("CapeData");
-            Check(capeWidth, capeHeight, cape);
-            w.UInt32(capeWidth).UInt32(capeHeight).ByteArray(cape)
-                .ByteArray(B64("SkinGeometryData"))
-                .ByteArray(B64("SkinGeometryDataEngineVersion"))
-                .ByteArray(B64("SkinAnimationData"))
-                .String(Str("CapeId"))
-                .String(Str("SkinId")) // full id
-                .Byte(Str("ArmSize") == "slim" ? (byte)0 : (byte)1)
-                .Int32BE(SkinColour(Str("SkinColor")))
-                .VarUInt32(0) // persona pieces
-                .VarUInt32(0) // piece tint colours
-                .Bool(Bool("PremiumSkin"))
-                .Bool(false) // persona skin: pieces are not forwarded
-                .Bool(Bool("CapeOnClassicSkin"))
-                .Bool(false) // primary user
-                .Bool(Bool("OverrideSkin"))
-                .String(Bool("TrustedSkin") ? "true" : "false")
-                .String(Str("ProfileHash"));
-            return w.ToArray();
+            return Skin(B64("SkinResourcePatch"), new SkinImage(UInt("SkinImageWidth"), UInt("SkinImageHeight"), B64("SkinData")), animations,
+                new SkinImage(UInt("CapeImageWidth"), UInt("CapeImageHeight"), B64("CapeData")),
+                B64("SkinGeometryData"), B64("SkinGeometryDataEngineVersion"), B64("SkinAnimationData"), Str("CapeId"),
+                Str("SkinId"), // full id
+                Str("ArmSize") == "slim" ? (byte)0 : (byte)1, SkinColour(Str("SkinColor")),
+                Bool("PremiumSkin"), Bool("PersonaSkin"), Bool("CapeOnClassicSkin"), Str("ProfileHash"));
         }
         catch (Exception e) when (e is FormatException or KeyNotFoundException or InvalidOperationException)
         {
             throw new InvalidDataException("Malformed skin data.", e);
         }
+    }
+
+    /// <summary>Reads the skin of a PlayerSkin packet (a player changing skin in game) and encodes it like the one of the login.</summary>
+    /// <exception cref="InvalidDataException">Inconsistent skin fields.</exception>
+    public static byte[] Skin(ref BedrockReader r)
+    {
+        static SkinImage Image(ref BedrockReader r) => new((uint)r.Int32(), (uint)r.Int32(), r.ByteArray().ToArray());
+
+        r.String(); // skin id
+        var patch = r.ByteArray().ToArray();
+        var image = Image(ref r);
+        var animations = new List<SkinAnimation>();
+        for (var left = r.VarUInt32(); left > 0; left--)
+            animations.Add(new SkinAnimation(Image(ref r), r.VarUInt32(), r.Float32(), r.VarUInt32()));
+        var cape = Image(ref r);
+        byte[] geometry = r.ByteArray().ToArray(), engineVersion = r.ByteArray().ToArray(), animationData = r.ByteArray().ToArray();
+        string capeId = r.String(), fullId = r.String();
+        var armSize = r.Byte();
+        var colour = r.Int32BE();
+        for (var left = r.VarUInt32(); left > 0; left--) // persona pieces: id, type, pack, default, product
+        {
+            r.String();
+            r.Bytes(4 + 16 + 1);
+            r.String();
+        }
+        for (var left = r.VarUInt32(); left > 0; left--) // piece tints: type, four colours
+        {
+            r.String();
+            r.Bytes(4 * 4);
+        }
+        bool premium = r.Bool(), persona = r.Bool(), capeOnClassic = r.Bool();
+        r.Bytes(2); // primary user, override
+        r.String(); // trusted
+        return Skin(patch, image, animations, cape, geometry, engineVersion, animationData, capeId, fullId, armSize, colour, premium, persona,
+            capeOnClassic, r.String());
+    }
+
+    private readonly record struct SkinImage(uint Width, uint Height, byte[] Rgba);
+    private readonly record struct SkinAnimation(SkinImage Image, uint Type, float Frames, uint Expression);
+
+    private static byte[] Skin(byte[] patch, SkinImage image, List<SkinAnimation> animations, SkinImage cape, byte[] geometry, byte[] engineVersion,
+        byte[] animationData, string capeId, string fullId, byte armSize, int colour, bool premium, bool persona, bool capeOnClassic, string profileHash)
+    {
+        static void Image(BedrockWriter w, SkinImage i)
+        {
+            Check(i.Width, i.Height, i.Rgba);
+            w.UInt32(i.Width).UInt32(i.Height).ByteArray(i.Rgba);
+        }
+
+        var w = new BedrockWriter(32 * 1024);
+        w.String(Guid.NewGuid().ToString()).ByteArray(patch); // 1.26.60: PlayFab id left the skin
+        Image(w, image);
+        w.VarUInt32((uint)animations.Count);
+        foreach (var animation in animations)
+        {
+            Image(w, animation.Image);
+            w.VarUInt32(animation.Type).Float32(animation.Frames).VarUInt32(animation.Expression);
+        }
+        Image(w, cape);
+        return w.ByteArray(geometry.Length == 0 ? "{}"u8 : geometry)
+            .ByteArray(engineVersion.Length == 0 ? Encoding.UTF8.GetBytes(ProtocolInfo.GameVersion) : engineVersion)
+            .ByteArray(animationData)
+            .String(capeId)
+            .String(fullId)
+            .Byte(armSize)
+            .Int32BE(colour)
+            .VarUInt32(0) // persona pieces
+            .VarUInt32(0) // piece tint colours
+            .Bool(premium)
+            .Bool(persona)
+            .Bool(capeOnClassic)
+            .Bool(false) // primary user
+            // Whatever the player's client says: the others show Steve instead of a skin that is not trusted ("Only allow
+            // trusted skins", on by default) or not an override. Dragonfly (MIT) always sets both too.
+            .Bool(true) // override
+            .String("True") // trusted
+            .String(profileHash)
+            .ToArray();
     }
 
     /// <summary>

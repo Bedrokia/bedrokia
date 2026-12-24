@@ -283,7 +283,13 @@ public static class DropRules
     };
 
     /// <summary>How long a block takes to break (0: at once), Bedrock values.</summary>
-    public static float HardnessOf(BlockType block) => Hardness.GetValueOrDefault(block.Name, 1.5f);
+    public static float HardnessOf(BlockType block) =>
+        CustomBlocks.TryGetValue(block.Name, out var custom) ? custom.Hardness : Hardness.GetValueOrDefault(block.Name, 1.5f);
+
+    // Custom blocks: hardness and the tools that mine them faster. Any tool or none harvests them, as for the client.
+    private static readonly Dictionary<string, (float Hardness, string[] Kinds)> CustomBlocks = [];
+
+    internal static void RegisterBlock(string name, float hardness, string[] kinds) => CustomBlocks[name] = (hardness, kinds);
 
     /// <summary>
     /// Ticks needed to break <paramref name="block"/> with <paramref name="tool"/> (0 = instant).
@@ -291,7 +297,7 @@ public static class DropRules
     /// </summary>
     public static int BreakTicks(BlockType block, ItemStack? tool)
     {
-        var hardness = Hardness.GetValueOrDefault(block.Name, 1.5f);
+        var hardness = HardnessOf(block);
         if (hardness <= 0)
             return 0;
         var name = block.Name.StartsWith("minecraft:") ? block.Name["minecraft:".Length..] : block.Name;
@@ -299,7 +305,8 @@ public static class DropRules
         if (kinds.Contains("sword") && name is "bamboo" or "bamboo_sapling")
             return 0;
         var canHarvest = CanHarvest(name, tool);
-        var speed = canHarvest && Tools.TryGetValue(name, out var tools) && kinds.FirstOrDefault(tools.Kinds.Contains) is { } kind ? ToolSpeed(kind, tool, name) : 1.0;
+        var faster = CustomBlocks.TryGetValue(name, out var custom) ? custom.Kinds : Tools.GetValueOrDefault(name).Kinds ?? [];
+        var speed = canHarvest && kinds.FirstOrDefault(faster.Contains) is { } kind ? ToolSpeed(kind, tool, name) : 1.0;
         if (speed > 1 && Enchanting.Level(tool, "efficiency") is var efficiency and > 0)
             speed += efficiency * efficiency + 1;
         var damage = speed / hardness / (canHarvest ? 30.0 : 100.0);

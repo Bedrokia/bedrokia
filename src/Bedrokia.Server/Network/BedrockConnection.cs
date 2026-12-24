@@ -404,7 +404,7 @@ public sealed partial class BedrockConnection
         if (window != 0xFF)
             Send(InventoryPackets.ContainerClose(window, window == InventoryPackets.WindowCraftingTable
                 ? InventoryPackets.ContainerTypeWorkbench : window == 0 ? type : _windowTypes.GetValueOrDefault(window, type), serverInitiated: false));
-        Send([.. Inventory.ContentPackets()]);
+        Send([.. Inventory.ContentPackets(newIds: false)]);
     }
 
     private void OnEmote(ref BedrockReader reader)
@@ -519,6 +519,8 @@ public sealed partial class BedrockConnection
         OnBlockAction(action, x, (int)y, z, face);
     }
 
+    private long _lastSkinTick = long.MinValue / 2;
+
     private void OnPlayerSkin(ref BedrockReader reader)
     {
         var bytes = reader.Bytes(reader.Remaining).ToArray();
@@ -527,6 +529,22 @@ public sealed partial class BedrockConnection
             var skinEv = new PlayerChangeSkinEvent(this, bytes);
             if (!skinEvs.OnPlayerChangeSkin(skinEv)) return;
         }
+        // One change per second: every other player gets the whole image.
+        if (Info is null || _server.CurrentTick - _lastSkinTick < BedrokiaServer.TicksPerSecond)
+            return;
+        _lastSkinTick = _server.CurrentTick;
+        try
+        {
+            var skin = new BedrockReader(bytes);
+            skin.Bytes(16); // UUID: always the sender's own
+            Info = Info with { Skin = PlayerPackets.Skin(ref skin) };
+        }
+        catch (InvalidDataException e)
+        {
+            _server.Logger.Warn($"{Name}: skin change ignored: {e.Message}");
+            return;
+        }
+        _server.BroadcastExcept(this, PlayerPackets.PlayerSkin(Info));
     }
 
     private void OnRequestAbility(ref BedrockReader reader)
@@ -824,7 +842,8 @@ public sealed partial class BedrockConnection
                 case InputFlagStartCrawling:
                     if (!_crawling)
                     {
-                        if (Server?.Events is not { HasPlayerToggleCrawl: true } crawlEvs || crawlEvs.OnPlayerToggleCrawl(new PlayerToggleCrawlEvent(this, true)))
+                        if (Server?.Events is not { HasPlayerToggleCrawl: true } crawlEvs || crawlEvs.OnPlayerToggleCrawl(new PlayerToggleCrawlEvent(this, true))
+                            || !BackToStanding())
                             _crawling = true;
                     }
                     break;
@@ -842,6 +861,8 @@ public sealed partial class BedrockConnection
                 case InputFlagStartGliding: StartGliding(); break;
                 case InputFlagStopGliding: _gliding = false; break;
             }
+        if (_server.Events.HasPlayerToggleCrawl && !_crawling && RoomToStand(x, y - EyeHeight, z))
+            _stoodAt = (x, y, z);
         if (missedSwing)
         {
             if (Server?.Events is { HasPlayerMissSwing: true } missEvs)
@@ -909,6 +930,34 @@ public sealed partial class BedrockConnection
         }
     }
 
+    // Crawling refused by a plugin: the client crawls by itself where there is no room, so the player goes back to where it
+    // last stood. False when that is far or filled since (a block fell on it): then it has to crawl.
+    private (float X, float Y, float Z)? _stoodAt;
+
+    private bool BackToStanding()
+    {
+        if (_stoodAt is not { } at || Math.Abs(at.X - Position.X) + Math.Abs(at.Y - Position.Y) + Math.Abs(at.Z - Position.Z) > 4
+            || !RoomToStand(at.X, at.Y - EyeHeight, at.Z))
+            return false;
+        _hasPendingMovement = false;
+        Position = at;
+        Send(Packets.MovePlayer(EntityId, at.X, at.Y, at.Z, Pitch, Yaw, Yaw, teleport: true, onGround: true));
+        return true;
+    }
+
+    // Room for a sneaking body (1.5 high): lower than that the client crawls.
+    private bool RoomToStand(float x, float feet, float z)
+    {
+        const double half = 0.29, low = 0.01, high = 1.48;
+        for (var by = (int)Math.Floor(feet + low) - 1; by <= (int)Math.Floor(feet + high); by++) // one lower: fences are 1.5 high
+        for (var bx = (int)Math.Floor(x - half); bx <= (int)Math.Floor(x + half); bx++)
+        for (var bz = (int)Math.Floor(z - half); bz <= (int)Math.Floor(z + half); bz++)
+            foreach (var b in Entities.BlockPhysics.Boxes(World.GetBlock(bx, by, bz)))
+                if (bx + b[0] < x + half && bx + b[3] > x - half && by + b[1] < feet + high && by + b[4] > feet + low && bz + b[2] < z + half && bz + b[5] > z - half)
+                    return false;
+        return true;
+    }
+
     // Dragonfly player.Drop: from 1.4 above the feet, at 0.4 in the look direction, picked up after 2 s.
     private void DropFromHand(ItemStack stack)
     {
@@ -974,6 +1023,7 @@ public sealed partial class BedrockConnection
         {
             case StartBreak or ContinueDestroyBlock:
             {
+                SwingArm();
                 if (_breaking == (x, y, z))
                     return;
                 if (_breaking is { } previous) // holding the button onto the next block: the old cracks go
@@ -1001,6 +1051,7 @@ public sealed partial class BedrockConnection
                 break;
             }
             case PredictDestroyBlock or CreativeDestroyBlock:
+                SwingArm();
                 _breaking = null;
                 _server.BroadcastIn(World, Packets.LevelEvent(LevelEventStopCracking, x, y, z, 0));
                 if (!JustPunched(x, y, z))
@@ -1085,6 +1136,18 @@ public sealed partial class BedrockConnection
             return;
         _server.BroadcastInExcept(World, this, Packets.LevelEvent(LevelEventPunchBlock, at.X, at.Y, at.Z, unchecked((int)block.NetworkId) | _breakFace << 24));
         _server.BroadcastInExcept(World, this, LevelSound("hit", at.X + 0.5f, at.Y + 0.5f, at.Z + 0.5f, unchecked((int)block.NetworkId)));
+        SwingArm();
+    }
+
+    private long _lastSwingAt;
+
+    // The others see the arm, at the pace of a normal swing: one broken block is reported by several actions.
+    private void SwingArm()
+    {
+        var now = Environment.TickCount64;
+        if (now - _lastSwingAt < 200)
+            return;
+        _lastSwingAt = now;
         _server.BroadcastInExcept(World, this, Entities.EntityPackets.Swing(EntityId));
     }
 
@@ -1197,7 +1260,7 @@ public sealed partial class BedrockConnection
             _clickedAt = (System.Buffers.Binary.BinaryPrimitives.ReadSingleLittleEndian(positions[12..]), clickY,
                 System.Buffers.Binary.BinaryPrimitives.ReadSingleLittleEndian(positions[20..]));
             reader.VarUInt32(); // clicked block runtime id
-            reader.Bytes(2); // client prediction, cooldown state
+            var predicted = reader.Bytes(2)[0] == 1; // client prediction, cooldown state
             // PocketMine's "client spam bug" filter: holding right click on a block resends the very same click
             // (same block, face, player and click positions) within 100 ms; acting on it toggled doors twice.
             if (action == clickBlock)
@@ -1209,6 +1272,8 @@ public sealed partial class BedrockConnection
                 positions.CopyTo(_lastClickPositions);
                 if (spam)
                     return;
+                if (predicted) // the client placed or used something, so it moved its own arm
+                    SwingArm();
             }
         }
 
@@ -1231,6 +1296,7 @@ public sealed partial class BedrockConnection
         }
         if (action == breakBlock)
         {
+            SwingArm();
             BreakBlock(bx, by, bz);
             return;
         }

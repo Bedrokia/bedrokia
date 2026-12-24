@@ -15,7 +15,7 @@ namespace Bedrokia.Server.Events;
 
 /// <summary>
 /// Fired when a player toggles crawling state.
-/// If cancelled, the crawl state change is rejected.
+/// If cancelled, a player who starts crawling is put back where it last stood, when there is still room there.
 /// </summary>
 public sealed class PlayerToggleCrawlEvent(BedrockConnection player, bool isCrawling) : CancellableEvent, IPlayerEvent
 {

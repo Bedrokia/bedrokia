@@ -104,6 +104,29 @@ public class CustomArmourTests
         Assert.Equal(handler ? 1 : 0, changes);
     }
 
+    // The client ignores a new stack id on an identical worn item unless the slot was emptied first.
+    [Fact]
+    public void Worn_pieces_loaded_again_are_cleared_before_they_are_sent()
+    {
+        var (_, player, client) = Join();
+        var before = Wear(player);
+        player.Inventory.Offhand[0] = ItemStack.Of("minecraft:shield");
+        PlayerData.Load(player.Inventory.Armour, PlayerData.Save(player.Inventory.Armour)); // as a plugin does when a player joins
+        Assert.NotEqual(before.NetworkId, player.Inventory.Armour[Chest]!.NetworkId);
+        client.Batches.Clear();
+
+        player.SyncInventory();
+
+        var sent = client.Batches.SelectMany(b => b).ToArray().AsSpan();
+        foreach (var (window, items) in new[] { (InventoryPackets.WindowArmour, player.Inventory.Armour), (InventoryPackets.WindowOffhand, player.Inventory.Offhand) })
+        {
+            var empty = sent.IndexOf(InventoryPackets.InventoryContent(window, new Bedrokia.Server.Game.Inventory(items.Size)));
+            Assert.InRange(empty, 0, sent.IndexOf(InventoryPackets.InventoryContent(window, items)) - 1);
+        }
+        Move(player, -1, Armour, Chest, player.Inventory.Armour[Chest]!.NetworkId, Inventory, 9);
+        Assert.Null(player.Inventory.Armour[Chest]);
+    }
+
     [Theory]
     [InlineData("hit")]
     [InlineData("mending")]

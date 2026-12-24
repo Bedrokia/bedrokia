@@ -299,4 +299,41 @@ public class CustomContentTests
         Assert.False(nbt.ContainsKey("rotation"));
         Assert.IsType<byte>(new LightEmissionBlockComponent(15).BuildNbt()["emission"]);
     }
+
+    // The client reads an integer speed (a float one left the tool as slow as a hand) and the block's tags beside its components.
+    [Theory]
+    [InlineData("pickaxe", "stone")]
+    [InlineData("pickaxe", "diamond_ore")]
+    [InlineData("axe", "oak_log")]
+    [InlineData("shovel", "dirt")]
+    [InlineData("shovel", "sand")]
+    [InlineData("hoe", "hay_block")]
+    [InlineData("sword", "web")]
+    [InlineData("shears", "white_wool")]
+    [InlineData("pickaxe axe shovel", "gravel")]
+    public void A_custom_tool_mines_as_its_kind_for_the_client_and_the_server(string kind, string vanilla)
+    {
+        string[] tags = [.. kind.Split(' ').Select(k => $"minecraft:is_{k}_item_destructible")];
+        var item = CustomItemBuilder.Create("tooltest:tool").WithDigger([.. tags.Select(t => new DestroySpeed($"query.any_tag('{t}')", 10))]).Build();
+        var sent = Nbt.ReadAll(Nbt.Write(item.ToNbt(), true), true)[0];
+        var digger = (OrderedDictionary<string, object>)((OrderedDictionary<string, object>)sent["components"])["minecraft:digger"];
+        Assert.All(((NbtList)digger["destroy_speeds"]).Values, s => Assert.Equal(10, Assert.IsType<int>(((OrderedDictionary<string, object>)s)["speed"])));
+
+        DropRules.RegisterTool("minecraft:disc_fragment_5", kind, 3, 10); // stands in for the item: registering one here disturbs the tests running beside
+        var tool = ItemStack.Of("disc_fragment_5")!;
+        var target = Blocks.ByName(vanilla)!;
+        var speed = vanilla == "web" ? 15 : 10;
+        Assert.Equal((int)Math.Ceiling(DropRules.HardnessOf(target) * 30.0 / speed), DropRules.BreakTicks(target, tool));
+        Assert.NotEmpty(DropRules.Drops(target, tool, new Random(1)));
+    }
+
+    [Fact]
+    public void A_custom_block_tells_its_tool_and_takes_its_own_time()
+    {
+        CustomBlockBuilder.Create("tooltest:ore").WithHardness(4).WithTags("tag:minecraft:is_pickaxe_item_destructible").Register();
+        var sent = CustomBlockRegistry.GetDefinitions().Single(d => d.Name == "tooltest:ore").Nbt;
+        Assert.Equal(["minecraft:is_pickaxe_item_destructible"], ((NbtList)sent["blockTags"]).Values);
+        var ore = Blocks.ByName("tooltest:ore")!;
+        Assert.Equal((120, 15, 120), (DropRules.BreakTicks(ore, null), DropRules.BreakTicks(ore, ItemStack.Of("diamond_pickaxe")), DropRules.BreakTicks(ore, ItemStack.Of("diamond_shovel"))));
+    }
 }

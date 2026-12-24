@@ -292,7 +292,7 @@ public sealed class CommandManager(Logger logger)
         w.VarUInt32(0).VarUInt32((uint)visible.Count); // chained subcommands, commands
         for (var c = 0; c < visible.Count; c++)
         {
-            w.String(visible[c].Name).String(visible[c].Description).UInt16(0).String("any")
+            w.String(visible[c].Name).String(Described(visible[c].Description, overloads[c])).UInt16(0).String("any")
                 .UInt32(uint.MaxValue) // aliases are registered as commands of their own
                 .VarUInt32(0) // chained subcommand offsets
                 .VarUInt32((uint)overloads[c].Count);
@@ -307,6 +307,20 @@ public sealed class CommandManager(Logger logger)
             }
         }
         return w.VarUInt32(0).VarUInt32(0).ToArray(); // dynamic enums, constraints
+    }
+
+    // The client shows only the description until a space is typed after the name: the arguments are written in it.
+    private static string Described(string description, List<List<UsageParameter>> overloads)
+    {
+        const int most = 12; // choices shown
+        static string Choices(IReadOnlyList<string> options) => string.Join('|', options.Take(most)) + (options.Count > most ? "|..." : "");
+        var words = overloads.Where(o => o is [{ Options.Count: 1 }, ..]).Select(o => o[0].Options![0]).Distinct().ToList();
+        var arguments = words.Count > 1 ? $"<{Choices(words)}>" : string.Join(' ', overloads[0].Select(p =>
+        {
+            var text = p.Options is { Count: <= most } options ? Choices(options) : p.Name;
+            return p.Optional ? $"[{text}]" : p.Options?.Count == 1 ? text : $"<{text}>";
+        }));
+        return arguments.Length == 0 ? description : $"{description} {arguments}";
     }
 
     /// <summary>A command parameter for the client: name, protocol type, optional, or a fixed list of choices.</summary>

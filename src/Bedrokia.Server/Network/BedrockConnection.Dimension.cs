@@ -86,9 +86,9 @@ public sealed partial class BedrockConnection
         UpdateChunks(ChunkPosition.X, ChunkPosition.Z);
 
         if (!Vanished)
-            _server.BroadcastInExcept(target, this, AddPlayerPacket());
+            ShowToOthers();
         foreach (var other in _server.Players.Where(p => p.IsInGame && p != this && p.World == target && !p.Vanished))
-            Send(other.AddPlayerPacket());
+            Send(other.AddPlayerPacket(), PlayerPackets.PlayerSkin(other.Info!));
         foreach (var item in target.DroppedItems.All)
             Send(InventoryPackets.AddItemActor(item.EntityId, item.Stack, item.X, item.Y + DroppedItems.NetworkOffset, item.Z, item.Vx, item.Vy, item.Vz));
         foreach (var orb in target.ExperienceOrbs.All)

@@ -54,8 +54,6 @@ public sealed class CustomBlock
         foreach (var (_, comp) in Components)
             if (comp.Name != BlockComponentIds.Breathability) // removed from Bedrock
                 compDict[comp.Name] = comp.BuildNbt();
-        foreach (var tag in Tags)
-            compDict[tag.Contains(':') ? tag : "tag:" + tag] = new OrderedDictionary<string, object>();
 
         var nbt = new OrderedDictionary<string, object>
         {
@@ -68,12 +66,18 @@ public sealed class CustomBlock
             },
             ["vanilla_block_data"] = new OrderedDictionary<string, object> { ["block_id"] = runtimeId },
         };
+        // Beside the components, as Bedrock Dedicated Server sends its own blocks (vanilla_block_definitions.nbt).
+        if (Tags.Count > 0)
+            nbt["blockTags"] = new NbtList(Nbt.String, [.. Tags.Select(BareTag)]);
         if (Properties.Count > 0)
             nbt["properties"] = new NbtList(Nbt.Compound, [.. Properties.Select(p => (object)p.BuildNbt())]);
         if (Permutations.Count > 0)
             nbt["permutations"] = new NbtList(Nbt.Compound, [.. Permutations.Select(p => (object)p.BuildNbt())]);
         return nbt;
     }
+
+    /// <summary>A tag without the "tag:" it has in behaviour packs.</summary>
+    internal static string BareTag(string tag) => tag.StartsWith("tag:", StringComparison.Ordinal) ? tag[4..] : tag;
 
     public List<OrderedDictionary<string, object>> GetStateCombinations()
     {

@@ -132,4 +132,18 @@ public class CommandUsageTests
         // Two enums both named "action" crashed the client when it showed the second command.
         Assert.Contains("action2", packet);
     }
+
+    // The client shows no argument before a space is typed: the description carries them.
+    [Theory]
+    [InlineData("<mode:survival|creative> [joueur:player] || <mode:int>", "Aide. <survival|creative> [joueur]")]
+    [InlineData("add <joueur:player> || remove <joueur:player>", "Aide. <add|remove>")]
+    [InlineData("<objet:item>", "Aide. <objet>")]
+    [InlineData("", "Aide.")]
+    public void The_description_sent_to_the_client_names_the_arguments(string usage, string shown)
+    {
+        var manager = new CommandManager(new Logger(LogLevel.Error, null));
+        manager.Register("essai", "Aide.", usage, "", (_, _) => { });
+        var expected = new Bedrokia.Protocol.BedrockWriter().String("essai").String(shown).ToArray();
+        Assert.True(manager.AvailableCommandsPacket(true).AsSpan().IndexOf(expected) >= 0);
+    }
 }
