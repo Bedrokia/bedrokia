@@ -158,6 +158,13 @@ public sealed partial class BedrockConnection
         return true;
     }
 
+    /// <summary>A geyser throws the player up: what it had fallen so far no longer counts.</summary>
+    internal void Launch(double speed)
+    {
+        SetMotion(0, speed, 0);
+        _fallPeak = float.NaN;
+    }
+
     // --- Boots ---
 
     // Frost Walker: water sources around the feet freeze as the player walks to another block, then melt.

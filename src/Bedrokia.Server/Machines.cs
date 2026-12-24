@@ -403,14 +403,18 @@ public sealed partial class BedrokiaServer
         world.Redstone?.TrappedChestViewers(x, y, z, 15); // a jukebox gives power while it plays
         Schedule(record.Info.Seconds * TicksPerSecond, () =>
         {
-            if (_playing.TryGetValue((world, x, y, z), out var due) && due == end)
-                StopRecord(world, x, y, z);
+            if (!_playing.TryGetValue((world, x, y, z), out var due) || due != end)
+                return;
+            var slot = _playlistSlots.GetValueOrDefault((world, x, y, z), -1);
+            StopRecord(world, x, y, z);
+            NextRecord(world, x, y, z, slot);
         });
         return true;
     }
 
     private void StopRecord(World world, int x, int y, int z)
     {
+        _playlistSlots.Remove((world, x, y, z));
         if (!_playing.Remove((world, x, y, z)))
             return;
         BroadcastIn(world, BedrockConnection.LevelSound("record.null", x + 0.5f, y + 0.5f, z + 0.5f, -1));
@@ -421,9 +425,11 @@ public sealed partial class BedrokiaServer
     {
         if (world.GetBlockEntity(x, y, z) is not { Id: "Jukebox" } box || ItemNbt.Read(box.Data.GetValueOrDefault("RecordItem")) is not { } disc)
             return null;
+        var slot = _playlistSlots.GetValueOrDefault((world, x, y, z), -1);
         box.Data.Remove("RecordItem");
         StopRecord(world, x, y, z);
         MachineChanged(world, x, y, z, box);
+        Schedule(1, () => NextRecord(world, x, y, z, slot));
         return disc;
     }
 

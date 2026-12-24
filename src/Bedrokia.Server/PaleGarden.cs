@@ -44,7 +44,11 @@ public sealed partial class BedrokiaServer
         if (CurrentTick % 5 == 0)
             FeelSteps();
         if (CurrentTick % 20 != 0)
+        {
+            TickGeysers();
             return;
+        }
+        _geysers.Clear(); // those erupting come back below
         foreach (var at in _followed.ToArray()) // a copy: they change blocks
         {
             var (world, x, y, z) = at;
@@ -233,7 +237,6 @@ public sealed partial class BedrokiaServer
     }
 
     // --- Potent sulfur (Minecraft wiki): gas over shallow water, geysers over magma or lava ---
-    // ponytail: the geyser shows its state but does not throw anyone up: how hard it pushes is not documented.
 
     private void TickSulfur(World world, int x, int y, int z, BlockType block)
     {
@@ -255,6 +258,8 @@ public sealed partial class BedrokiaServer
             SetBlockAndUpdate(x, y, z, block.WithState("potent_sulfur_state", state), world);
         if (!open)
             return;
+        if (state is "erupting" or "continuous")
+            Erupt(world, x, y, z, depth, state, starts: !Equals(block.States["potent_sulfur_state"], state));
         foreach (var player in _players)
         {
             if (!player.IsInGame || player.Dead || player.World != world || player.GameMode is GameMode.Creative or GameMode.Spectator)

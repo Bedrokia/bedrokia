@@ -62,6 +62,7 @@ public sealed partial class BedrokiaServer
         }
         if (entity.Id is "Furnace" or "BlastFurnace" or "Smoker" or "BrewingStand")
             WatchFurnace(x, y, z, world);
+        PlaylistChanged(world, x, y, z);
         var at = world.ContainerAnchor(x, y, z);
         byte[]? packet = null;
         for (var i = 0; i < _players.Count; i++)
