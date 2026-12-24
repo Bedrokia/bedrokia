@@ -115,7 +115,7 @@ public sealed partial class BedrokiaServer
         _worlds = [.. _worlds, world];
     }
 
-    internal long NextEntityId() => Interlocked.Increment(ref _nextEntityId);
+    public long NextEntityId() => Interlocked.Increment(ref _nextEntityId);
 
     public PlayerList Ops { get; } = new("ops.txt");
     public PlayerList Whitelist { get; } = new("white-list.txt");

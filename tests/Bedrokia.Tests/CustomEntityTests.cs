@@ -295,6 +295,29 @@ public sealed class CustomEntityTests
     }
 
     /// <summary>
+    /// Players see each other's name all the time within 10 blocks, and only then.
+    /// </summary>
+    [Fact]
+    public void PlayerNames_AlwaysShown_WhenNear()
+    {
+        var server = CreateTestServer();
+        BedrockConnection Join(int id, float x)
+        {
+            var p = new BedrockConnection(server, new FakeTransport(), id);
+            p.ChangeDimension(server.World, x, 64, 0);
+            p.IsInGame = true;
+            server.AddPlayer(p);
+            return p;
+        }
+        var (player, near, far) = (Join(100, 0), Join(101, 5), Join(102, 30));
+        for (var i = 0; i < 10; i++) player.SyncNearNames();
+        Assert.Equal([near], player.NameNear);
+        Assert.Contains("51000001", Convert.ToHexString(player.DataPacket(true))); // key 81, a byte: 1
+        Assert.Contains("51000000", Convert.ToHexString(player.DataPacket()));
+        Assert.DoesNotContain(far, player.NameNear);
+    }
+
+    /// <summary>
     /// Verifies mount and rider mechanics including SetActorLink packet and dismount.
     /// </summary>
     [Fact]

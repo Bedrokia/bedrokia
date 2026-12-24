@@ -75,6 +75,7 @@ public sealed partial class BedrockConnection
     /// <summary>AddPlayer for another client: this player as it stands, name tag included.</summary>
     internal byte[] AddPlayerPacket()
     {
+        _nameTicks = 0; // time for plugins to see that nobody is near any more
         _nameNear.Clear(); // sent without "always show name"
         _equipmentShown = false; // whoever gets this player now also needs its armour and held item (next tick)
         return PlayerPackets.AddPlayer(Info!, Position.X, Position.Y, Position.Z, Pitch, Yaw, (int)GameMode, _nameTagVisible, NameTag, ActionFlags, ArmourHidden, _crawling);
@@ -88,7 +89,7 @@ public sealed partial class BedrockConnection
     }
 
     // What the others see of this player: name, riding seat and actions (sneaking, sprinting, swimming, gliding).
-    internal byte[] DataPacket(bool nameAlways = false) => PlayerPackets.SetPlayerData(EntityId, NameTag, _nameTagVisible, _seatY, ActionFlags | (nameAlways && _nameTagVisible ? 1L << 15 : 0), Math.Max(0, _air), _breathing, ArmourHidden, _crawling);
+    internal byte[] DataPacket(bool nameAlways = false) => PlayerPackets.SetPlayerData(EntityId, NameTag, _nameTagVisible && !(nameAlways && NameDrawnByPack), _seatY, ActionFlags | (nameAlways && _nameTagVisible && !NameDrawnByPack ? 1L << 15 : 0), Math.Max(0, _air), _breathing, ArmourHidden, _crawling);
 
     private float? _seatY;
     private bool _sprinting, _swimming, _gliding;
@@ -128,6 +129,15 @@ public sealed partial class BedrockConnection
     private readonly HashSet<BedrockConnection> _nameNear = []; // who sees the name all the time
     private int _nameTicks;
 
+    /// <summary>Sends a packet to this player only, for plugins that show something to some players.</summary>
+    public void SendPacket(byte[] packet) => Send(packet);
+
+    /// <summary>Those near enough to see the name all the time.</summary>
+    public IReadOnlyCollection<BedrockConnection> NameNear => _nameNear;
+
+    /// <summary>A plugin draws the name for <see cref="NameNear"/>: the game's name tag is hidden for them.</summary>
+    public bool NameDrawnByPack { get; set; }
+
     private bool IsNear(BedrockConnection viewer)
     {
         var (a, b) = (viewer.Position, Position);
@@ -143,7 +153,7 @@ public sealed partial class BedrockConnection
                 viewer.Send(_nameNear.Contains(viewer) ? near ??= DataPacket(true) : far ??= DataPacket());
     }
 
-    private void SyncNearNames()
+    internal void SyncNearNames()
     {
         if (++_nameTicks % 10 != 0 || Vanished)
             return;

@@ -49,14 +49,14 @@ public static class PlayerPackets
     public static BedrockWriter PlayerMetadata(this BedrockWriter w, string name, bool showName = true, float? seatY = null, long actionFlags = 0,
         int air = 300, bool breathing = true, bool hideArmour = false, bool crawling = false)
     {
-        const int typeInt16 = 1, typeFloat = 3, typeString = 4, typeInt64 = 7, typeVec3 = 8;
+        const int typeByte = 0, typeInt16 = 1, typeFloat = 3, typeString = 4, typeInt64 = 7, typeVec3 = 8;
         const long nameFlags = 1L << 14; // show name (when looked at), not "always show name": it showed through everything
         var flags = (showName ? nameFlags : 0) | (breathing ? 1L << 35 : 0) | (1L << 48) | (1L << 49) // breathing, collision, gravity
                     | (seatY is null ? 0 : 1L << 2) // riding
                     | actionFlags;
         void Key(uint key, uint type) => w.VarUInt32(key).VarUInt32(type).Byte((byte)type); // type + legacy type byte
 
-        w.VarUInt32(seatY is null ? 9u : 10u);
+        w.VarUInt32(seatY is null ? 10u : 11u);
         if (seatY is { } seat)
         {
             Key(56, typeVec3); w.Vec3(0, seat, 0); // seat offset
@@ -68,6 +68,7 @@ public static class PlayerPackets
         Key(42, typeInt16); w.Int16(300); // max air supply
         Key(53, typeFloat); w.Float32(0.6f); // width
         Key(54, typeFloat); w.Float32(crawling || (actionFlags & (1L << 32 | 1L << 57)) != 0 ? 0.6f : 1.8f); // height: lying down when crawling, gliding or swimming
+        Key(81, typeByte); w.Byte((byte)((flags >> 15) & 1)); // always show name: the flag alone does nothing; always sent so that it ends
         Key(92, typeInt64); w.VarInt64(crawling ? 1L << (114 - 64) : 0); // flags from 64: crawling (114), always sent so that it ends
         Key(139, typeInt64); w.VarInt64(hideArmour ? 1L << (132 - 128) : 0); // always sent: 0 shows the armour again
         return w;
