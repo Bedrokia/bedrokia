@@ -107,6 +107,63 @@ public sealed class WorldTests : IDisposable
     }
 
     [Fact]
+    public void A_snapshot_does_not_see_the_changes_made_after_it()
+    {
+        var chunk = new Chunk(0, 0);
+        chunk.SetBlock(1, 10, 1, Blocks.Stone);
+        chunk.SetBlock(2, 100, 2, Blocks.Glass);
+        chunk.SetBlockEntity(3, 10, 3, new BlockEntity("Chest", 27) { Colour = 5 });
+        chunk.SetWaterlogged(4, 10, 4, true);
+        var before = chunk.Serialize();
+        var snapshot = chunk.Snapshot();
+
+        chunk.SetBlock(1, 10, 1, Blocks.Glass);
+        chunk.SetBlock(1, 11, 1, Blocks.Glass);
+        chunk.SetBlock(5, 200, 5, Blocks.Stone); // a section the snapshot does not have
+        chunk.SetBiome(0, 0, 9);
+        chunk.GetBlockEntity(3, 10, 3)!.Colour = 6;
+        chunk.SetWaterlogged(4, 10, 4, false);
+
+        Assert.Equal(before, snapshot());
+        var now = Chunk.Deserialize(0, 0, chunk.Serialize());
+        Assert.Same(Blocks.Glass, now.GetBlock(1, 10, 1));
+        Assert.Same(Blocks.Glass, now.GetBlock(1, 11, 1));
+        Assert.Same(Blocks.Glass, now.GetBlock(2, 100, 2));
+        Assert.Same(Blocks.Stone, now.GetBlock(5, 200, 5));
+        Assert.Equal(6, now.GetBlockEntity(3, 10, 3)!.Colour);
+        Assert.False(now.IsWaterlogged(4, 10, 4));
+    }
+
+    [Fact]
+    public async Task Blocks_changed_while_a_save_is_written_are_in_the_next_one()
+    {
+        var world = World.OpenOrCreate(_dir, 99);
+        for (var x = 0; x < 8; x++)
+            for (var z = 0; z < 8; z++)
+                await world.GetChunkAsync(x, z);
+        BlockType[] turn = [Blocks.Glass, Blocks.Stone];
+        for (var round = 0; round < 7; round++) // saves that overlap
+        {
+            for (var x = 0; x < 128; x += 5)
+                world.SetBlock(x, 200, x, turn[round % 2]);
+            world.Save(wait: false);
+            world.SetBlock(round, 210, 0, Blocks.Glass);
+        }
+        var chunk = await world.GetChunkAsync(0, 0);
+        Assert.True(chunk.Dirty);
+        world.Save();
+        Assert.False(chunk.Dirty || chunk.Saving);
+
+        var reopened = World.OpenOrCreate(_dir);
+        for (var i = 0; i < 8; i++)
+            await reopened.GetChunkAsync(i, i);
+        for (var x = 0; x < 128; x += 5)
+            Assert.Same(Blocks.Glass, reopened.GetBlock(x, 200, x));
+        for (var round = 0; round < 7; round++)
+            Assert.Same(Blocks.Glass, reopened.GetBlock(round, 210, 0));
+    }
+
+    [Fact]
     public async Task Corrupt_chunk_file_is_set_aside_and_regenerated()
     {
         var world = World.OpenOrCreate(_dir, 5);

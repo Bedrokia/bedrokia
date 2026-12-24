@@ -297,7 +297,6 @@ public sealed class World
 
     private async Task<Chunk> ReadOrGenerateAsync(int x, int z)
     {
-        await _writes; // a chunk dropped after its save must not be read back before its file is written
         var file = ChunkFile(x, z);
         if (File.Exists(file))
         {
@@ -328,8 +327,8 @@ public sealed class World
 
     /// <summary>Writes every modified chunk and level.json. Game thread: snapshots, then writes files.</summary>
     /// <returns>Number of chunks written.</returns>
-    // Disk writes of the saves, one after the other, off the tick: an autosave of hundreds of chunks froze the
-    // game for 200 ms. The chunks are serialized during the tick, so what is written is a consistent copy.
+    // The saves, compressed and written one after the other, off the tick: an autosave of hundreds of chunks froze the
+    // game for more than a second. The chunks are frozen during the tick, so what is written is a consistent copy.
     private Task _writes = Task.CompletedTask;
     private Exception? _writeError;
 
@@ -342,7 +341,7 @@ public sealed class World
     public int Save(bool wait = true)
     {
         var error = Interlocked.Exchange(ref _writeError, null);
-        var files = new List<(string Path, byte[] Data, Chunk? Chunk)>();
+        var files = new List<(string Path, Func<byte[]> Data, Chunk? Chunk)>();
         foreach (var (key, lazy) in _chunks)
         {
             if (!lazy.IsValueCreated || !lazy.Value.IsCompletedSuccessfully)
@@ -351,10 +350,12 @@ public sealed class World
             if (!chunk.Dirty)
                 continue;
             var (cx, cz) = UnpackChunkKey(key);
-            files.Add((ChunkFile(cx, cz), chunk.Serialize(), chunk));
+            files.Add((ChunkFile(cx, cz), chunk.Snapshot(), chunk));
             chunk.Dirty = false;
+            chunk.SaveStarted();
         }
-        files.Add((LevelFile, LevelBytes(), null));
+        var level = LevelBytes();
+        files.Add((LevelFile, () => level, null));
         Write(files);
         if (wait)
         {
@@ -370,12 +371,12 @@ public sealed class World
     /// Writes a file of this world in the background, after the writes already asked for; with
     /// <paramref name="replaceOnly"/>, only if the file exists. Game thread.
     /// </summary>
-    internal void WriteLater(string path, byte[] data, bool replaceOnly = false) => Write([(path, data, null)], replaceOnly);
+    internal void WriteLater(string path, byte[] data, bool replaceOnly = false) => Write([(path, () => data, null)], replaceOnly);
 
     /// <summary>Waits for the background writes.</summary>
     internal void FinishWrites() => _writes.GetAwaiter().GetResult();
 
-    private void Write(List<(string Path, byte[] Data, Chunk? Chunk)> files, bool replaceOnly = false)
+    private void Write(List<(string Path, Func<byte[]> Data, Chunk? Chunk)> files, bool replaceOnly = false)
     {
         var previous = _writes;
         _writes = Task.Run(async () =>
@@ -386,14 +387,15 @@ public sealed class World
                 try
                 {
                     if (!replaceOnly || File.Exists(path))
-                        WriteAtomically(path, data);
+                        WriteAtomically(path, data());
                 }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                catch (Exception e) // whatever it is: the next saves must not stop with this one
                 {
                     if (chunk is not null)
                         chunk.Dirty = true; // written again next time
                     _writeError = e;
                 }
+                chunk?.SaveEnded(); // after Dirty: Unload looks at them in the other order
             }
         });
     }
@@ -406,7 +408,7 @@ public sealed class World
         foreach (var (key, lazy) in _chunks)
         {
             var (cx, cz) = UnpackChunkKey(key);
-            if (keep(cx, cz) || !lazy.IsValueCreated || !lazy.Value.IsCompletedSuccessfully || lazy.Value.Result.Dirty)
+            if (keep(cx, cz) || !lazy.IsValueCreated || !lazy.Value.IsCompletedSuccessfully || lazy.Value.Result.Saving || lazy.Value.Result.Dirty)
                 continue;
             _chunks.TryRemove(key, out _);
         }

@@ -33,6 +33,7 @@ public sealed class Chunk
     private readonly byte[]?[] _subChunkCache = new byte[Sections][];
     private readonly bool?[] _lit = new bool?[Sections]; // null: not looked at since the last change
     private readonly byte[] _biomes = new byte[256];
+    private uint _frozen; // sections a save still reads (one bit each): copied before their next change
     private byte[]? _networkPayload;
     private byte[]? _networkBatch;
     private uint _networkSubChunks;
@@ -51,6 +52,12 @@ public sealed class Chunk
 
     /// <summary>Changed since the last save.</summary>
     public bool Dirty { get; set; }
+
+    // Saves whose file is not written yet: until then the chunk must stay in memory, its file is out of date.
+    private int _saves;
+    internal bool Saving => Volatile.Read(ref _saves) != 0;
+    internal void SaveStarted() => Interlocked.Increment(ref _saves);
+    internal void SaveEnded() => Interlocked.Decrement(ref _saves);
 
     /// <summary>Block entities by packed local block pos.</summary>
     public Dictionary<long, BlockEntity> BlockEntities { get; } = [];
@@ -171,6 +178,9 @@ public sealed class Chunk
                 return;
             section = new ushort[4096];
         }
+        else if ((_frozen & (1u << sectionIdx)) != 0)
+            section = (ushort[])section.Clone();
+        _frozen &= ~(1u << sectionIdx);
         section[Index(x, y, z)] = block.Id;
         _lit[sectionIdx] = null;
         _subChunkCache[sectionIdx] = null;
@@ -386,30 +396,20 @@ public sealed class Chunk
     }
 
     /// <summary>Save format: "NXC1", deflate( biomes[256], sectionMask u32, per section: palette (keys) + u16 indices ).</summary>
-    public byte[] Serialize()
+    public byte[] Serialize() => Snapshot()();
+
+    /// <summary>
+    /// The chunk as it is now, to be encoded by the returned function on any thread, whatever changes meanwhile. Quick: the
+    /// sections are not copied, <see cref="SetBlock"/> copies the ones it changes afterwards.
+    /// </summary>
+    internal Func<byte[]> Snapshot()
     {
-        using var raw = new MemoryStream();
-        using (var w = new BinaryWriter(raw))
+        var sections = (ushort[]?[])_sections.Clone();
+        var biomes = (byte[])_biomes.Clone();
+        _frozen = uint.MaxValue;
+        using var rest = new MemoryStream();
+        using (var w = new BinaryWriter(rest))
         {
-            w.Write(_biomes);
-            uint mask = 0;
-            for (var s = 0; s < Sections; s++)
-                if (!IsEmpty(_sections[s]))
-                    mask |= 1u << s;
-            w.Write(mask);
-            for (var s = 0; s < Sections; s++)
-            {
-                if ((mask & (1u << s)) == 0)
-                    continue;
-                var section = _sections[s]!;
-                var palette = section.Distinct().ToList();
-                w.Write((ushort)palette.Count);
-                foreach (var id in palette)
-                    w.Write(Blocks.ById(id).Key);
-                var lookup = palette.Select((id, i) => (id, i)).ToDictionary(p => p.id, p => (ushort)p.i);
-                foreach (var id in section)
-                    w.Write(lookup[id]);
-            }
             // Block entities (absent from saves of older versions).
             w.Write(BlockEntities.Count);
             foreach (var (packedKey, entity) in BlockEntities)
@@ -424,6 +424,36 @@ public sealed class Chunk
             w.Write(_water?.Count ?? 0);
             foreach (var packed in _water ?? [])
                 w.Write(packed);
+        }
+        var tail = rest.ToArray();
+        return () => Encode(biomes, sections, tail);
+    }
+
+    private static byte[] Encode(byte[] biomes, ushort[]?[] sections, byte[] tail)
+    {
+        using var raw = new MemoryStream();
+        using (var w = new BinaryWriter(raw))
+        {
+            w.Write(biomes);
+            uint mask = 0;
+            for (var s = 0; s < Sections; s++)
+                if (!IsEmpty(sections[s]))
+                    mask |= 1u << s;
+            w.Write(mask);
+            for (var s = 0; s < Sections; s++)
+            {
+                if ((mask & (1u << s)) == 0)
+                    continue;
+                var section = sections[s]!;
+                var palette = section.Distinct().ToList();
+                w.Write((ushort)palette.Count);
+                foreach (var id in palette)
+                    w.Write(Blocks.ById(id).Key);
+                var lookup = palette.Select((id, i) => (id, i)).ToDictionary(p => p.id, p => (ushort)p.i);
+                foreach (var id in section)
+                    w.Write(lookup[id]);
+            }
+            w.Write(tail);
         }
         using var output = new MemoryStream();
         output.Write(SaveMagic);
