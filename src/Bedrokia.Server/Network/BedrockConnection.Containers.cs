@@ -194,6 +194,7 @@ public sealed partial class BedrockConnection
             if (open.Kind == "Crafter")
                 BedrokiaServer.EnableFilledSlots(entity);
             World.Redstone?.ContainerChanged(at.X, at.Y, at.Z);
+            _server.PlaylistChanged(World, at.X, at.Y, at.Z);
             if (Game.World.PairOf(entity, at.Y) is { } pair && World.LoadedChunk(pair.X >> 4, pair.Z >> 4) is { } chunk)
             {
                 chunk.Dirty = true;

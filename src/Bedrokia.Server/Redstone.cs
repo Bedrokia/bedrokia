@@ -1077,7 +1077,7 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
     // --- Note blocks (Dragonfly block/note.go) ---
 
     /// <summary>A click: one note higher (25 of them), and it plays. False when a block above keeps it silent.</summary>
-    internal bool TuneNote(int x, int y, int z)
+    internal bool TuneNote(int x, int y, int z, BedrockConnection? player = null)
     {
         if (world.GetBlock(x, y + 1, z) is not { IsAir: true })
             return false;
@@ -1086,18 +1086,31 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
         entity.Data["note"] = (byte)((Pitch(x, y, z) + 1) % 25);
         if (world.LoadedChunk(x >> 4, z >> 4) is { } chunk)
             chunk.Dirty = true;
-        PlayNote(x, y, z);
+        PlayNote(x, y, z, player);
         return true;
     }
 
     private int Pitch(int x, int y, int z) => world.GetBlockEntity(x, y, z)?.Data.GetValueOrDefault("note") is byte note ? note : 0;
 
-    private void PlayNote(int x, int y, int z)
+    private void PlayNote(int x, int y, int z, BedrockConnection? player = null)
     {
         if (world.GetBlock(x, y + 1, z) is not { IsAir: true })
             return;
-        int instrument = Instrument(world.GetBlock(x, y - 1, z)), pitch = Pitch(x, y, z);
-        Send(x, z, BedrockConnection.LevelSound("note", x + 0.5f, y + 0.5f, z + 0.5f, instrument << 8 | pitch));
+        var below = world.GetBlock(x, y - 1, z);
+        int instrument = Instrument(below), pitch = Pitch(x, y, z);
+        var trumpet = BedrokiaServer.Trumpet(below);
+        if (server.Events.HasNotePlay)
+        {
+            var ev = new NotePlayEvent(player, new BlockPos(x, y, z), instrument, pitch);
+            if (!server.Events.OnNotePlay(ev))
+                return;
+            if (ev.Instrument != instrument)
+                trumpet = null; // a plugin chose another one
+            (instrument, pitch) = (ev.Instrument, ev.Pitch);
+        }
+        // ponytail: the numbers of the trumpets are not known, so they play by name, and plugins see the instrument of stone.
+        Send(x, z, trumpet is null ? BedrockConnection.LevelSound("note", x + 0.5f, y + 0.5f, z + 0.5f, instrument << 8 | pitch)
+            : BedrokiaServer.SoundPacket(trumpet, x + 0.5, y + 0.5, z + 0.5, 1, MathF.Pow(2, (pitch - 12) / 12f)));
         Send(x, z, new BedrockWriter().VarUInt32(26).VarInt32(x).VarInt32(y).VarInt32(z).VarInt32(instrument).VarInt32(pitch).ToArray()); // BlockEvent: the note particle
     }
 

@@ -41,7 +41,8 @@ public sealed partial class BedrokiaServer
         {
             var name = Short(block);
             var reacts = name.EndsWith("_concrete_powder") || LiveCoral(name) || IsSpike(name) || name is "sponge" or "wet_sponge" or "scaffolding"
-                or "soul_sand" or "magma" or "bubble_column" or "chorus_plant" or "pale_hanging_moss";
+                or "soul_sand" or "magma" or "bubble_column" or "chorus_plant" or "pale_hanging_moss"
+                or "jukebox";
             table[block.Id] = (byte)(1 | (reacts ? 2 : 0) | (Followed(name) ? 4 : 0));
         }
         return table[block.Id];
@@ -82,6 +83,9 @@ public sealed partial class BedrokiaServer
             case "soul_sand" or "magma" or "bubble_column":
                 WakeColumn(world, x, y, z);
                 return;
+            case "jukebox": // a chest may have come above
+                Schedule(1, () => NextRecord(world, x, y, z, -1));
+                return;
             case "chorus_plant":
                 Reshape(world, x, y, z, ShapeChorus(world, x, y, z, block));
                 return;
@@ -115,7 +119,7 @@ public sealed partial class BedrokiaServer
     }
 
     /// <summary>Changes a block for a cause of nature, unless a plugin refuses it.</summary>
-    private bool Form(World world, int x, int y, int z, BlockType formed)
+    internal bool Form(World world, int x, int y, int z, BlockType formed)
     {
         if (world.GetBlock(x, y, z) is not { } old)
             return false;

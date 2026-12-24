@@ -52,6 +52,11 @@ public sealed partial class BedrokiaServer
     internal static string CopperName(string family, int stage, bool waxed) =>
         (waxed ? "waxed_" : "") + OxidationStages[stage] + (family == "copper_block" && (stage > 0 || waxed) ? "copper" : family);
 
+    /// <summary>The sound of a note block on plain, cut or chiseled copper; null on any other block, bulbs, grates and doors included.</summary>
+    internal static string? Trumpet(BlockType? below) => below is not null && CopperOf(Short(below)) is { } copper
+        && (copper.Family is "copper_block" or "chiseled_copper" || copper.Family.Contains("cut_copper"))
+        ? "note.trumpet" + new[] { "", "_exposed", "_weathered", "_oxidized" }[copper.Stage] : null;
+
     private static bool Oxidises(string name) => CopperOf(name) is { Waxed: false, Stage: < 3 };
 
     private void Oxidise(World world, int x, int y, int z, BlockType block)

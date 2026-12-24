@@ -128,6 +128,7 @@ public sealed partial class BedrokiaServer
         TickTnt();
         TickLeafDecay();
         TickFollowed();
+        TickBrittleIce();
     }
 
     // --- Random ticks: 3 random blocks per sub-chunk per tick, in chunks near players (vanilla randomTickSpeed 3) ---

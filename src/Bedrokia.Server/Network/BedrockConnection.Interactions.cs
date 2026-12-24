@@ -109,7 +109,7 @@ public sealed partial class BedrockConnection
             return true;
         }
         if (name == "minecraft:noteblock")
-            return World.Redstone?.TuneNote(x, y, z) == true;
+            return World.Redstone?.TuneNote(x, y, z, this) == true;
         if (name is "minecraft:daylight_detector" or "minecraft:daylight_detector_inverted")
         {
             _server.SetBlockAndUpdate(x, y, z, Blocks.ByName(name.EndsWith("_inverted") ? "daylight_detector" : "daylight_detector_inverted")!, World);

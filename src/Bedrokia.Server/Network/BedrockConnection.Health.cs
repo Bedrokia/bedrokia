@@ -1124,7 +1124,7 @@ public sealed partial class BedrockConnection
 public sealed partial class BedrockConnection
 {
     /// <summary>spawn-protection: only operators may build within that radius of the world spawn.</summary>
-    private bool SpawnProtected(int x, int z)
+    internal bool SpawnProtected(int x, int z)
     {
         var radius = _server.Config.SpawnProtection;
         if (radius <= 0 || IsOp || World != _server.World)

@@ -140,6 +140,13 @@ public sealed class Fluids(BedrokiaServer server, World world)
         if (LiquidAt(x, y, z) is not { } block || !IsLiquid(block))
             return;
         var kind = IsWater(block) ? "water" : "lava";
+        if (kind == "water" && IsLiquid(world.GetBlock(x, y, z))) // not the water inside another block
+            foreach (var (dx, dz) in Sides)
+                if (world.GetBlock(x + dx, y, z + dz)?.Name == "minecraft:blue_ice")
+                {
+                    server.Form(world, x, y, z, Blocks.Get("brittle_ice", ("age", 0)));
+                    return;
+                }
         var step = kind == "water" || world.Dimension == 1 ? 1 : 2;
         var depth = Depth(block);
 
