@@ -14,7 +14,7 @@ Bedrock 26.70 (protocol 2259) · NetherNet / WebRTC · C# plugins without a buil
 
 🇬🇧 **English** · 🇫🇷 [Français](README.fr.md)
 
-[⬇️ Downloads](https://github.com/Nexiumpvp2/bedrokia/releases/latest) · [🦖 Pterodactyl egg](deploy/pterodactyl/egg-bedrokia.json) · [💬 Discord](https://discord.gg/C2VTugEMMa)
+[⬇️ Downloads](https://github.com/Bedrokia/bedrokia/releases/latest) · [📖 Wiki](https://bedrokia.github.io/bedrokia-wiki/) · [🦖 Pterodactyl egg](deploy/pterodactyl/egg-bedrokia.json) · [💬 Discord](https://discord.gg/C2VTugEMMa)
 
 [![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/C2VTugEMMa)
 
@@ -43,12 +43,11 @@ pass and the code stays readable, it's cool. 😎
 | **Server** | PocketMine-like `server.properties`, ops, whitelist, bans, permissions and groups, ~35 commands, resource packs, new versions announced in the console |
 | **Plugins** | C# plugins organised like Bukkit / PocketMine (`plugin.yml`, `src/`, `resources/config.yml`), **compiled automatically at startup**, cancellable events, commands, titles, scoreboard, effects, particles, custom blocks and items |
 
-Still missing: double chests, editable signs, Nether and End, redstone, caves and
-structures.
+Still missing: caves, lakes and structures (villages, dungeons...), the End, rain and storms, a real light engine.
 
 ## 🚀 Quick start
 
-1. Download `bedrokia` (Linux) or `bedrokia.exe` (Windows) from the [releases](https://github.com/Nexiumpvp2/bedrokia/releases).
+1. Download `bedrokia` (Linux) or `bedrokia.exe` (Windows) from the [releases](https://github.com/Bedrokia/bedrokia/releases).
    It is a single executable: **no .NET to install**.
 2. Run it in an empty folder:
 

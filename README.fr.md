@@ -14,7 +14,7 @@ Bedrock 26.70 (protocole 2259) · NetherNet / WebRTC · Plugins en C# sans compi
 
 🇬🇧 [English](README.md) · 🇫🇷 **Français**
 
-[⬇️ Téléchargements](https://github.com/Nexiumpvp2/bedrokia/releases/latest) · [🦖 Egg Pterodactyl](deploy/pterodactyl/egg-bedrokia.json) · [💬 Discord](https://discord.gg/C2VTugEMMa)
+[⬇️ Téléchargements](https://github.com/Bedrokia/bedrokia/releases/latest) · [📖 Wiki](https://bedrokia.github.io/bedrokia-wiki/) · [🦖 Egg Pterodactyl](deploy/pterodactyl/egg-bedrokia.json) · [💬 Discord](https://discord.gg/C2VTugEMMa)
 
 [![Discord](https://img.shields.io/badge/Discord-rejoindre-5865F2?logo=discord&logoColor=white)](https://discord.gg/C2VTugEMMa)
 
@@ -43,12 +43,11 @@ Bedrock 26.70 (protocole 2259) · NetherNet / WebRTC · Plugins en C# sans compi
 | **Serveur** | `server.properties` comme PocketMine-MP, ops, liste blanche, bannissements, permissions et groupes, ~35 commandes, packs de ressources, annonce des nouvelles versions dans la console |
 | **Plugins** | Plugins C# organisés comme Bukkit / PocketMine (`plugin.yml`, `src/`, `resources/config.yml`), **compilés automatiquement au démarrage**, événements annulables, commandes, titres, scoreboard, effets, particules |
 
-Ce qui manque encore : coffres doubles, panneaux éditables, enclume, tailleur de pierre, meule, Nether et End,
-redstone, grottes et structures.
+Ce qui manque encore : grottes, lacs et structures (villages, donjons...), End, pluie et orages, vrai moteur de lumière.
 
 ## 🚀 Démarrage rapide
 
-1. Télécharger `bedrokia` (Linux) ou `bedrokia.exe` (Windows) depuis les [releases](https://github.com/Nexiumpvp2/bedrokia/releases).
+1. Télécharger `bedrokia` (Linux) ou `bedrokia.exe` (Windows) depuis les [releases](https://github.com/Bedrokia/bedrokia/releases).
    C'est un exécutable unique : **aucun .NET à installer**.
 2. Le lancer dans un dossier vide :
 
