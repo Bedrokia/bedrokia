@@ -57,8 +57,9 @@ public sealed partial class MobManager
                 Damage(mob, (6 << effect.Amplifier) * potency, null, by, source: DamageSource.Magic());
             return;
         }
-        if (undead && effect.Type is EffectType.Poison or EffectType.Regeneration || effect.Type == EffectType.Poison && IsArthropod(mob.Kind) && mob.Kind != MobKind.Bee
-            || effect.Type == EffectType.Freezing && FreezeImmune(mob.Kind))
+        if (undead && effect.Type is EffectType.Poison or EffectType.Regeneration
+            || effect.Type == EffectType.Poison && (IsArthropod(mob.Kind) && mob.Kind != MobKind.Bee || BallOf(mob) is not null)
+            || effect.Type == EffectType.Freezing && (FreezeImmune(mob.Kind) || BallOf(mob) is not null))
             return;
         mob.Effects ??= [];
         if (mob.Effects.TryGetValue(effect.Type, out var old)

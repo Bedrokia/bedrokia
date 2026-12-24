@@ -385,12 +385,14 @@ public sealed partial class MobManager
     private static double BabyChance(MobKind kind) =>
         kind == MobKind.Rabbit ? 0.25 : kind == MobKind.Horse ? 0.2 : kind == MobKind.Llama ? 0.1
         : kind == MobKind.Zombie || kind == MobKind.Husk || kind == MobKind.Drowned || kind == MobKind.Piglin || kind == MobKind.Cow
-          || kind == MobKind.Fox || kind == MobKind.Goat || kind == MobKind.Panda || kind == MobKind.Mooshroom ? 0.05 : 0;
+          || kind == MobKind.Fox || kind == MobKind.Goat || kind == MobKind.Panda || kind == MobKind.Mooshroom || kind == MobKind.SulfurCube ? 0.05 : 0;
 
     internal static void MakeBaby(Mob mob)
     {
         mob.Baby = true;
         mob.AgeTicks = -AdultAgeTicks;
+        if (mob.Kind == MobKind.SulfurCube)
+            SetCubeSize(mob, small: true);
     }
 
     // Looks drawn at spawn: colours, coats and sizes, some by biome.

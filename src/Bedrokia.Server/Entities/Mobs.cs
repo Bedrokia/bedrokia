@@ -157,7 +157,7 @@ public sealed record MobKind(string Id, float Width, float Height, float MaxHeal
         { RareLoot = [("nautilus_shell", 0.05, 0.01)] };
     public static readonly MobKind ZombieNautilus = new("minecraft:zombie_nautilus", 0.875f, 0.95f, 15, 0.1, false, 3, [("rotten_flesh", 0, 3)], Neutral: true, Movement: MobMovement.Swim);
     public static readonly MobKind Frostbite = new("minecraft:frostbite", 0.6f, 1.9f, 24, 0.21, true, 3, [("rotten_flesh", 0, 2), ("ice_ball", 0, 3)], BurnsInDaylight: true);
-    public static readonly MobKind SulfurCube = new("minecraft:sulfur_cube", 0.98f, 0.98f, 8, 0.4, false, 0, []) { Variant = 2, Experience = (1, 2) };
+    public static readonly MobKind SulfurCube = new("minecraft:sulfur_cube", 0.98f, 0.98f, 8, 0.4, false, 0, []) { Variant = 2, BabyScale = 1, Experience = (1, 2) };
 
     // The breeze's damage is its wind charge's direct hit.
     public static readonly MobKind Breeze = new("minecraft:breeze", 0.6f, 1.77f, 30, 0.4, true, 1, [("breeze_rod", 1, 2)]) { Experience = (10, 10) };
@@ -288,8 +288,8 @@ public sealed partial class Mob(long entityId, MobKind kind, double x, double y,
     internal readonly HashSet<BedrockConnection> Viewers = [];
 
     private float Scale => Baby ? Kind.BabyScale : Kind.Scale;
-    // Slimes: the box of the kind is the large one's.
-    private float Size => Kind == MobKind.Slime || Kind == MobKind.MagmaCube ? (Variant ?? 4) / 4f : 1;
+    // Slimes: the box of the kind is the large one's. A small sulfur cube has its own box, not a scale.
+    private float Size => Kind == MobKind.Slime || Kind == MobKind.MagmaCube ? (Variant ?? 4) / 4f : Kind == MobKind.SulfurCube ? (Variant ?? 2) / 2f : 1;
     public float Width => Kind.Width * Size * Scale;
     public float Height => Kind.Height * Size * Scale;
 
@@ -297,7 +297,7 @@ public sealed partial class Mob(long entityId, MobKind kind, double x, double y,
     public long Flags => EntityPackets.FlagHasCollision | (Kind.Movement == MobMovement.Fly ? 0 : EntityPackets.FlagGravity) | EntityPackets.FlagBreathing
                          | (Burning ? EntityPackets.FlagOnFire : 0)
                          | (Boss?.Flags ?? 0)
-                         | (Baby ? EntityPackets.FlagBaby : 0)
+                         | (Baby && Kind != MobKind.SulfurCube ? EntityPackets.FlagBaby : 0)
                          | (LoveTicks > 0 ? EntityPackets.FlagInLove : 0)
                          | (Sheared ? EntityPackets.FlagSheared : 0)
                          | (FuseTicks > 0 ? EntityPackets.FlagIgnited : 0)
@@ -582,6 +582,8 @@ public sealed partial class MobManager(BedrokiaServer server)
                 Work(mob);
             if (mob.Kind == MobKind.Piglin)
                 Barter(mob, tick);
+            if (mob.Kind == MobKind.SulfurCube && !mob.Dead)
+                TickCube(mob, tick);
             if (mob.Dead)
                 continue;
 
@@ -599,6 +601,8 @@ public sealed partial class MobManager(BedrokiaServer server)
             for (var i = 0; i < _mobs.Count; i++)
                 Sync(_mobs[i], _playerScratch);
         }
+        foreach (var player in _playerScratch)
+            player.BallStep = (player.Position.X, player.Position.Z);
         TickKnots(tick);
         TickBossHazards();
     }
@@ -688,9 +692,11 @@ public sealed partial class MobManager(BedrokiaServer server)
         var changed = false;
         if (mob.Baby)
         {
-            if (!mob.Kind.Hostile && ++mob.AgeTicks >= 0)
+            if (!mob.Kind.Hostile && !mob.State.GrowthPaused && ++mob.AgeTicks >= 0)
             {
                 mob.Baby = false;
+                if (mob.Kind == MobKind.SulfurCube)
+                    SetCubeSize(mob, small: false);
                 mob.AgeTicks = 0;
                 changed = true;
             }
@@ -1580,6 +1586,8 @@ public sealed partial class MobManager(BedrokiaServer server)
                 player.Send(player.Inventory.ConsumeHeld());
             return true;
         }
+        if (PauseGrowth(player, mob, name, creative)) // before feeding
+            return true;
         if (InteractGear(player, mob, name, creative)) // before a tamed wolf sits down
             return true;
         if (InteractPet(player, mob, name, creative) is { } done)
@@ -1642,6 +1650,8 @@ public sealed partial class MobManager(BedrokiaServer server)
         }
         if (!Eats(mob.Kind, held) || TameItems.ContainsKey(mob.Kind.Id) && !mob.Tamed)
             return false;
+        if (mob.Baby && mob.State.GrowthPaused)
+            return false; // food does not make it grow either
         mob.Persistent = true; // fed: it stays in the world
         if (mob.Baby)
             mob.AgeTicks = Math.Min(0, mob.AgeTicks + AdultAgeTicks / 10);
@@ -1669,6 +1679,11 @@ public sealed partial class MobManager(BedrokiaServer server)
         Environment(mob, feet, inWater, tick);
         if (mob.Dead || Soak(mob, inWater, tick) || Frost(mob))
             return;
+        if (BallOf(mob) is { } ball)
+        {
+            Roll(mob, ball);
+            return;
+        }
         if (mob.Kind.Movement == MobMovement.Fly || mob.Kind.Movement == MobMovement.Swim && InWater(mob))
         {
             mob.DryTicks = 0;
@@ -1831,6 +1846,8 @@ public sealed partial class MobManager(BedrokiaServer server)
         amount = ev.Damage;
         if (amount < 0 || amount == 0 && !pushOnly)
             return false;
+        if (HitBall(mob, source, from, knockback))
+            return true;
         amount = ThroughArmour(mob, amount, source);
 
         mob.Health -= amount;
