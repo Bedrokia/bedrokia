@@ -68,13 +68,14 @@ public sealed partial class BedrockConnection
                 return;
             _nameTag = value;
             if (IsInGame)
-                _server.BroadcastInExcept(World, this, DataPacket());
+                ShowData();
         }
     }
 
     /// <summary>AddPlayer for another client: this player as it stands, name tag included.</summary>
     internal byte[] AddPlayerPacket()
     {
+        _nameNear.Clear(); // sent without "always show name"
         _equipmentShown = false; // whoever gets this player now also needs its armour and held item (next tick)
         return PlayerPackets.AddPlayer(Info!, Position.X, Position.Y, Position.Z, Pitch, Yaw, (int)GameMode, _nameTagVisible, NameTag, ActionFlags, ArmourHidden, _crawling);
     }
@@ -87,7 +88,7 @@ public sealed partial class BedrockConnection
     }
 
     // What the others see of this player: name, riding seat and actions (sneaking, sprinting, swimming, gliding).
-    internal byte[] DataPacket() => PlayerPackets.SetPlayerData(EntityId, NameTag, _nameTagVisible, _seatY, ActionFlags, Math.Max(0, _air), _breathing, ArmourHidden, _crawling);
+    internal byte[] DataPacket(bool nameAlways = false) => PlayerPackets.SetPlayerData(EntityId, NameTag, _nameTagVisible, _seatY, ActionFlags | (nameAlways && _nameTagVisible ? 1L << 15 : 0), Math.Max(0, _air), _breathing, ArmourHidden, _crawling);
 
     private float? _seatY;
     private bool _sprinting, _swimming, _gliding;
@@ -122,13 +123,44 @@ public sealed partial class BedrockConnection
         _server.BroadcastInExcept(World, this, InventoryPackets.MobEquipment(EntityId, offhand, 0, 0, InventoryPackets.WindowOffhand));
     }
 
+    /// <summary>Within this many blocks the others see the name without looking at the player; further, only when looking (it shows through walls).</summary>
+    public const float NameDistance = 10;
+    private readonly HashSet<BedrockConnection> _nameNear = []; // who sees the name all the time
+    private int _nameTicks;
+
+    private bool IsNear(BedrockConnection viewer)
+    {
+        var (a, b) = (viewer.Position, Position);
+        return viewer.World == World && System.Numerics.Vector3.Distance(new(a.X, a.Y, a.Z), new(b.X, b.Y, b.Z)) <= NameDistance;
+    }
+
+    // DataPacket for the others, each with the name as it must see it.
+    private void ShowData()
+    {
+        byte[]? near = null, far = null;
+        foreach (var viewer in _server.Players)
+            if (viewer != this && viewer.IsInGame && viewer.World == World)
+                viewer.Send(_nameNear.Contains(viewer) ? near ??= DataPacket(true) : far ??= DataPacket());
+    }
+
+    private void SyncNearNames()
+    {
+        if (++_nameTicks % 10 != 0 || Vanished)
+            return;
+        _nameNear.RemoveWhere(v => !v.IsInGame || v.World != World);
+        foreach (var viewer in _server.Players)
+            if (viewer != this && viewer.IsInGame && (IsNear(viewer) ? _nameNear.Add(viewer) : _nameNear.Remove(viewer)))
+                viewer.Send(DataPacket(_nameNear.Contains(viewer)));
+    }
+
     private void SyncActionFlags()
     {
+        SyncNearNames();
         if (ActionFlags == _shownActionFlags && _crawling == _shownCrawling)
             return;
         var tellSelf = ((ActionFlags ^ _shownActionFlags) & (1L << 32 | 1L)) != 0;
         (_shownActionFlags, _shownCrawling) = (ActionFlags, _crawling);
-        _server.BroadcastInExcept(World, this, DataPacket());
+        ShowData();
         if (tellSelf)
             Send(DataPacket()); // the flames; and as PocketMine: the glider is told too, or its client keeps flying on its own
     }
@@ -181,7 +213,7 @@ public sealed partial class BedrockConnection
                 return;
             _nameTagVisible = value;
             if (IsInGame)
-                _server.BroadcastInExcept(World, this, DataPacket());
+                ShowData();
         }
     }
 

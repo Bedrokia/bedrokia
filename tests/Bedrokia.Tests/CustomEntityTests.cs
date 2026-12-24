@@ -327,6 +327,30 @@ public sealed class CustomEntityTests
     }
 
     /// <summary>
+    /// The client ignores the bar of an entity it does not have: the bar never comes before the entity.
+    /// </summary>
+    [Fact]
+    public void CustomEntityInstance_BossBar_ComesWithTheEntity()
+    {
+        CustomEntityBuilder.Create("custom:boss").WithBoss("Boss", hudRange: 64).WithPhysics(false, false).Register();
+        var server = CreateTestServer();
+        var boss = server.CustomEntities.Spawn("custom:boss", server.World, 0, 64, 0)!;
+        var player = new BedrockConnection(server, new FakeTransport(), 100);
+        player.ChangeDimension(server.World, 0, 64, 0);
+        player.IsInGame = true;
+        boss.Viewers.Clear();
+        boss.BossViewers.Clear();
+
+        boss.Tick(1, [player]); // entities are sent every other tick
+        Assert.Empty(boss.Viewers);
+        Assert.Empty(boss.BossViewers);
+
+        boss.Tick(2, [player]);
+        Assert.Contains(player, boss.Viewers);
+        Assert.Contains(player, boss.BossViewers);
+    }
+
+    /// <summary>
     /// Verifies entity properties get/set and client sync behavior.
     /// </summary>
     [Fact]

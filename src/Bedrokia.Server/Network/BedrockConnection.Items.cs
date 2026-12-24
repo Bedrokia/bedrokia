@@ -46,7 +46,8 @@ public sealed partial class BedrockConnection
     internal void SendRidingData(float? seatY)
     {
         _seatY = seatY;
-        _server.BroadcastIn(World, DataPacket());
+        ShowData();
+        Send(DataPacket());
     }
 
     // --- Right click in the air ---

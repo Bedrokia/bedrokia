@@ -266,6 +266,7 @@ public sealed partial class BedrockConnection
         if (ArmourHidden == _shownArmourHidden)
             return;
         _shownArmourHidden = ArmourHidden;
-        _server.BroadcastIn(World, DataPacket());
+        ShowData();
+        Send(DataPacket());
     }
 }

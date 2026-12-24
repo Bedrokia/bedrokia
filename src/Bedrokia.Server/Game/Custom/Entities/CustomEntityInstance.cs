@@ -495,10 +495,9 @@ public sealed class CustomEntityInstance
         }
 
         Physics();
-        SyncBossBar(players);
-
         if (tick % 2 == 0)
             SyncViewers(players);
+        SyncBossBar(players);
     }
 
     private void Think(List<BedrockConnection> players, long tick)
@@ -689,7 +688,7 @@ public sealed class CustomEntityInstance
 
             var dx = p.Position.X - X;
             var dz = p.Position.Z - Z;
-            var inRange = dx * dx + dz * dz <= hudRange2;
+            var inRange = dx * dx + dz * dz <= hudRange2 && Viewers.Contains(p); // the client ignores the bar of an entity it does not have yet
 
             if (inRange && BossViewers.Add(p))
             {
