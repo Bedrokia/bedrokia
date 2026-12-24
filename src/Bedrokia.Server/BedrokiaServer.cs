@@ -1328,7 +1328,7 @@ public sealed partial class BedrokiaServer
                 throw new CommandUsageException();
             BroadcastMessage($"§d[{sender.Name}] {string.Join(' ', args)}");
         });
-        Add("gamemode", "Changes a game mode (survival, creative, adventure, spectator).", "<mode:survival|creative|adventure|spectator> [player:player]", "bedrokia.command.gamemode", (sender, args) =>
+        Add("gamemode", "Changes a game mode (survival, creative, adventure, spectator).", "<mode:survival|creative|adventure|spectator|s|c|a|sp> [player:player] || <mode:int> [player:player]", "bedrokia.command.gamemode", (sender, args) =>
         {
             if (args.Length is 0 or > 2 || !TryParseGameMode(args[0], out var mode))
                 throw new CommandUsageException();
@@ -1339,7 +1339,7 @@ public sealed partial class BedrokiaServer
                 sender.Reply($"Set {target.Name}'s game mode to {mode}.");
             }
         });
-        Alias("gm", "gamemode", "<mode:survival|creative|adventure|spectator> [player:player]", "bedrokia.command.gamemode");
+        Alias("gm", "gamemode", "<mode:survival|creative|adventure|spectator|s|c|a|sp> [player:player] || <mode:int> [player:player]", "bedrokia.command.gamemode");
         Add("give", "Gives items to a player.", "<player:player> <item:item> [amount:int]", "bedrokia.command.give", (sender, args) =>
         {
             if (args.Length is < 2 or > 3)
@@ -1370,7 +1370,7 @@ public sealed partial class BedrokiaServer
                 sender.Reply($"Cleared the inventory of {target.Name}.");
             }
         });
-        Add("tp", "Teleports a player to a player or to coordinates.", "<target:player> [destination:player] || <target:player> <position:pos>", "bedrokia.command.tp", (sender, args) =>
+        Add("tp", "Teleports a player to a player or to coordinates.", "<target:player> [destination:player] || <target:player> <position:pos> || <position:pos>", "bedrokia.command.tp", (sender, args) =>
         {
             switch (args.Length)
             {
@@ -1396,8 +1396,8 @@ public sealed partial class BedrokiaServer
                     throw new CommandUsageException();
             }
         });
-        Alias("teleport", "tp", "<target:player> [destination:player] || <target:player> <position:pos>", "bedrokia.command.tp");
-        Add("time", "Changes the time of day.", "<action:set|add> <value>", "bedrokia.command.time", (sender, args) =>
+        Alias("teleport", "tp", "<target:player> [destination:player] || <target:player> <position:pos> || <position:pos>", "bedrokia.command.tp");
+        Add("time", "Changes the time of day.", "<action:set|add> <value:day|noon|sunset|night|midnight|sunrise> || <action:set|add> <value:int>", "bedrokia.command.time", (sender, args) =>
         {
             if (args.Length != 2)
                 throw new CommandUsageException();
@@ -1445,7 +1445,7 @@ public sealed partial class BedrokiaServer
             sender.Reply(Ops.Remove(args[0]) ? $"{args[0]} is no longer an operator." : $"{args[0]} is not an operator.");
             FindPlayer(args[0])?.SendCommands();
         });
-        Add("whitelist", "Manages the whitelist.", "<action:on|off|add|remove|list> [player:player]", "bedrokia.command.whitelist", (sender, args) =>
+        Add("whitelist", "Manages the whitelist.", "<action:on|off|list> || <action:add|remove> <player:player>", "bedrokia.command.whitelist", (sender, args) =>
         {
             switch (args.Length > 0 ? args[0].ToLowerInvariant() : "")
             {
@@ -1494,7 +1494,7 @@ public sealed partial class BedrokiaServer
             sender.Reply(Bans.Remove(args[0]) ? $"Unbanned {args[0]}." : $"{args[0]} is not banned.");
         });
         Alias("unban", "pardon", "<player>", "bedrokia.command.pardon");
-        Add("summon", "Spawns a mob at your position.", "<mob>", "bedrokia.command.summon", (sender, args) =>
+        Add("summon", "Spawns a mob at your position.", $"<mob:{string.Join('|', MobKind.ById.Keys)}>", "bedrokia.command.summon", (sender, args) =>
         {
             if (args.Length != 1)
                 throw new CommandUsageException();
@@ -1514,7 +1514,7 @@ public sealed partial class BedrokiaServer
             }
             sender.Reply($"Summoned {kind.Id["minecraft:".Length..]}.");
         });
-        Add("enchant", "Enchants the held item.", "<enchantment> [level:int]", "bedrokia.command.enchant", (sender, args) =>
+        Add("enchant", "Enchants the held item.", $"<enchantment:{string.Join('|', Enchanting.All.Select(e => e.Name))}> [level:int]", "bedrokia.command.enchant", (sender, args) =>
         {
             if (args.Length is < 1 or > 2)
                 throw new CommandUsageException();
@@ -1550,7 +1550,7 @@ public sealed partial class BedrokiaServer
             
             sender.Reply($"Enchanted {itemName} with {enchant.Name} {level}.");
         });
-        Add("xp", "Gives experience: a number of points, or levels with an L suffix (e.g. 30L).", "<amount> [player:player]", "bedrokia.command.xp", (sender, args) =>
+        Add("xp", "Gives experience: a number of points, or levels with an L suffix (e.g. 30L).", "<points:int> [player:player] || <levels> [player:player]", "bedrokia.command.xp", (sender, args) =>
         {
             if (args.Length is 0 or > 2)
                 throw new CommandUsageException();
@@ -1567,7 +1567,9 @@ public sealed partial class BedrokiaServer
         });
         Add("banlist", "Lists banned players.", "", "bedrokia.command.banlist", (sender, _) => sender.Reply($"Banned: {string.Join(", ", Bans.Names)}"));
 
-        Add("perm", "Manages permissions and groups.", "<target:user|group> [args...]", "bedrokia.command.permission", (sender, args) =>
+        const string permUsage = "user <player:player> info || user <player:player> setgroup <group> || user <player:player> <action:add|remove> <permission>" +
+            " || group <group> list || group <group> <action:add|remove> <permission> || group <group> setprefix <prefix:text> || group <group> setparent <parent>";
+        Add("perm", "Manages permissions and groups.", permUsage, "bedrokia.command.permission", (sender, args) =>
         {
             if (args.Length < 2)
                 throw new CommandUsageException();
@@ -1695,7 +1697,7 @@ public sealed partial class BedrokiaServer
                     throw new CommandUsageException();
             }
         });
-        Alias("permission", "perm", "<target:user|group> [args...]", "bedrokia.command.permission");
+        Alias("permission", "perm", permUsage, "bedrokia.command.permission");
     }
 }
 
