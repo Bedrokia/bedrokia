@@ -45,8 +45,9 @@ public static class PlayerPackets
     /// </summary>
     /// <param name="seatY">Riding: the height of the seat above the vehicle (riding flag and seat offset); null otherwise.</param>
     /// <param name="actionFlags">Sneaking, sprinting, swimming, gliding...: what the others see the player do.</param>
+    /// <param name="hideArmour">Hide armour flag (132). Flags from 128 are in a third long, key 139 (CloudburstMC Protocol, Bedrock_v975 and v2259).</param>
     public static BedrockWriter PlayerMetadata(this BedrockWriter w, string name, bool showName = true, float? seatY = null, long actionFlags = 0,
-        int air = 300, bool breathing = true)
+        int air = 300, bool breathing = true, bool hideArmour = false)
     {
         const int typeInt16 = 1, typeFloat = 3, typeString = 4, typeInt64 = 7, typeVec3 = 8;
         const long nameFlags = 1L << 14; // show name (when looked at), not "always show name": it showed through everything
@@ -55,7 +56,7 @@ public static class PlayerPackets
                     | actionFlags;
         void Key(uint key, uint type) => w.VarUInt32(key).VarUInt32(type).Byte((byte)type); // type + legacy type byte
 
-        w.VarUInt32(seatY is null ? 7u : 8u);
+        w.VarUInt32(seatY is null ? 8u : 9u);
         if (seatY is { } seat)
         {
             Key(56, typeVec3); w.Vec3(0, seat, 0); // seat offset
@@ -67,6 +68,7 @@ public static class PlayerPackets
         Key(42, typeInt16); w.Int16(300); // max air supply
         Key(53, typeFloat); w.Float32(0.6f); // width
         Key(54, typeFloat); w.Float32(1.8f); // height
+        Key(139, typeInt64); w.VarInt64(hideArmour ? 1L << (132 - 128) : 0); // always sent: 0 shows the armour again
         return w;
     }
 
@@ -95,9 +97,9 @@ public static class PlayerPackets
 
     /// <summary>SetActorData for an entity's metadata (here: a player, including the receiving client itself).</summary>
     public static byte[] SetPlayerData(long entityId, string name, bool showName = true, float? seatY = null, long actionFlags = 0,
-        int air = 300, bool breathing = true) => new BedrockWriter().VarUInt32(PacketId.SetActorData)
+        int air = 300, bool breathing = true, bool hideArmour = false) => new BedrockWriter().VarUInt32(PacketId.SetActorData)
         .VarUInt64((ulong)entityId)
-        .PlayerMetadata(name, showName, seatY, actionFlags, air, breathing)
+        .PlayerMetadata(name, showName, seatY, actionFlags, air, breathing, hideArmour)
         .VarUInt32(0).VarUInt32(0) // entity properties
         .VarUInt64(0) // tick
         .ToArray();
@@ -128,7 +130,7 @@ public static class PlayerPackets
         .ToArray();
 
     public static byte[] AddPlayer(PlayerInfo p, float x, float y, float z, float pitch, float yaw, int gameMode, bool showName = true, string? nameTag = null,
-        long actionFlags = 0) =>
+        long actionFlags = 0, bool hideArmour = false) =>
         new BedrockWriter().VarUInt32(PacketId.AddPlayer)
             .Uuid(p.Uuid)
             .String(p.Name)
@@ -139,7 +141,7 @@ public static class PlayerPackets
             .Float32(pitch).Float32(yaw).Float32(yaw)
             .Int16(0).UInt16(0).VarUInt32(0).Bool(false).VarUInt32(0).VarUInt32(0) // held item: air
             .VarInt32(gameMode)
-            .PlayerMetadata(nameTag ?? p.Name, showName, actionFlags: actionFlags)
+            .PlayerMetadata(nameTag ?? p.Name, showName, actionFlags: actionFlags, hideArmour: hideArmour)
             .VarUInt32(0).VarUInt32(0) // entity properties (int, float)
             .Int64(p.EntityId).Byte(1).Byte(0).VarUInt32(0) // abilities: member, normal commands, no layers
             .VarUInt32(0) // entity links

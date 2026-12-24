@@ -281,6 +281,8 @@ public sealed partial class BedrockConnection
             return;
 
         var ev = new PlayerDamageEvent(this, source, amount, (fromX, fromZ)) { Knockback = knockback };
+        if (knockback <= 0)
+            ev.ApplyKnockback = false; // a zero motion would stop the player
         if (!_server.Events.OnPlayerDamage(ev))
             return;
 
@@ -323,6 +325,7 @@ public sealed partial class BedrockConnection
             _server.Mobs.Infest(World, Position.X, Position.Y - EyeHeight, Position.Z);
         var absorbed = Math.Min(Absorption, amount);
         Absorption -= absorbed;
+        ShowArmourAfterHit();
         Health = Math.Max(0, Health - (amount - absorbed));
         SendVitals();
         _server.BroadcastIn(World, EntityPackets.Event(EntityId, EntityPackets.EventHurt));
@@ -587,6 +590,8 @@ public sealed partial class BedrockConnection
         TickBreaking();
         TickGliding();
         SyncEquipment();
+        TickSpear();
+        SyncArmourVisibility();
         SyncActionFlags();
         _positionHistory[(int)(_server.CurrentTick % PositionHistoryTicks)] = Position;
 
@@ -1030,19 +1035,30 @@ public sealed partial class BedrockConnection
         }
         if (action != 1 || Dead)
             return;
-        var damage = AttackDamage(Inventory.Held) + MaceBonus(Inventory.Held);
+        HitEntity(target, AttackDamage(Inventory.Held) + MaceBonus(Inventory.Held));
+    }
+
+    /// <summary>A melee hit on a custom entity, a mob or a player: events, PvP rules, reach, enchantments and wear.</summary>
+    /// <param name="charge">The charge of a spear: no effects, criticals nor arm swing.</param>
+    /// <param name="push">Whether the hit knocks back.</param>
+    private void HitEntity(long target, float damage, bool charge = false, bool push = true)
+    {
         if (Server?.Events is { HasPlayerAttack: true } atkEvs)
         {
             var attackEv = new PlayerAttackEvent(this, target, damage);
             if (!atkEvs.OnPlayerAttack(attackEv)) return;
             damage = attackEv.Damage;
         }
-        if (_activeEffects.TryGetValue(EffectType.Strength, out var str))
+        if (!charge && _activeEffects.TryGetValue(EffectType.Strength, out var str))
             damage += 3f * (str.Amplifier + 1);
-        if (_activeEffects.TryGetValue(EffectType.Weakness, out var weak))
+        if (!charge && _activeEffects.TryGetValue(EffectType.Weakness, out var weak))
             damage = Math.Max(0f, damage - 4f * (weak.Amplifier + 1));
         AddExhaustion(0.1f);
-        _server.BroadcastInExcept(World, this, EntityPackets.Swing(EntityId));
+        if (!charge)
+        {
+            _server.BroadcastInExcept(World, this, EntityPackets.Swing(EntityId));
+            Lunge();
+        }
         if (_server.CustomEntities.Find(target) is { } customEnt)
         {
             var dx = customEnt.X - Position.X;
@@ -1063,11 +1079,14 @@ public sealed partial class BedrockConnection
             if (dx * dx + dz * dz > 6 * 6)
                 return;
             var held = Inventory.Held;
+            var motion = (mob.Vx, mob.Vy, mob.Vz);
             damage += 1.25f * Enchanting.Level(held, "sharpness");
             damage += BonusAgainst(held, mob);
             if (_server.Mobs.Damage(mob, damage, (Position.X, Position.Z), this, Enchanting.Level(held, "knockback"), Enchanting.Level(held, "looting"), source: DamageSource.PlayerAttack(this)))
             {
                 mob.FireTicks = Math.Max(mob.FireTicks, 80 * Enchanting.Level(held, "fire_aspect"));
+                if (!push)
+                    (mob.Vx, mob.Vy, mob.Vz) = motion;
                 WearWeapon();
             }
             return;
@@ -1078,13 +1097,13 @@ public sealed partial class BedrockConnection
             {
                 damage += 1.25f * Enchanting.Level(Inventory.Held, "sharpness") + ImpalingBonus(Inventory.Held, victim);
                 // Critical hit (PocketMine/vanilla): falling, not in water, not riding, not blind: x1.5 and stars.
-                var critical = !float.IsNaN(_fallPeak) && _fallPeak > Position.Y && Riding is null && !_activeEffects.ContainsKey(EffectType.Blindness)
+                var critical = !charge && !float.IsNaN(_fallPeak) && _fallPeak > Position.Y && Riding is null && !_activeEffects.ContainsKey(EffectType.Blindness)
                                && World.GetBlock((int)Math.Floor(Position.X), (int)Math.Floor(Position.Y - EyeHeight), (int)Math.Floor(Position.Z)) != Blocks.Water;
                 if (critical)
                     damage *= 1.5f;
                 var health = victim.Health;
                 victim.Damage(damage, Position.X, Position.Z, source: DamageSource.PlayerAttack(this),
-                    knockback: 0.4f + 0.5f * Enchanting.Level(Inventory.Held, "knockback"));
+                    knockback: push ? 0.4f + 0.5f * Enchanting.Level(Inventory.Held, "knockback") : 0);
                 if (critical && victim.Health < health)
                     _server.BroadcastIn(World, EntityPackets.CriticalHit(victim.EntityId));
                 WearWeapon();

@@ -76,18 +76,18 @@ public sealed partial class BedrockConnection
     internal byte[] AddPlayerPacket()
     {
         _equipmentShown = false; // whoever gets this player now also needs its armour and held item (next tick)
-        return PlayerPackets.AddPlayer(Info!, Position.X, Position.Y, Position.Z, Pitch, Yaw, (int)GameMode, _nameTagVisible, NameTag, ActionFlags);
+        return PlayerPackets.AddPlayer(Info!, Position.X, Position.Y, Position.Z, Pitch, Yaw, (int)GameMode, _nameTagVisible, NameTag, ActionFlags, ArmourHidden);
     }
 
     // What the others see of this player: name, riding seat and actions (sneaking, sprinting, swimming, gliding).
-    internal byte[] DataPacket() => PlayerPackets.SetPlayerData(EntityId, NameTag, _nameTagVisible, _seatY, ActionFlags, Math.Max(0, _air), _breathing);
+    internal byte[] DataPacket() => PlayerPackets.SetPlayerData(EntityId, NameTag, _nameTagVisible, _seatY, ActionFlags, Math.Max(0, _air), _breathing, ArmourHidden);
 
     private float? _seatY;
     private bool _sprinting, _swimming, _gliding;
     private long _shownActionFlags;
 
-    // Entity flags (gophertunnel EntityDataFlag): on fire 0, sneaking 1, sprinting 3, gliding 32, swimming 57.
-    private long ActionFlags => (FireTicks > 0 ? 1L : 0) | (Sneaking ? 1L << 1 : 0) | (_sprinting ? 1L << 3 : 0) | (_gliding ? 1L << 32 : 0) | (_swimming ? 1L << 57 : 0);
+    // Entity flags (gophertunnel EntityDataFlag): on fire 0, sneaking 1, sprinting 3, using an item 4 (a lowered spear), gliding 32, swimming 57.
+    private long ActionFlags => (FireTicks > 0 ? 1L : 0) | (Sneaking ? 1L << 1 : 0) | (_sprinting ? 1L << 3 : 0) | (_spearSince is not null ? 1L << 4 : 0) | (_gliding ? 1L << 32 : 0) | (_swimming ? 1L << 57 : 0);
 
     /// <summary>Whether the player is flying with an elytra.</summary>
     public bool Gliding => _gliding;

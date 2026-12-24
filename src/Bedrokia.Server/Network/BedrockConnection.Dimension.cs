@@ -66,6 +66,8 @@ public sealed partial class BedrockConnection
         _portalCooldown = PortalCooldownTicks;
         _portalTicks = 0;
         Position = (x, y + EyeHeight, z);
+        Array.Clear(_positionHistory);
+        _spearSince = null;
         foreach (var key in _sentChunks)
         {
             var (cx, cz) = Game.World.UnpackChunkKey(key);

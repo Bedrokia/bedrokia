@@ -393,11 +393,12 @@ public static class Packets
             .Bool(false) // texture pack required
             // Game rules (name, editable, type 1 = bool, value). Without recipesunlock=false the client treats every
             // recipe as locked and refuses to craft.
-            .VarUInt32(4)
+            .VarUInt32(5)
             .String("dodaylightcycle").Bool(false).VarUInt32(1).Bool(d.DaylightCycle)
             .String("showcoordinates").Bool(false).VarUInt32(1).Bool(true)
             .String("recipesunlock").Bool(false).VarUInt32(1).Bool(false)
             .String("dolimitedcrafting").Bool(false).VarUInt32(1).Bool(false)
+            .String("invisiblearmor").Bool(false).VarUInt32(1).Bool(true) // the eye button that hides the armour
             .UInt32(0) // experiments
             .Bool(false).Bool(false).Bool(false) // experiments toggled, bonus chest, start with map
             .Byte(1) // player permissions: member

@@ -22,7 +22,7 @@ namespace Bedrokia.Server.Network;
 /// fish buckets, totem of undying, shield, mace; and the wear of tools, weapons and armour (vanilla durability).
 /// </summary>
 /// <remarks>
-/// ponytail: no Channeling (the server has no thunderstorm), nor charge attack for spears.
+/// ponytail: no Channeling (the server has no thunderstorm). Spears: BedrockConnection.Spears.cs.
 /// </remarks>
 public sealed partial class BedrockConnection
 {
@@ -59,6 +59,9 @@ public sealed partial class BedrockConnection
         var tick = _server.CurrentTick;
         switch (held.Type.Name)
         {
+            case var name when Spear.Of(name) is not null:
+                StartSpear(held);
+                return true;
             case "minecraft:crossbow" when held.Nbt?.ContainsKey("chargedItem") == true:
                 FireCrossbow(held); // loaded: a click shoots
                 return true;
@@ -120,6 +123,7 @@ public sealed partial class BedrockConnection
     {
         var since = _chargeSince;
         _chargeSince = null;
+        _spearSince = null;
         if (since is null || Inventory.Held is not { } held || Dead)
             return;
         var ticks = (int)(_server.CurrentTick - since.Value);
