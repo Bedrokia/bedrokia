@@ -79,6 +79,13 @@ public class MachineTests
         Assert.Contains(server.World.DroppedItems.All, d => d.Stack is { Count: 1, Type.Name: "minecraft:diamond" });
     }
 
+    /// <summary>Java's sizes here: the client took 64 from the creative inventory, the server refused and the item vanished.</summary>
+    [Theory]
+    [InlineData("armor_stand")]
+    [InlineData("cake")]
+    [InlineData("lodestone_compass")]
+    public void Items_that_stack_to_64_on_Bedrock_only(string item) => Assert.Equal(64, ItemStack.Of(item)!.MaxCount);
+
     [Fact]
     public void An_armor_stand_is_placed_dressed_undressed_and_broken()
     {
