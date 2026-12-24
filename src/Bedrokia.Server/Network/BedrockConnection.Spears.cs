@@ -254,7 +254,7 @@ public sealed partial class BedrockConnection
     public bool HideArmour { get; set; }
 
     /// <summary>Whether the armour is hidden right now: a hit shows it for 5 seconds.</summary>
-    public bool ArmourHidden => HideArmour && _server.CurrentTick >= _armourShownUntil;
+    public bool ArmourHidden => _server.Config.HideArmourButton && HideArmour && _server.CurrentTick >= _armourShownUntil;
 
     private void OnToggleArmourVisibility(ref BedrockReader reader) => HideArmour = reader.Bool();
 

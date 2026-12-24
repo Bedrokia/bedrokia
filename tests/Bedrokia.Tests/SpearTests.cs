@@ -143,6 +143,8 @@ public class SpearTests
         Assert.False(player.ArmourHidden);
         server.CurrentTick += 100;
         Assert.True(player.ArmourHidden);
+        server.Config.HideArmourButton = false; // hide-armor-button=off: a choice made before does not count
+        Assert.False(player.ArmourHidden);
     }
 
     [Fact]

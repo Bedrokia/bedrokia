@@ -361,7 +361,8 @@ public static class Packets
         int Difficulty = 2,
         bool DaylightCycle = true,
         int Dimension = 0,
-        IReadOnlyList<CustomBlockDefinition>? CustomBlocks = null);
+        IReadOnlyList<CustomBlockDefinition>? CustomBlocks = null,
+        bool HideArmourButton = true);
 
     /// <summary>Field order from gophertunnel (MIT) packet/start_game.go at protocol 2193.</summary>
     public static byte[] StartGame(StartGameData d)
@@ -398,7 +399,7 @@ public static class Packets
             .String("showcoordinates").Bool(false).VarUInt32(1).Bool(true)
             .String("recipesunlock").Bool(false).VarUInt32(1).Bool(false)
             .String("dolimitedcrafting").Bool(false).VarUInt32(1).Bool(false)
-            .String("invisiblearmor").Bool(false).VarUInt32(1).Bool(true) // the eye button that hides the armour
+            .String("invisiblearmor").Bool(false).VarUInt32(1).Bool(d.HideArmourButton) // the eye button that hides the armour
             .UInt32(0) // experiments
             .Bool(false).Bool(false).Bool(false) // experiments toggled, bonus chest, start with map
             .Byte(1) // player permissions: member

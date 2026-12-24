@@ -716,7 +716,7 @@ public sealed partial class BedrockConnection
                         Position.X, Position.Y, Position.Z,
                         spawn.X, spawn.Y, spawn.Z,
                         _server.Config.LevelName, _server.World.Time, (int)_server.Config.Difficulty, world.Settings.DaylightCycle, world.Dimension,
-                        Game.Custom.Blocks.CustomBlockRegistry.GetDefinitions())),
+                        Game.Custom.Blocks.CustomBlockRegistry.GetDefinitions(), _server.Config.HideArmourButton)),
                     Items.RegistryPacket,
                     Entities.ActorIdentifiers.Packet,
                     Biome.DefinitionListPacket);

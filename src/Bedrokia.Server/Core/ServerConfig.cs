@@ -115,6 +115,9 @@ public sealed class ServerConfig
 
     public bool KeepInventory { get; set; }
 
+    /// <summary>Players may hide their armour with the eye button of the inventory; off: no button, armour always shown.</summary>
+    public bool HideArmourButton { get; set; } = true;
+
     /// <summary>Looks for a newer Bedrokia release on GitHub and says so in the console.</summary>
     public bool CheckUpdates { get; set; } = true;
 
@@ -161,6 +164,7 @@ public sealed class ServerConfig
         ("obsidian-durability", "TNT explosions needed to break obsidian (factions raids; 0 = never, as vanilla)", c => c.ObsidianDurability.ToString(), (c, v) => c.ObsidianDurability = int.Parse(v)),
         ("force-gamemode", "on/off: players always join in the gamemode above instead of their saved one", c => OnOff(c.ForceGameMode), (c, v) => c.ForceGameMode = ParseBool(v)),
         ("keep-inventory", "on/off: players keep their items when they die", c => OnOff(c.KeepInventory), (c, v) => c.KeepInventory = ParseBool(v)),
+        ("hide-armor-button", "on/off: the eye button of the inventory that lets players hide their armor (off = armor always visible)", c => OnOff(c.HideArmourButton), (c, v) => c.HideArmourButton = ParseBool(v)),
         ("force-resources", "on/off: players must accept the server's resource packs to join", c => OnOff(c.ForceResourcePacks), (c, v) => c.ForceResourcePacks = ParseBool(v)),
         ("autosave-interval", "Seconds between automatic saves", c => c.AutosaveInterval.ToString(), (c, v) => c.AutosaveInterval = int.Parse(v)),
         ("webrtc-ports", "UDP port(s) for players: auto = all on the UDP port of server-port, or first-last = one port per player", c => c.WebRtcPorts, (c, v) => c.WebRtcPorts = v),
