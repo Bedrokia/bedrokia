@@ -49,7 +49,7 @@ public sealed partial class BedrockConnection
     internal bool LogInFake(PlayerIdentity identity, byte[] skin)
     {
         Identity = identity;
-        Info = new PlayerInfo(identity.Uuid, EntityId, identity.Name, identity.Xuid, 7, skin); // 7: Windows
+        Info = new PlayerInfo(identity.Uuid, EntityId, identity.Name, identity.Xuid, -1, skin); // -1: unknown device; the client leaves on a deprecated one (7, Windows 10)
         if (!_server.TryReserveSlot(this))
         {
             _transport.Disconnect("server full");

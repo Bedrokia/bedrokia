@@ -26,6 +26,10 @@ public static class PlayerPackets
 {
     private const int MaxImageBytes = 512 * 512 * 4;
 
+    // A client leaves ("enum value is deprecated") on a platform it no longer knows, 7 (Windows 10) for one, and the value comes
+    // from the login of another player: only the current ones pass, the rest is -1, unknown. Values from gophertunnel (MIT) os.go.
+    private static int Platform(int platform) => platform is >= 1 and <= 4 or 8 or >= 11 and <= 13 or 15 ? platform : -1;
+
     /// <summary>UUID as Bedrock writes it: each 8-byte half little-endian, most significant half first.</summary>
     public static BedrockWriter Uuid(this BedrockWriter writer, Guid uuid)
     {
@@ -118,7 +122,7 @@ public static class PlayerPackets
                 .String(p.Xuid)
                 .String("") // PlayFab id (1.26.60: moved here from the skin)
                 .String("") // platform chat id
-                .Int32(p.BuildPlatform)
+                .Int32(Platform(p.BuildPlatform))
                 .Bytes(p.Skin)
                 .Bool(false).Bool(false).Bool(false) // teacher, host, sub-client
                 .Int32BE(unchecked((int)0xFF000000)); // player colour (BE ARGB packing)
@@ -149,7 +153,7 @@ public static class PlayerPackets
             .VarUInt32(0) // entity links
             .Bool(false) // passenger of block (1.26.60)
             .String("") // device id
-            .Int32(p.BuildPlatform)
+            .Int32(Platform(p.BuildPlatform))
             .ToArray();
 
     /// <summary>

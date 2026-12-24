@@ -95,4 +95,20 @@ public class FakePlayerTests
         refusing.Tick();
         Assert.Empty(refusing.Players);
     }
+
+    // 7 (Windows 10) made every real client leave: "enum value is deprecated" in packet 63.
+    [Theory]
+    [InlineData(7, -1)]
+    [InlineData(0, -1)]
+    [InlineData(99, -1)]
+    [InlineData(-1, -1)]
+    [InlineData(1, 1)]
+    [InlineData(8, 8)]
+    public void The_player_list_only_carries_platforms_the_client_knows(int platform, int sent)
+    {
+        var r = new BedrockReader(PlayerPackets.PlayerListAdd([new PlayerInfo(Guid.NewGuid(), 5, "Bot", "", platform, Skin)]));
+        r.VarUInt32(); r.VarUInt32(); r.VarUInt32(); r.Bytes(1 + 16); r.VarInt64();
+        r.String(); r.String(); r.String(); r.String();
+        Assert.Equal(sent, r.Int32());
+    }
 }
