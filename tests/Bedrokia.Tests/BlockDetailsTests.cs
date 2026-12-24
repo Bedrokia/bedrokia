@@ -21,6 +21,7 @@ using Bedrokia.Server.Network;
 namespace Bedrokia.Tests;
 
 /// <summary>Vanilla details: what stands on a broken block falls, snow stacks, items merge, flyers float.</summary>
+[Collection("Custom registries")] // registers custom blocks
 public class BlockDetailsTests
 {
     private const int Floor = 150;

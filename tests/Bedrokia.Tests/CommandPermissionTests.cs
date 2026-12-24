@@ -66,6 +66,7 @@ public class CommandPermissionTests
     }
 }
 
+[Collection("Custom registries")] // lists every item
 public class CommandUsageTests
 {
     [Fact]

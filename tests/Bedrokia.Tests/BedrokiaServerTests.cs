@@ -17,6 +17,7 @@ using Bedrokia.Server.Core;
 
 namespace Bedrokia.Tests;
 
+[Collection("Custom registries")] // lists every item
 public class BedrokiaServerTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
