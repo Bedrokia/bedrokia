@@ -50,8 +50,12 @@ public sealed class BlockType
     public bool Unbreakable => Blocks.UnbreakableNames.Contains(Name);
 
     /// <summary>The same block with one state changed (facing, lit...), or this block when no such state exists.</summary>
-    public BlockType WithState(string key, object value) =>
-        Blocks.ByKey(new BlockType(0, Name, new OrderedDictionary<string, object>(States) { [key] = value }).Key) ?? this;
+    public BlockType WithState(string key, object value)
+    {
+        if (States.GetValueOrDefault(key) is bool)
+            value = Convert.ToBoolean(value); // a custom true/false state is not found by 1 or 0
+        return Blocks.ByKey(new BlockType(0, Name, new OrderedDictionary<string, object>(States) { [key] = value }).Key) ?? this;
+    }
 
     public override string ToString() => Key;
 }

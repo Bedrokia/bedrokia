@@ -262,8 +262,8 @@ public sealed partial class BedrokiaServer
             return;
         if (block.States.Keys.FirstOrDefault(k => k.EndsWith(":lit")) is { } litKey)
         {
-            var states = new OrderedDictionary<string, object>(block.States) { [litKey] = lit ? 1 : 0 };
-            if (Convert.ToInt32(block.States[litKey]) != (lit ? 1 : 0) && Blocks.ByKey(new BlockType(0, block.Name, states).Key) is { } shown)
+            var shown = block.WithState(litKey, lit ? 1 : 0);
+            if (shown != block)
             {
                 var kept = world.GetBlockEntity(x, y, z);
                 world.SetBlock(x, y, z, shown);

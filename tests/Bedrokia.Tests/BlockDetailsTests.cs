@@ -283,12 +283,14 @@ public class BlockDetailsTests
         Assert.Equal(2, Convert.ToInt32(placed[0].Block.States["test:rotation"])); // its front looks north, at the player
     }
 
-    [Fact]
-    public void A_custom_furnace_cooks_like_a_furnace_but_faster()
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(false, true)] // as AntaCore's furnaces
+    public void A_custom_furnace_cooks_like_a_furnace_but_faster(object off, object on)
     {
         var (server, _) = Arena();
         var id = "test:fast_furnace_" + Guid.NewGuid().ToString("N")[..8];
-        Bedrokia.Server.Game.Custom.Blocks.CustomBlockBuilder.Create(id).WithProperty("test:lit", 0, 1).Register();
+        Bedrokia.Server.Game.Custom.Blocks.CustomBlockBuilder.Create(id).WithProperty("test:lit", off, on).Register();
         server.RegisterFurnace(id, 6); // AntaCore's netherite furnace
         var block = Blocks.ByName(id)!;
         server.World.SetBlock(4, Floor, 4, block);
@@ -300,7 +302,11 @@ public class BlockDetailsTests
         for (var i = 0; i < 25; i++) // a vanilla furnace takes 200 ticks
             server.TickFurnaces();
         Assert.Equal("minecraft:iron_ingot", furnace.Items[2]?.Type.Name);
-        Assert.Equal(1, Convert.ToInt32(server.World.GetBlock(4, Floor, 4)!.States["test:lit"])); // lit while it burns
+        Assert.Equal(on, server.World.GetBlock(4, Floor, 4)!.States["test:lit"]); // lit while it burns
+        furnace.Items[1] = null;
+        furnace.BurnTicks = 0;
+        server.TickFurnaces();
+        Assert.Equal(off, server.World.GetBlock(4, Floor, 4)!.States["test:lit"]);
     }
 
     [Theory]
