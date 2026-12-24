@@ -854,7 +854,8 @@ public sealed class CustomEntityInstance
         uint index = 0;
         foreach (var (propName, propDef) in Definition.Properties)
         {
-            if (propDef.ClientSync && PropertyValues.TryGetValue(propName, out var val))
+            if (!propDef.ClientSync) continue; // the client counts only those it was told of
+            if (PropertyValues.TryGetValue(propName, out var val))
             {
                 switch (propDef.Type)
                 {

@@ -205,20 +205,13 @@ public sealed class CustomEntityTests
 
         Assert.Equal(4, entity.Properties.Count);
 
-        var syncNbt = CustomEntityRegistry.GetSyncPropertiesNbt();
-        Assert.NotNull(syncNbt);
-        Assert.True(syncNbt.ContainsKey("custom:elemental"));
-
-        var entry = syncNbt["custom:elemental"] as OrderedDictionary<string, object>;
-        Assert.NotNull(entry);
-        Assert.True(entry.ContainsKey("properties"));
-
-        var propsDict = entry["properties"] as OrderedDictionary<string, object>;
-        Assert.NotNull(propsDict);
-        Assert.True(propsDict.ContainsKey("custom:stage"));
-        Assert.True(propsDict.ContainsKey("custom:rage"));
-        Assert.True(propsDict.ContainsKey("custom:shielded"));
-        Assert.True(propsDict.ContainsKey("custom:element"));
+        var sync = Assert.Single(CustomEntityRegistry.GetSyncPropertiesNbt(), e => (string)e["type"] == "custom:elemental");
+        var list = ((NbtList)sync["properties"]).Values.Cast<OrderedDictionary<string, object>>().ToList();
+        Assert.Equal(["custom:stage", "custom:rage", "custom:shielded", "custom:element"], list.Select(p => (string)p["name"]));
+        Assert.Equal([0, 1, 2, 3], list.Select(p => (int)p["type"]));
+        Assert.Equal((1, 3), ((int)list[0]["min"], (int)list[0]["max"]));
+        Assert.Equal(["fire", "water", "earth", "air"], ((NbtList)list[3]["enum"]).Values.Cast<string>());
+        Assert.NotEmpty(Packets.SyncActorProperty(sync));
     }
 
     /// <summary>

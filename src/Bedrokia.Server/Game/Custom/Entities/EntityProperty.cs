@@ -101,8 +101,18 @@ public sealed class EntityProperty
     public static EntityProperty CreateEnum(string name, IReadOnlyList<string> values, string defaultValue, bool clientSync = true) =>
         new(name, EntityPropertyType.Enum, defaultValue, clientSync, enumValues: values);
 
+    /// <summary>What the client is told of it: types 0 int, 1 float, 2 bool, 3 enum.</summary>
+    internal OrderedDictionary<string, object> SyncNbt()
+    {
+        var nbt = new OrderedDictionary<string, object> { ["name"] = Name, ["type"] = (int)Type };
+        if (Type == EntityPropertyType.Int) (nbt["min"], nbt["max"]) = (MinInt, MaxInt);
+        if (Type == EntityPropertyType.Float) (nbt["min"], nbt["max"]) = (MinFloat, MaxFloat);
+        if (Type == EntityPropertyType.Enum) nbt["enum"] = new NbtList(Nbt.String, [.. EnumValues]);
+        return nbt;
+    }
+
     /// <summary>
-    /// Serializes this property definition into Bedrock NBT format for client sync registration.
+    /// Serializes this property definition into the format of an entity's JSON.
     /// </summary>
     public OrderedDictionary<string, object> BuildNbt()
     {

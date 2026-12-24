@@ -740,8 +740,7 @@ public sealed partial class BedrockConnection
                     Entities.ActorIdentifiers.Packet,
                     Biome.DefinitionListPacket);
                 Send(Entities.ActorProperties.Packets);
-                // Only with properties: the client rejects an empty compound and disconnects.
-                if (Game.Custom.Entities.CustomEntityRegistry.GetSyncPropertiesNbt() is { Count: > 0 } properties)
+                foreach (var properties in Game.Custom.Entities.CustomEntityRegistry.GetSyncPropertiesNbt())
                     Send(Packets.SyncActorProperty(properties));
                 break;
             }

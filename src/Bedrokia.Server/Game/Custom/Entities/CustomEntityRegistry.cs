@@ -136,28 +136,13 @@ public static class CustomEntityRegistry
     }
 
     /// <summary>
-    /// Generates the NBT compound for the Bedrock <see cref="Bedrokia.Protocol.PacketId.SyncActorProperty"/> packet.
-    /// Source: gophertunnel (MIT) minecraft/protocol/packet/sync_actor_property.go.
+    /// The content of the Bedrock <see cref="Bedrokia.Protocol.PacketId.SyncActorProperty"/> packets: one per entity with synced properties.
+    /// Layout as Geyser (MIT) sends it, entity/properties/GeyserEntityProperties.java.
     /// </summary>
-    public static OrderedDictionary<string, object> GetSyncPropertiesNbt()
-    {
-        var root = new OrderedDictionary<string, object>();
-        foreach (var entity in ByIdentifier.Values)
-        {
-            if (entity.Properties.Count > 0)
-            {
-                var propDict = new OrderedDictionary<string, object>();
-                foreach (var (_, prop) in entity.Properties)
-                    propDict[prop.Name] = prop.BuildNbt();
-
-                root[entity.Identifier] = new OrderedDictionary<string, object>
-                {
-                    ["properties"] = propDict
-                };
-            }
-        }
-        return root;
-    }
+    public static IEnumerable<OrderedDictionary<string, object>> GetSyncPropertiesNbt() =>
+        ByIdentifier.Values.Select(e => (e.Identifier, Synced: e.Properties.Values.Where(p => p.ClientSync).Select(p => (object)p.SyncNbt()).ToList()))
+            .Where(e => e.Synced.Count > 0)
+            .Select(e => new OrderedDictionary<string, object> { ["properties"] = new NbtList(Nbt.Compound, e.Synced), ["type"] = e.Identifier });
 
     /// <summary>
     /// Resets all registered custom entities and IDs for unit testing isolation.
