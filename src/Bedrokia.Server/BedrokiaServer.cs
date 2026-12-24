@@ -91,8 +91,11 @@ public sealed partial class BedrokiaServer
     /// <summary>The Nether: worlds/&lt;level-name&gt;/nether/.</summary>
     public World Nether { get; private set; } = null!;
 
-    /// <summary>Every open world (overworld, then the Nether).</summary>
-    public IEnumerable<World> Worlds => new[] { World, Nether }.Where(w => w is not null); // none before RunAsync
+    // Replaced and never changed: a world may open or close while someone goes through the list.
+    private World[] _worlds = [];
+
+    /// <summary>Every open world: the overworld, the Nether, then those of <see cref="LoadWorld"/>.</summary>
+    public IEnumerable<World> Worlds => _worlds; // none before RunAsync
 
     /// <summary>The open world of a dimension (0 overworld, 1 nether).</summary>
     public World WorldOf(int dimension) => dimension == 1 && Nether is not null ? Nether : World;
@@ -109,6 +112,7 @@ public sealed partial class BedrokiaServer
         Mobs.Load(world); // its animals appear when their chunks are loaded
         Vehicles.Load(world);
         Decorations.Load(world);
+        _worlds = [.. _worlds, world];
     }
 
     internal long NextEntityId() => Interlocked.Increment(ref _nextEntityId);
@@ -186,6 +190,7 @@ public sealed partial class BedrokiaServer
     internal void InitWorldForTesting(World? world = null)
     {
         World = world ?? World.OpenOrCreate(Path.Combine(Config.WorldsDirectory, Config.LevelName), Config.Seed);
+        _worlds = [];
         World.GetChunkAsync(0, 0).GetAwaiter().GetResult();
         Attach(World);
     }
@@ -466,7 +471,7 @@ public sealed partial class BedrokiaServer
         // Items left in the crafting grid or on the cursor go back to the inventory (dropped if full).
         if (leaving)
             foreach (var stack in player.Inventory.ReturnCraftingItems())
-                DropItem(stack, player.Position.X, player.Position.Y - BedrockConnection.EyeHeight + 0.5f, player.Position.Z);
+                DropItem(stack, player.Position.X, player.Position.Y - BedrockConnection.EyeHeight + 0.5f, player.Position.Z, world: player.World);
         try
         {
             player.Snapshot().Write(player.Info!.Uuid);
@@ -717,8 +722,9 @@ public sealed partial class BedrokiaServer
             using (Timings.Track(Timings.FullTick))
             {
                 CurrentTick++;
-                if (World is not null && World.Settings.DaylightCycle)
-                    World.Time++;
+                foreach (var world in _worlds)
+                    if (world != Nether && world.Settings.DaylightCycle)
+                        world.Time++;
 
                 using (Timings.Track(Timings.DroppedItems))
                 {
@@ -772,7 +778,7 @@ public sealed partial class BedrokiaServer
                 }
 
                 if (World is not null && CurrentTick % (TicksPerSecond * 30) == 0)
-                    Broadcast(Packets.SetTime((int)(World.Time % int.MaxValue)));
+                    BroadcastTime();
 
                 if (World is not null && CurrentTick % (TicksPerSecond * Config.AutosaveInterval) == 0)
                 {
@@ -1411,20 +1417,22 @@ public sealed partial class BedrokiaServer
                 "sunrise" => 23000,
                 var n => Int(n, 0, int.MaxValue),
             };
-            World.Time = args[0].ToLowerInvariant() switch
+            var world = Overworld(sender.Player?.World);
+            world.Time = args[0].ToLowerInvariant() switch
             {
-                "set" => World.Time - World.Time % 24000 + value,
-                "add" => World.Time + value,
+                "set" => world.Time - world.Time % 24000 + value,
+                "add" => world.Time + value,
                 _ => throw new CommandUsageException(),
             };
-            Broadcast(Packets.SetTime((int)(World.Time % int.MaxValue)));
-            sender.Reply($"Time is now {World.Time % 24000}.");
+            BroadcastTime();
+            sender.Reply($"Time is now {world.Time % 24000}.");
         });
         Add("setworldspawn", "Sets the world spawn to your position.", "", "bedrokia.command.setworldspawn", (sender, _) =>
         {
             var (x, y, z) = Self(sender).Position;
-            World.Spawn = ((int)Math.Floor(x), (int)Math.Floor(y - BedrockConnection.EyeHeight), (int)Math.Floor(z));
-            sender.Reply($"World spawn set to {World.Spawn}.");
+            var world = Overworld(Self(sender).World);
+            world.Spawn = ((int)Math.Floor(x), (int)Math.Floor(y - BedrockConnection.EyeHeight), (int)Math.Floor(z));
+            sender.Reply($"World spawn set to {world.Spawn}.");
         });
 
         Add("op", "Makes a player a server operator.", "<player:player>", "bedrokia.command.op", (sender, args) =>

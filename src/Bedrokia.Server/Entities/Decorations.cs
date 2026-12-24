@@ -147,6 +147,14 @@ public sealed class DecorationManager(BedrokiaServer server)
         }
     }
 
+    /// <summary>A world closes: its armor stands go, already saved.</summary>
+    internal void Forget(World world)
+    {
+        foreach (var stand in _stands.Where(s => s.World == world))
+            Broadcast(stand, Packets.RemoveActor(stand.EntityId));
+        _stands.RemoveAll(s => s.World == world);
+    }
+
     public void Forget(BedrockConnection player)
     {
         foreach (var stand in _stands)

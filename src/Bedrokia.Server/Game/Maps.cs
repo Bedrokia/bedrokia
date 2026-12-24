@@ -93,6 +93,14 @@ public sealed class MapManager(BedrokiaServer server)
 
     private sealed record SavedMap(int CenterX, int CenterZ, string Pixels);
 
+    /// <summary>A world closes: its maps are written, then read again from its folder when it comes back.</summary>
+    internal void Forget(World world)
+    {
+        Save();
+        foreach (var id in _maps.Where(m => m.Value.World == world).Select(m => m.Key).ToList())
+            _maps.Remove(id);
+    }
+
     public void Save()
     {
         foreach (var map in _maps.Values.Where(m => m.Dirty))

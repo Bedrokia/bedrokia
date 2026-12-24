@@ -40,6 +40,8 @@ public sealed class FallingBlocks(BedrokiaServer server, World world)
     /// <summary>Number of falling blocks currently active in the world.</summary>
     public int Count => _falling.Count;
 
+    internal IEnumerable<long> Ids => _falling.Select(f => f.EntityId);
+
     public void Spawn(int x, int y, int z, BlockType block)
     {
         if (server.Events.HasBlockFall)

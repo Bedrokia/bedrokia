@@ -28,6 +28,10 @@ public sealed partial class BedrockConnection
     /// <summary>Bed this player last slept in: their respawn point while it exists.</summary>
     public (int X, int Y, int Z)? BedSpawn { get; private set; }
 
+    // The world of BedSpawn or AnchorSpawn.
+    private World? _spawnWorld;
+    private World? SpawnWorld => _spawnWorld is not null && _server.Worlds.Contains(_spawnWorld) ? _spawnWorld : null;
+
     /// <summary>Uses the clicked block; returns false if it does nothing (then the held item is used or placed).</summary>
     private bool UseBlock(BlockType block, int x, int y, int z, int face = 0)
     {
@@ -394,21 +398,22 @@ public sealed partial class BedrockConnection
         {
             BedSpawn = (x, y + 1, z);
             AnchorSpawn = null;
+            _spawnWorld = World;
             SendMessage("§7Respawn point set.");
         }
-        var time = _server.World.Time % 24000;
+        var time = World.Time % 24000;
         if (time is < 12542 or > 23459)
         {
             SendMessage("§7You can only sleep at night.");
             return;
         }
-        _sleepingNight = _server.World.Time / 24000;
-        var players = _server.Players.Where(p => p.IsInGame && p.World == _server.World).ToList(); // players in the Nether do not count
+        _sleepingNight = World.Time / 24000;
+        var players = _server.Players.Where(p => p.IsInGame && p.World == World).ToList(); // players in the Nether do not count
         if (players.All(p => p._sleepingNight == _sleepingNight))
         {
-            _server.World.Time = (_server.World.Time / 24000 + 1) * 24000;
+            World.Time = (World.Time / 24000 + 1) * 24000;
             if (Server?.Events is { HasPlayerSleepSkipNight: true } skipEvs) skipEvs.OnPlayerSleepSkipNight(new PlayerSleepSkipNightEvent(this));
-            _server.Broadcast(Packets.SetTime((int)(_server.World.Time % int.MaxValue)));
+            _server.BroadcastTime();
             _server.BroadcastMessage("§eGood morning! The night was skipped.");
         }
         else

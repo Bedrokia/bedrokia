@@ -564,12 +564,14 @@ public sealed partial class BedrockConnection
             SendVitals();
             return;
         }
-        var (sx, sy, sz) = BedSpawn is { } bed && _server.World?.GetBlock(bed.X, bed.Y - 1, bed.Z)?.Name == "minecraft:bed" ? bed : (_server.World?.Spawn ?? (0, 64, 0));
+        var inBed = BedSpawn is { } bed && SpawnWorld?.GetBlock(bed.X, bed.Y - 1, bed.Z)?.Name == "minecraft:bed";
+        var (sx, sy, sz) = inBed ? BedSpawn!.Value : _server.World?.Spawn ?? (0, 64, 0);
         var anchor = AnchorRespawn();
         var respawnEvent = new PlayerRespawnEvent(this, anchor is var (ax, ay, az) ? (ax, ay + EyeHeight, az) : (sx + 0.5f, sy + EyeHeight, sz + 0.5f));
         _server.Events.OnPlayerRespawn(respawnEvent);
 
         var (rx, ry, rz) = respawnEvent.RespawnPosition;
+        var home = SpawnWorld;
         Send(EntityPackets.Respawn(EntityId, rx, ry, rz));
         Dead = false;
         Health = MaxHealth;
@@ -578,7 +580,7 @@ public sealed partial class BedrockConnection
         _exhaustion = 0;
         ResetHazards();
         SendVitals();
-        ChangeDimension(anchor is null ? _server.World! : _server.Nether, rx, ry - EyeHeight, rz, respawn: true); // dying in the Nether brings the player back to the overworld
+        ChangeDimension(anchor is not null || inBed ? home! : _server.World!, rx, ry - EyeHeight, rz, respawn: true); // dying in the Nether brings the player back to the overworld
         // Others still see the corpse: re-add the player.
         _server.BroadcastInExcept(World, this, Packets.RemoveActor(EntityId));
         if (Info is not null && !Vanished)
@@ -1155,9 +1157,9 @@ public sealed partial class BedrockConnection
     internal bool SpawnProtected(int x, int z)
     {
         var radius = _server.Config.SpawnProtection;
-        if (radius <= 0 || IsOp || World != _server.World)
+        if (radius <= 0 || IsOp || World == _server.Nether)
             return false;
-        var (sx, _, sz) = _server.World.Spawn;
+        var (sx, _, sz) = World.Spawn;
         return Math.Abs(x - sx) <= radius && Math.Abs(z - sz) <= radius;
     }
 }

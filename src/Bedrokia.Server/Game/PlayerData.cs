@@ -15,10 +15,11 @@ using Bedrokia.Server.Core;
 namespace Bedrokia.Server.Game;
 
 /// <summary>What is kept of a player between sessions: position, game mode and items. One JSON file per player.</summary>
+/// <param name="World">Name of the world the position is in (<see cref="BedrokiaServer.WorldByName"/>); null in the files of older versions.</param>
 
 public sealed record PlayerData(float X, float Y, float Z, GameMode GameMode, int SelectedSlot,
     List<PlayerData.SavedStack> Main, List<PlayerData.SavedStack> Armour, List<PlayerData.SavedStack> Offhand,
-    int Level = 0, float Progress = 0, List<PlayerData.SavedStack>? EnderChest = null, int Dimension = 0, bool HideArmour = false)
+    int Level = 0, float Progress = 0, List<PlayerData.SavedStack>? EnderChest = null, int Dimension = 0, bool HideArmour = false, string? World = null)
 {
     /// <param name="Nbt">Item NBT (enchantments...) as base64 little-endian NBT, null when none.</param>
     public sealed record SavedStack(int Slot, string Item, int Count, short Meta, string? Block, string? Nbt = null);

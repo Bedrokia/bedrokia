@@ -578,6 +578,18 @@ public sealed class VehicleManager(BedrokiaServer server)
     }
 
     /// <summary>A player left: off their vehicle, forgotten as a viewer.</summary>
+    /// <summary>A world closes: its boats and minecarts go, already saved with what they hold.</summary>
+    internal void Forget(World world)
+    {
+        foreach (var vehicle in _vehicles.Where(v => v.World == world))
+        {
+            vehicle.Gone = true;
+            foreach (var viewer in vehicle.Viewers)
+                viewer.Send(Packets.RemoveActor(vehicle.EntityId));
+        }
+        _vehicles.RemoveAll(v => v.World == world);
+    }
+
     public void Forget(BedrockConnection player)
     {
         foreach (var vehicle in _vehicles)

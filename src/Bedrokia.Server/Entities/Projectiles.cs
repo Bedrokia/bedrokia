@@ -705,6 +705,13 @@ public sealed class ProjectileManager(BedrokiaServer server)
         }
     }
 
+    internal void Forget(World world)
+    {
+        for (var i = _projectiles.Count - 1; i >= 0; i--)
+            if (_projectiles[i].World == world)
+                Remove(i);
+    }
+
     private void Remove(int index)
     {
         var p = _projectiles[index];

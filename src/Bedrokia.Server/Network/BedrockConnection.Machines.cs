@@ -241,6 +241,7 @@ public sealed partial class BedrockConnection
         if (World.Dimension == 1)
         {
             AnchorSpawn = (x, y, z);
+            _spawnWorld = World;
             BedSpawn = null;
             SendMessage("§7Respawn point set.");
             SoundAt(x, y, z, "respawn_anchor.set_spawn");
@@ -256,7 +257,7 @@ public sealed partial class BedrockConnection
     {
         if (AnchorSpawn is not var (x, y, z))
             return null;
-        var nether = _server.Nether;
+        var nether = SpawnWorld;
         if (nether?.GetBlock(x, y, z) is not { Name: "minecraft:respawn_anchor" } anchor || Convert.ToInt32(anchor.States["respawn_anchor_charge"]) is var charge && charge == 0)
         {
             // ponytail: an anchor nobody is near is not loaded and counts as lost; load its chunk first if players complain.

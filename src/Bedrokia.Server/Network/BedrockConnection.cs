@@ -658,8 +658,8 @@ public sealed partial class BedrockConnection
         _stage = Stage.ResourcePacks;
         Send(Packets.PlayStatus(PlayStatus.LoginSuccess), _server.ResourcePacks.InfoPacket(_server.Config.ForceResourcePacks));
         // While the client deals with resource packs, its chunks get ready where it logged off.
-        if (PlayerData.Read(Identity!.Uuid) is { } saved)
-            _server.Preload(_server.WorldOf(saved.Dimension), (int)Math.Floor(saved.X) >> 4, (int)Math.Floor(saved.Z) >> 4, Math.Min(_server.Config.ViewDistance, 6));
+        if (PlayerData.Read(Identity!.Uuid) is { } saved && _server.WorldOf(saved) is { } world)
+            _server.Preload(world, (int)Math.Floor(saved.X) >> 4, (int)Math.Floor(saved.Z) >> 4, Math.Min(_server.Config.ViewDistance, 6));
     }
 
     // Response (0 refused, 1 send packs, 2 all downloaded, 3 completed), its name, and for 1 the packs to send.
@@ -705,15 +705,16 @@ public sealed partial class BedrockConnection
             {
                 _stage = Stage.ChunkRadius;
                 var saved = PlayerData.Read(Identity!.Uuid);
-                if (saved is not null)
-                    _world = _server.WorldOf(saved.Dimension);
+                var savedWorld = saved is null ? null : _server.WorldOf(saved);
+                _world = savedWorld;
                 var world = World;
                 var spawn = _server.World.Spawn;
                 Position = (spawn.X + 0.5f, spawn.Y + EyeHeight, spawn.Z + 0.5f);
                 GameMode = _server.Config.GameMode;
                 if (saved is not null)
                 {
-                    Position = (saved.X, saved.Y + EyeHeight, saved.Z); // saved at the feet, Position is the eyes
+                    if (savedWorld is not null) // else the spawn: these coordinates mean nothing in another world
+                        Position = (saved.X, saved.Y + EyeHeight, saved.Z); // saved at the feet, Position is the eyes
                     if (!_server.Config.ForceGameMode)
                         GameMode = saved.GameMode;
                     Inventory.SelectedSlot = Math.Clamp(saved.SelectedSlot, 0, 8);
@@ -733,7 +734,7 @@ public sealed partial class BedrockConnection
                         EntityId, (int)GameMode,
                         Position.X, Position.Y, Position.Z,
                         spawn.X, spawn.Y, spawn.Z,
-                        _server.Config.LevelName, _server.World.Time, (int)_server.Config.Difficulty, world.Settings.DaylightCycle, world.Dimension,
+                        _server.Config.LevelName, _server.Overworld(world).Time, (int)_server.Config.Difficulty, world.Settings.DaylightCycle, world.Dimension,
                         Game.Custom.Blocks.CustomBlockRegistry.GetDefinitions(), _server.Config.HideArmourButton)),
                     Items.RegistryPacket,
                     Entities.ActorIdentifiers.Packet,
@@ -1357,7 +1358,7 @@ public sealed partial class BedrockConnection
 
     /// <summary>What to save for this player.</summary>
     public PlayerData Snapshot() => new(Position.X, Position.Y - EyeHeight, Position.Z, GameMode, Inventory.SelectedSlot,
-        PlayerData.Save(Inventory.Main), PlayerData.Save(Inventory.Armour), PlayerData.Save(Inventory.Offhand), ExperienceLevel, ExperienceProgress, PlayerData.Save(Inventory.EnderChest), World.Dimension, HideArmour);
+        PlayerData.Save(Inventory.Main), PlayerData.Save(Inventory.Armour), PlayerData.Save(Inventory.Offhand), ExperienceLevel, ExperienceProgress, PlayerData.Save(Inventory.EnderChest), World.Dimension, HideArmour, _server.NameOf(World));
 
     // Blocks a placed block replaces (Dragonfly block/*.go ReplaceableBy).
     private static readonly HashSet<string> Replaceable =
@@ -1812,7 +1813,7 @@ public sealed partial class BedrockConnection
             if (!_sentChunks.Contains(World.ChunkKey(cx + dx, cz + dz)))
                 return;
         _stage = Stage.Spawning;
-        Send(Packets.PlayStatus(PlayStatus.PlayerSpawn), Items.CreativeContentPacket, Recipes.CraftingDataPacket, Recipes.TrimDataPacket, Packets.SetTime((int)_server.World.Time),
+        Send(Packets.PlayStatus(PlayStatus.PlayerSpawn), Items.CreativeContentPacket, Recipes.CraftingDataPacket, Recipes.TrimDataPacket, Packets.SetTime((int)(_server.Overworld(World).Time % int.MaxValue)),
             PlayerPackets.SetPlayerData(EntityId, Name), PlayerPackets.PlayerAttributes(EntityId, Health, Food, Saturation, ExperienceLevel, ExperienceProgress));
         Send([.. Inventory.ContentPackets()]);
         SendCommands();

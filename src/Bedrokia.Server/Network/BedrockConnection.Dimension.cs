@@ -16,7 +16,8 @@ namespace Bedrokia.Server.Network;
 
 /// <summary>
 /// The world a player is in (overworld or Nether), dimension changes and nether portals.
-/// Dimension change sequence from Dragonfly (MIT) session/session.go changeDimension; portal frames, the 1:8 scale
+/// Dimension change sequence from Dragonfly (MIT) session/session.go changeDimension, and as there two worlds of the
+/// same dimension only change the chunks (the client ignores a change to the dimension it is in); portal frames, the 1:8 scale
 /// and the 4 s wait as in vanilla.
 /// </summary>
 public sealed partial class BedrockConnection
@@ -37,7 +38,7 @@ public sealed partial class BedrockConnection
 
     /// <summary>
     /// Moves the player to (x, y, z) (feet) in <paramref name="target"/>: the client shows the dimension change
-    /// screen, the players and items of the old world disappear and those of the new one appear.
+    /// screen when the dimension is another one, the players and items of the old world disappear and those of the new one appear.
     /// </summary>
     public void ChangeDimension(World target, float x, float y, float z, bool respawn = false)
     {
@@ -46,12 +47,14 @@ public sealed partial class BedrockConnection
             Teleport(x, y, z);
             return;
         }
-        if (Server?.Events is { HasPlayerDimensionChange: true } dimEvs)
+        var sameDimension = target.Dimension == World.Dimension;
+        if (!sameDimension && Server?.Events is { HasPlayerDimensionChange: true } dimEvs)
         {
             var dimEv = new PlayerDimensionChangeEvent(this, World.Dimension, target.Dimension);
             if (!dimEvs.OnPlayerDimensionChange(dimEv)) return;
         }
         CloseContainer(notifyClient: true);
+        _server.Vehicles.Dismount(this, teleport: false);
         var old = World;
         _server.BroadcastInExcept(old, this, Packets.RemoveActor(EntityId));
         foreach (var other in _server.Players.Where(p => p.IsInGame && p != this && p.World == old))
@@ -60,6 +63,9 @@ public sealed partial class BedrockConnection
             Send(Packets.RemoveActor(item.EntityId));
         foreach (var orb in old.ExperienceOrbs.All)
             Send(Packets.RemoveActor(orb.EntityId));
+        if (sameDimension) // a dimension change clears these by itself
+            foreach (var id in _server.LooseEntities(old))
+                Send(Packets.RemoveActor(id));
 
         _world = target;
         if (Server?.Events is { HasPlayerWorldChange: true } worldEvs) worldEvs.OnPlayerWorldChange(new PlayerWorldChangeEvent(this, old, target));
@@ -76,13 +82,18 @@ public sealed partial class BedrockConnection
         _sentChunks.Clear();
         _requestedChunks.Clear();
         _centerChunk = (int.MinValue, int.MinValue);
-        Send(new BedrockWriter().VarUInt32(ChangeDimensionId).VarInt32(target.Dimension).Vec3(x, y + EyeHeight, z)
+        var stopSounds = new BedrockWriter().VarUInt32(StopSoundId).String("").Bool(true).Bool(false).ToArray();
+        if (sameDimension)
+            Send(Packets.MovePlayer(EntityId, x, y + EyeHeight, z, Pitch, Yaw, Yaw, teleport: true, onGround: false), stopSounds);
+        else Send(new BedrockWriter().VarUInt32(ChangeDimensionId).VarInt32(target.Dimension).Vec3(x, y + EyeHeight, z)
                 .Bool(respawn).Bool(false).ToArray(), // no loading screen id
-            new BedrockWriter().VarUInt32(StopSoundId).String("").Bool(true).Bool(false).ToArray(),
+            stopSounds,
             Packets.PlayStatus(PlayStatus.PlayerSpawn),
             // Since 1.19.50 the server sends the "dimension change done" acknowledgement itself.
             new BedrockWriter().VarUInt32(PlayerActionId).VarUInt64((ulong)EntityId).VarInt32(PlayerActionDimensionChangeDone)
                 .BlockPos(0, 0, 0).BlockPos(0, 0, 0).VarInt32(0).ToArray());
+        // ponytail: a world with a stopped sun, entered from one where it moves, is only set right every 30 s; send GameRulesChanged if it shows.
+        Send(Packets.SetTime((int)(_server.Overworld(target).Time % int.MaxValue)));
         UpdateChunks(ChunkPosition.X, ChunkPosition.Z);
 
         if (!Vanished)
@@ -130,6 +141,8 @@ public sealed partial class BedrockConnection
     // within 16 blocks or built.
     private void TravelThroughPortal(int x, int y, int z)
     {
+        if (World != _server.World && World != _server.Nether)
+            return; // the Nether belongs to the main world: the way back would lead there
         var toNether = World.Dimension == 0;
         var target = toNether ? _server.Nether : _server.World;
         if (target is null || target == World)

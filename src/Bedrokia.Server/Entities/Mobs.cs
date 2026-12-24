@@ -2129,6 +2129,17 @@ public sealed partial class MobManager(BedrokiaServer server)
         mob.Viewers.Clear();
     }
 
+    /// <summary>A world closes: its mobs go, already saved.</summary>
+    internal void Forget(World world)
+    {
+        foreach (var mob in _mobs.Where(m => m.World == world).ToList())
+            Remove(mob, EntityDespawnReason.ChunkUnload);
+        foreach (var knot in _knots.Where(k => k.World == world).ToList())
+            RemoveKnot(knot);
+        _hazards.RemoveAll(h => h.World == world);
+        _dormant.Remove(world);
+    }
+
     /// <summary>A player left: forget it as a viewer.</summary>
     public void Forget(BedrockConnection player)
     {
