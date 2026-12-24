@@ -386,6 +386,17 @@ public sealed partial class BedrockConnection
                 Send(Inventory.ConsumeHeld());
             return true;
         }
+        if (item == "sulfur_cube_bucket")
+        {
+            if (World.GetBlock(x + fx, y + fy, z + fz) is not { } air || BlockPhysics(air) || SpawnProtected(x + fx, z + fz)
+                || _server.Mobs.Spawn(MobKind.SulfurCube, x + fx + 0.5, y + fy, z + fz + 0.5, World) is not { } cube)
+                return false;
+            cube.Persistent = true;
+            _server.PlaySound("item.sulfur_cube.empty", cube.X, cube.Y, cube.Z, World);
+            if (survival)
+                GiveBucket("bucket");
+            return true;
+        }
         // Fish buckets: water and the fish in it.
         if (FishInBucket(item) is { } fish)
         {

@@ -90,6 +90,7 @@ public sealed partial class MobManager
             new(MobKind.ZombieHorse, 5, 1, 1, true, false, b => T(b, "savanna") || T(b, "plains") || T(b, "ice_plains")) { On = ["minecraft:grass_block"] },
             new(MobKind.Drowned, 100, 2, 4, true, false, Ocean) { Medium = SpawnMedium.Water, Density = 5 },
             new(MobKind.Drowned, 5, 1, 1, true, false, b => T(b, "river")) { Medium = SpawnMedium.Water, Density = 2 },
+            new(MobKind.SulfurCube, 150, 2, 4, false, true, b => T(b, "sulfur_caves")) { AnyLight = true, On = ["minecraft:sulfur", "minecraft:cinnabar"] },
             new(MobKind.Bat, 10, 8, 8, false, true, b => T(b, "overworld") && !T(b, "deep_dark")) { On = BatStone },
 
             // Animals: on grass, in the daylight.

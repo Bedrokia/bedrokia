@@ -179,4 +179,18 @@ public class SulfurCubeTests
         Assert.False(calf.Baby);
         Assert.False(server.Mobs.Interact(player, calf)); // grown up
     }
+
+    [Fact]
+    public void A_bucket_takes_a_free_medium_cube_only()
+    {
+        var (server, player) = Arena();
+        player.Inventory.Main[player.Inventory.SelectedSlot] = ItemStack.Of("bucket");
+        var full = Cube(server, "dirt");
+        server.Mobs.Interact(player, full);
+        Assert.Contains(full, server.Mobs.All);
+        var free = Cube(server, null, 4.5);
+        Assert.True(server.Mobs.Interact(player, free));
+        Assert.DoesNotContain(free, server.Mobs.All);
+        Assert.Contains(player.Inventory.Main.Slots, s => s?.Type.Name == "minecraft:sulfur_cube_bucket");
+    }
 }

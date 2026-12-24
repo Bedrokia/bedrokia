@@ -1627,6 +1627,16 @@ public sealed partial class MobManager(BedrokiaServer server)
             player.GiveItem(bucket);
             return true;
         }
+        // An empty one takes a medium sulfur cube without a block.
+        if (name == "minecraft:bucket" && mob.Kind == MobKind.SulfurCube && !mob.Baby && mob.Carried is null && ItemStack.Of("sulfur_cube_bucket") is { } cube)
+        {
+            Remove(mob, EntityDespawnReason.Removed);
+            server.PlaySound("item.sulfur_cube.fill", mob.X, mob.Y, mob.Z, mob.World);
+            if (!creative)
+                player.Send(player.Inventory.ConsumeHeld());
+            player.GiveItem(cube);
+            return true;
+        }
         if (name == "minecraft:shears" && mob.Kind == MobKind.Sheep && !mob.Sheared && !mob.Baby)
         {
             if (server.Events.HasSheepShear)
