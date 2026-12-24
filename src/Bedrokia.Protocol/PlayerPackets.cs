@@ -264,7 +264,7 @@ public static class PlayerPackets
             w.VarUInt32(animation.Type).Float32(animation.Frames).VarUInt32(animation.Expression);
         }
         Image(w, cape);
-        return w.ByteArray(geometry.Length == 0 ? "{}"u8 : Json(geometry))
+        return w.ByteArray(Json(geometry))
             .ByteArray(engineVersion.Length == 0 ? Encoding.UTF8.GetBytes(ProtocolInfo.GameVersion) : engineVersion)
             .ByteArray(animationData.Length == 0 ? [] : Json(animationData))
             .String(capeId)
@@ -298,6 +298,7 @@ public static class PlayerPackets
     }
 
     // The client leaves ("must contain valid JSON") on a skin of the player list that breaks this: one player would make everyone leave.
+    // Empty is not JSON either: "{}" then, as Dragonfly (MIT) does for a skin without a model (session_list.go).
     private static byte[] Json(byte[] json)
     {
         try
@@ -305,9 +306,9 @@ public static class PlayerPackets
             using var _ = JsonDocument.Parse(json);
             return json;
         }
-        catch (JsonException e)
+        catch (JsonException)
         {
-            throw new InvalidDataException("Malformed skin JSON.", e);
+            return "{}"u8.ToArray();
         }
     }
 

@@ -113,16 +113,17 @@ public class FakePlayerTests
     }
 
     // An empty model made every real client leave: "Packet field must contain valid JSON" in packet 63.
-    [Fact]
-    public void A_skin_without_a_model_carries_valid_json()
+    [Theory]
+    [InlineData("")]
+    [InlineData("{")]
+    public void A_skin_without_a_good_model_carries_valid_json(string model)
     {
-        var r = new BedrockReader(Skin);
+        var r = new BedrockReader(PlayerPackets.CustomSkin("s", 64, 64, new byte[64 * 64 * 4], "geometry.x", model));
         r.String();
         System.Text.Json.JsonDocument.Parse(r.ByteArray().ToArray()).Dispose(); // resource patch
         r.Bytes(8); r.ByteArray(); // image
         r.VarUInt32(); // animations
         r.Bytes(8); r.ByteArray(); // cape
         Assert.Equal("{}", System.Text.Encoding.UTF8.GetString(r.ByteArray()));
-        Assert.Throws<InvalidDataException>(() => PlayerPackets.CustomSkin("s", 64, 64, new byte[64 * 64 * 4], "geometry.x", "{"));
     }
 }
