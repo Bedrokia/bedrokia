@@ -2328,7 +2328,7 @@ public static class BlockPhysics
     {
         var shapes = new List<double[][]>();
         var blocks = new Dictionary<string, double[][][]>();
-        foreach (var line in System.Text.Encoding.UTF8.GetString(Items.Resource("block_shapes.tsv")).Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        foreach (var line in System.Text.Encoding.UTF8.GetString(Items.Resource("block_shapes.tsv")).Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
             if (line[0] == '=')
                 shapes.Add(line == "=-" ? NoBox : [.. line[1..].Split(';').Select(b => b.Split(',').Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray())]);
             else if (line[0] != '#' && line.Split('\t') is [var name, var ids])
