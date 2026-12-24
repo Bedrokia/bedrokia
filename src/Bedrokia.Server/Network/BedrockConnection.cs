@@ -106,6 +106,7 @@ public sealed partial class BedrockConnection
     public void Teleport(float x, float y, float z)
     {
         Position = (x, y + EyeHeight, z);
+        Array.Clear(_positionHistory); // a teleport is not a speed
         var packet = Packets.MovePlayer(EntityId, x, y + EyeHeight, z, 0, 0, 0, teleport: true, onGround: false);
         Send(packet);
         _server.BroadcastInExcept(World, this, packet);
@@ -323,6 +324,7 @@ public sealed partial class BedrockConnection
         _handlers[PacketId.NPCRequest] = OnNPCRequest;
         _handlers[PacketId.PlayerAction] = OnPlayerAction;
         _handlers[PacketId.PlayerAuthInput] = OnPlayerAuthInput;
+        _handlers[ToggleArmourVisibilityId] = OnToggleArmourVisibility;
         _handlers[PacketId.PlayerSkin] = OnPlayerSkin;
         _handlers[PacketId.RequestAbility] = OnRequestAbility;
         _handlers[PacketId.RequestChunkRadius] = OnRequestChunkRadiusPacket;
@@ -446,6 +448,7 @@ public sealed partial class BedrockConnection
         if (action == InventoryPackets.InteractOpenInventory && (!_inventoryOpen || Environment.TickCount64 - _inventoryOpenedAt > 1000))
         {
             _inventoryOpen = true;
+            _spearSince = null;
             _inventoryOpenedAt = Environment.TickCount64;
             Send(OpenWindow(0, InventoryPackets.ContainerTypeInventory,
                 (int)Position.X, (int)Position.Y, (int)Position.Z));
@@ -703,6 +706,7 @@ public sealed partial class BedrockConnection
                         PlayerData.Load(Inventory.EnderChest, ender);
                     ExperienceLevel = Math.Max(0, saved.Level);
                     ExperienceProgress = Math.Clamp(saved.Progress, 0, 1);
+                    HideArmour = saved.HideArmour;
                 }
                 Send(
                     Packets.JigsawStructureData(),
@@ -850,6 +854,7 @@ public sealed partial class BedrockConnection
             {
                 _server.BroadcastInExcept(World, this, Entities.EntityPackets.Swing(EntityId));
                 _server.BroadcastInExcept(World, this, LevelSound("attack.nodamage", Position.X, Position.Y, Position.Z, -1));
+                Lunge();
             }
         }
         if (sneaking && !Sneaking && Riding is not null)
@@ -1146,7 +1151,7 @@ public sealed partial class BedrockConnection
             OnDropTransaction(ref reader);
             return;
         }
-        if (type == 4) // release item: stopped eating, or a drawn bow, crossbow or trident is let go
+        if (type == 4) // release item: stopped eating, or a drawn bow, crossbow, trident or spear is let go
         {
             _eatingSince = -1;
             OnReleaseItem();
@@ -1286,7 +1291,7 @@ public sealed partial class BedrockConnection
 
     /// <summary>What to save for this player.</summary>
     public PlayerData Snapshot() => new(Position.X, Position.Y - EyeHeight, Position.Z, GameMode, Inventory.SelectedSlot,
-        PlayerData.Save(Inventory.Main), PlayerData.Save(Inventory.Armour), PlayerData.Save(Inventory.Offhand), ExperienceLevel, ExperienceProgress, PlayerData.Save(Inventory.EnderChest), World.Dimension);
+        PlayerData.Save(Inventory.Main), PlayerData.Save(Inventory.Armour), PlayerData.Save(Inventory.Offhand), ExperienceLevel, ExperienceProgress, PlayerData.Save(Inventory.EnderChest), World.Dimension, HideArmour);
 
     // Blocks a placed block replaces (Dragonfly block/*.go ReplaceableBy).
     private static readonly HashSet<string> Replaceable =
