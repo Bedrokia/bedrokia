@@ -19,12 +19,17 @@ namespace Bedrokia.Server.Entities;
 /// </summary>
 internal static class ActorProperties
 {
-    private static readonly string[] Archetypes = ["none", "bouncy", "regular", "slow_bouncy", "slow_flat", "fast_flat", "light", "fast_sliding", "slow_sliding",
-        "sticky", "high_resistance", "explosive", "hot"];
+    // In the order of the property in Mojang's sulfur_cube.json (1.26.70).
+    internal static readonly string[] Archetypes = ["none", "bouncy", "regular", "slow_bouncy", "slow_flat", "fast_flat", "light", "fast_sliding", "slow_sliding",
+        "sticky", "high_resistance", "explosive", "hot", "cold"];
+
+    // Asked every tick for each cube.
+    private static readonly Dictionary<string, int> ArchetypeByItem = Archetypes.Index()
+        .SelectMany(a => Game.Recipes.TagItems("minecraft:sulfur_cube_archetype_" + a.Item).Select(item => (item, a.Index)))
+        .DistinctBy(a => a.item).ToDictionary(a => a.item, a => a.Index);
 
     /// <summary>What a sulfur cube holding this item is, as its synced property counts them: 0 for none or an item it does not take.</summary>
-    internal static int ArchetypeOf(string? item) => item is null ? 0
-        : Math.Max(0, Array.FindIndex(Archetypes, a => Game.Recipes.Tags.TryGetValue("minecraft:sulfur_cube_archetype_" + a, out var items) && items.Contains(item)));
+    internal static int ArchetypeOf(string? item) => item is null ? 0 : ArchetypeByItem.GetValueOrDefault(item);
 
     internal static readonly OrderedDictionary<string, object>[] All =
     [

@@ -299,6 +299,31 @@ public sealed partial class BedrokiaServer
         return true;
     }
 
+    /// <summary>
+    /// Water sources with air above, in a circle, turn to frosted ice, which melts later (Frost Walker, cold sulfur cubes).
+    /// </summary>
+    // ponytail: the melting is not saved; ice formed just before a restart, or in a chunk unloaded meanwhile, stays.
+    internal void FreezeWater(World world, int cx, int y, int cz, int radius, Func<int, int, bool>? refused = null)
+    {
+        var ice = Blocks.Get("frosted_ice", ("age", 0));
+        for (var x = cx - radius; x <= cx + radius; x++)
+        for (var z = cz - radius; z <= cz + radius; z++)
+        {
+            if ((x - cx) * (x - cx) + (z - cz) * (z - cz) > radius * radius || refused?.Invoke(x, z) == true
+                || world.GetBlock(x, y, z) is not { Name: "minecraft:water" or "minecraft:flowing_water" } water || !Fluids.IsSource(water)
+                || world.GetBlock(x, y + 1, z) is not { IsAir: true }
+                || Events.HasBlockForm && !Events.OnBlockForm(new BlockFormEvent(new BlockPos(x, y, z), water.NetworkId, ice.NetworkId)))
+                continue;
+            SetBlockAndUpdate(x, y, z, ice, world);
+            var (ix, iz) = (x, z);
+            Schedule(60 + Random.Shared.Next(60), () =>
+            {
+                if (world.GetBlock(ix, y, iz)?.Name == "minecraft:frosted_ice")
+                    SetBlockAndUpdate(ix, y, iz, Fluids.Source("water"), world);
+            });
+        }
+    }
+
     private static bool TicksNature(string name) => Oxidises(name) || name is "icicle" or "sulfur_spike" or "ice" or "snow_layer" or "frosted_ice"
         or "open_eyeblossom" or "closed_eyeblossom" or "turtle_egg";
 

@@ -169,17 +169,24 @@ public sealed partial class MobManager
                 server.DropItem(stack, (float)mob.X, (float)mob.Y + 1.2f, (float)mob.Z, world: world);
             return;
         }
-        if ((tick + mob.EntityId) % 10 != 0 || !CanBarter(mob)
-            || world.DroppedItems.InChunk((int)Math.Floor(mob.X) >> 4, (int)Math.Floor(mob.Z) >> 4) is not { Count: > 0 } items)
-            return;
-        var item = items.FirstOrDefault(i => i.Stack.Type.Name == "minecraft:gold_ingot" && tick - i.SpawnTick >= DroppedItems.PickupDelayTicks
+        if ((tick + mob.EntityId) % 10 == 0 && CanBarter(mob) && PickUpOne(mob, tick, n => n == "minecraft:gold_ingot") is { } gold)
+            Admire(mob, gold);
+    }
+
+    // One of the items lying at its feet that it wants, taken from the ground; null: none.
+    private ItemStack? PickUpOne(Mob mob, long tick, Func<string, bool> wanted)
+    {
+        var world = mob.World!;
+        if (world.DroppedItems.InChunk((int)Math.Floor(mob.X) >> 4, (int)Math.Floor(mob.Z) >> 4) is not { Count: > 0 } items)
+            return null;
+        var item = items.FirstOrDefault(i => wanted(i.Stack.Type.Name) && tick - i.SpawnTick >= DroppedItems.PickupDelayTicks
             && Math.Abs(i.X - mob.X) < 1.5 && Math.Abs(i.Z - mob.Z) < 1.5 && Math.Abs(i.Y - mob.Y) < 1.5);
         if (item is null)
-            return;
+            return null;
         world.DroppedItems.Remove(item);
         server.BroadcastIn(world, Bedrokia.Protocol.Packets.RemoveActor(item.EntityId));
         if (item.Stack.Count > 1)
             server.DropItem(item.Stack.Split(item.Stack.Count - 1), item.X, item.Y, item.Z, world: world);
-        Admire(mob, item.Stack.Split(1));
+        return item.Stack.Split(1);
     }
 }

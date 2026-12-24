@@ -30,6 +30,9 @@ public sealed class MobState
     public long RestockDay { get; set; }
     public long RestockedAt { get; set; }
     public int Restocks { get; set; }
+
+    /// <summary>A baby given a golden dandelion: it stays one until it gets another.</summary>
+    public bool GrowthPaused { get; set; }
 }
 
 public sealed partial class Mob
@@ -41,14 +44,15 @@ public sealed partial class Mob
     internal Network.BedrockConnection? Trader;
 
     internal int AdmireTicks;
+    internal long DandelionAt; // the tick from which a golden dandelion works again
 
-    /// <summary>What it holds in its hand, taken or given (copper golem). Dropped when it dies.</summary>
+    /// <summary>What it holds in its hand, taken or given (copper golem), or the block inside a sulfur cube. Dropped when it dies.</summary>
     public ItemStack? Carried { get; internal set; }
 
     // Values of its synced properties, in the order of ActorProperties; null: none.
     private (uint, int)[]? Properties =>
         Kind == MobKind.CopperGolem ? [(0, ChestUse), (1, 0), (2, State.Oxidation)]
-        : Kind == MobKind.SulfurCube ? [(0, ActorProperties.ArchetypeOf(Carried?.Type.Name))]
+        : Kind == MobKind.SulfurCube ? [(0, Archetype)]
         : null;
 
     internal static List<PlayerData.SavedStack>? SaveStack(ItemStack? stack) => stack is null ? null : PlayerData.Save(new Inventory(1) { [0] = stack });

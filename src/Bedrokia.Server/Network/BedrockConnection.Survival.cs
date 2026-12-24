@@ -161,7 +161,6 @@ public sealed partial class BedrockConnection
     // --- Boots ---
 
     // Frost Walker: water sources around the feet freeze as the player walks to another block, then melt.
-    // ponytail: the melting is not saved; ice formed just before a restart, or in a chunk unloaded meanwhile, stays.
     private void TickFrostWalker()
     {
         if (_server.World is null || Dead || !_onGround)
@@ -172,22 +171,9 @@ public sealed partial class BedrockConnection
         _frostAt = at;
         if (Enchanting.Level(Inventory.Armour[3], "frost_walker") is not (> 0 and var level))
             return;
-        var (world, ice, radius) = (World, Blocks.Get("frosted_ice", ("age", 0)), 2 + Math.Min(level, 2));
-        for (var x = at.X - radius; x <= at.X + radius; x++)
-        for (var z = at.Z - radius; z <= at.Z + radius; z++)
-        {
-            if ((x - at.X) * (x - at.X) + (z - at.Z) * (z - at.Z) > radius * radius || SpawnProtected(x, z)
-                || world.GetBlock(x, at.Y, z) is not { } water || !IsWater(water) || !Fluids.IsSource(water)
-                || world.GetBlock(x, at.Y + 1, z) is not { IsAir: true }
-                || _server.Events.HasBlockForm && !_server.Events.OnBlockForm(new BlockFormEvent(new BlockPos(x, at.Y, z), water.NetworkId, ice.NetworkId)))
-                continue;
-            _server.SetBlockAndUpdate(x, at.Y, z, ice, world);
-            var (ix, iz) = (x, z);
-            _server.Schedule(60 + Random.Shared.Next(60), () =>
-            {
-                if (world.GetBlock(ix, at.Y, iz)?.Name == "minecraft:frosted_ice")
-                    _server.SetBlockAndUpdate(ix, at.Y, iz, Fluids.Source("water"), world);
-            });
-        }
+        _server.FreezeWater(World, at.X, at.Y, at.Z, 2 + Math.Min(level, 2), SpawnProtected);
     }
+
+    /// <summary>Where it stood at the last tick of the mobs: how fast it walks into a sulfur cube.</summary>
+    internal (float X, float Z) BallStep;
 }

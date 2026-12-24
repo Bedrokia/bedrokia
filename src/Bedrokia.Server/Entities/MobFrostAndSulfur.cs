@@ -14,7 +14,7 @@ using Bedrokia.Server.Network;
 
 namespace Bedrokia.Server.Entities;
 
-// Frostbites throwing ice balls and sulfur cubes swallowing blocks. Values from bedrock-samples' frostbite.json and sulfur_cube.json.
+// Frostbites throwing ice balls. Values from bedrock-samples' frostbite.json.
 public sealed partial class MobManager
 {
     private static readonly Lazy<ItemStack?> IceBall = new(() => ItemStack.Of("ice_ball"));
@@ -34,33 +34,6 @@ public sealed partial class MobManager
         float dx = target.Position.X - from.X, dz = target.Position.Z - from.Z;
         var direction = System.Numerics.Vector3.Normalize(new(dx, target.Position.Y - 0.6f - from.Y + MathF.Sqrt(dx * dx + dz * dz) * 0.1f, dz));
         server.Projectiles.Shoot(mob, ProjectileManager.IceBall, from + direction * 0.5f, direction * 1.5f, 0);
-        return true;
-    }
-
-    // A sulfur cube swallows the block a player gives it (those of the sulfur_cube_archetype tags); shears take it back.
-    // ponytail: it only carries and shows the block: the bouncing, sliding and exploding of each archetype are not simulated.
-    private bool InteractSulfurCube(BedrockConnection player, Mob mob, string? name, bool creative)
-    {
-        if (mob.Kind != MobKind.SulfurCube)
-            return false;
-        if (name == "minecraft:shears" && mob.Carried is { } inside)
-        {
-            mob.Carried = null;
-            server.DropItem(inside, (float)mob.X, (float)mob.Y + 0.5f, (float)mob.Z, world: mob.World);
-            player.WearHeld(1);
-        }
-        else if (mob.Carried is null && name is not null && ActorProperties.ArchetypeOf(name) > 0)
-        {
-            mob.Carried = player.HeldItem!.Split(1);
-            mob.Persistent = true;
-            if (!creative)
-                player.Send(player.Inventory.ConsumeHeld());
-        }
-        else
-            return false;
-        server.PlaySound(mob.Carried is null ? "mob.sulfur_cube.eject" : "mob.sulfur_cube.absorb", mob.X, mob.Y, mob.Z, mob.World);
-        Broadcast(mob, mob.DataPacket());
-        Broadcast(mob, InventoryPackets.MobEquipment(mob.EntityId, mob.Carried, 0, 0));
         return true;
     }
 }

@@ -29,6 +29,8 @@ public sealed partial class MobManager
             Hop(mob, Target(mob, player, distance, day));
             return true;
         }
+        if (BallOf(mob) is not null)
+            return true; // a ball: it only goes where it is pushed
         if (mob.Kind == MobKind.SulfurCube && mob.PanicTicks == 0 && mob.LeashHolder is null)
         {
             Hop(mob, null);
@@ -92,12 +94,14 @@ public sealed partial class MobManager
         }
         mob.OnGround = false;
         (mob.Vx, mob.Vy, mob.Vz) = (dx, magma ? 0.42 + size * 0.1 : 0.42, dz); // Java's jump strength
-        server.PlaySound(mob.Kind == MobKind.SulfurCube ? "mob.sulfur_cube.jump" : (magma ? "mob.magmacube." : "mob.slime.") + (size > 1 ? "big" : "small"), mob.X, mob.Y, mob.Z, mob.World);
+        server.PlaySound(mob.Kind == MobKind.SulfurCube ? mob.Baby ? "mob.sulfur_cube.small.jump" : "mob.sulfur_cube.jump" : (magma ? "mob.magmacube." : "mob.slime.") + (size > 1 ? "big" : "small"), mob.X, mob.Y, mob.Z, mob.World);
     }
 
     // A slime that dies leaves 2 to 4 of half its size.
     private void Split(Mob mob)
     {
+        if (mob.Kind == MobKind.SulfurCube)
+            SplitCube(mob);
         if (mob.Kind != MobKind.Slime && mob.Kind != MobKind.MagmaCube || mob.Variant is not > 1)
             return;
         var size = mob.Variant.Value / 2;
