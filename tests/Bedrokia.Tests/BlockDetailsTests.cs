@@ -562,6 +562,64 @@ public class BlockDetailsTests
         Assert.Equal((null, 1), (player.OpenMenu, closed));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_chest_menu_refused_because_the_chat_was_open_is_shown_again_and_its_blocks_come_back(bool doubleChest)
+    {
+        var (server, player) = Arena();
+        int closed = 0, restored = 0;
+        server.Events.DataPacketSend += e => restored += e.PacketId == Bedrokia.Protocol.PacketId.UpdateBlock ? 1 : 0; // the fake chests go with their data, without this event
+        var menu = new InventoryMenu("Menu", doubleChest) { OnClose = _ => closed++ };
+        var blocks = doubleChest ? 2 : 1;
+        player.SendMenu(menu);
+        void Refuse()
+        {
+            restored = 0; // the ticks before may have changed other blocks
+            Receive(player, Bedrokia.Protocol.PacketId.ContainerClose, w => w.Byte(0xFF).Byte(0).Bool(false));
+        }
+        void Answer() => Receive(player, Bedrokia.Protocol.PacketId.ContainerClose, w => w.Byte(BedrockConnection.WindowContainer).Byte(0).Bool(true));
+        for (var i = 0; i < 3; i++)
+        {
+            Ticks(server, 4);
+            Assert.Same(menu.Inventory, player.Inventory.OpenContainer?.Items);
+            Refuse();
+            Assert.Null(player.Inventory.OpenContainer);
+            Assert.Equal((menu, 0, blocks), (player.OpenMenu, closed, restored)); // the plugin does not see it
+            Answer();
+        }
+        Ticks(server, 4);
+        Refuse(); // again and again: given up
+        Assert.Equal((null, 1, blocks), (player.OpenMenu, closed, restored));
+    }
+
+    [Fact]
+    public void A_refused_chest_menu_closed_or_sent_again_since_is_not_opened_by_the_earlier_try()
+    {
+        var (server, player) = Arena();
+        var menu = new InventoryMenu("Menu");
+        void Refuse()
+        {
+            player.SendMenu(menu);
+            Ticks(server, 4);
+            Receive(player, Bedrokia.Protocol.PacketId.ContainerClose, w => w.Byte(0xFF).Byte(0).Bool(false));
+            Receive(player, Bedrokia.Protocol.PacketId.ContainerClose, w => w.Byte(BedrockConnection.WindowContainer).Byte(0).Bool(true));
+        }
+        Refuse();
+        player.CloseWindow();
+        Ticks(server, 10);
+        Assert.Null(player.OpenMenu);
+        Assert.Null(player.Inventory.OpenContainer);
+
+        Refuse();
+        Ticks(server, 2);
+        player.SendMenu(menu);
+        Ticks(server, 2); // the refused one would open now, before the client has the new chest
+        Assert.Null(player.Inventory.OpenContainer);
+        Ticks(server, 2);
+        Assert.Same(menu.Inventory, player.Inventory.OpenContainer?.Items);
+    }
+
     [Fact]
     public void A_form_the_busy_client_refused_is_sent_again_for_a_while()
     {

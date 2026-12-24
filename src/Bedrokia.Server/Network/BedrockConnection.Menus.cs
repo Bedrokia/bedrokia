@@ -101,6 +101,14 @@ public sealed partial class BedrockConnection
             SendLayoutMenu(menu, layout);
             return;
         }
+        SendChestMenu(menu);
+    }
+
+    private int _chestMenus;
+
+    private void SendChestMenu(InventoryMenu menu)
+    {
+        var sent = ++_chestMenus; // the same menu may be sent again before it opens: only the last one does
         var feet = ((int)Math.Floor(Position.X), (int)Math.Floor(Position.Y - EyeHeight) - 2, (int)Math.Floor(Position.Z));
         _menu = menu;
         _menuAt = feet;
@@ -112,7 +120,7 @@ public sealed partial class BedrockConnection
         // The client needs the chest and its data before it accepts the window.
         _server.Schedule(3, () => AfterWindowClosed(() =>
         {
-            if (_menu != menu || !IsInGame)
+            if (_menu != menu || _chestMenus != sent || !IsInGame)
                 return;
             Inventory.OpenContainer = (menu.Inventory, "Menu");
             Inventory.MenuListener = (slot, clicked, with) => menu.Allows(new MenuClick(this, slot, clicked, with));
@@ -128,7 +136,7 @@ public sealed partial class BedrockConnection
     // there until the server closes it: then the menu is shown again, or lost if it is refused again and again.
     private void OnWindowRefused()
     {
-        if (_menu is not { Layout: { } layout } menu || OpenContainerAt is null || ++_menuRetries > 3
+        if (_menu is not { } menu || OpenContainerAt is null || ++_menuRetries > 3
             || Environment.TickCount64 - _screenSentAt > 5000)
         {
             CloseContainer(notifyClient: true);
@@ -137,8 +145,14 @@ public sealed partial class BedrockConnection
         CloseWindowFromServer(WindowContainer, 0);
         _closeAskedTick = _server.CurrentTick;
         (OpenContainerAt, Inventory.OpenContainer, Inventory.MenuListener) = (null, null, null);
-        Send(Packets.RemoveActor(_menuEntity));
-        SendLayoutMenu(menu, layout);
+        if (menu.Layout is { } layout)
+        {
+            Send(Packets.RemoveActor(_menuEntity));
+            SendLayoutMenu(menu, layout);
+            return;
+        }
+        RestoreMenuBlocks(menu);
+        SendChestMenu(menu);
     }
 
     // ModSmith's way: an invisible entity named with the layout code, holding a container of the menu's size, riding
@@ -207,6 +221,12 @@ public sealed partial class BedrockConnection
             menu.OnClose?.Invoke(this);
             return;
         }
+        RestoreMenuBlocks(menu);
+        menu.OnClose?.Invoke(this);
+    }
+
+    private void RestoreMenuBlocks(InventoryMenu menu)
+    {
         var (x, y, z) = _menuAt;
         foreach (var bx in menu.DoubleChest ? new[] { x, x + 1 } : [x])
         {
@@ -215,6 +235,5 @@ public sealed partial class BedrockConnection
             if (World.GetBlockEntity(bx, y, z) is { Hidden: false } entity)
                 Send(BlockEntity.DataPacket(bx, y, z, entity));
         }
-        menu.OnClose?.Invoke(this);
     }
 }

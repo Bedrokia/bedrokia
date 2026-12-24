@@ -157,6 +157,38 @@ public sealed class ServerEventsTests
     }
 
     [Fact]
+    public void Respawn_request_of_a_living_player_is_answered_where_it_stands()
+    {
+        // The client can believe it died when the server does not: unanswered, it stays on "Respawning..." forever.
+        var (_, player, transport) = CreateTestEnvironmentWithTransport();
+        player.SetHealth(7);
+        var position = player.Position;
+        transport.Sent.Clear();
+        var reader = new BedrockReader(new BedrockWriter().Bytes(new byte[12]).Byte(2).ToArray());
+
+        player.OnRespawnRequest(ref reader);
+
+        var answer = EntityPackets.Respawn(player.EntityId, position.X, position.Y, position.Z);
+        Assert.Contains(transport.Sent, b => b.AsSpan().IndexOf(answer) >= 0);
+        Assert.Equal(7, player.Health);
+        Assert.Equal(position, player.Position);
+    }
+
+    [Fact]
+    public void A_totem_saves_without_the_client_ever_hearing_of_zero_health()
+    {
+        var (_, player, transport) = CreateTestEnvironmentWithTransport();
+        player.Inventory.Offhand[0] = ItemStack.Of("totem_of_undying");
+        transport.Sent.Clear();
+
+        player.Damage(100, 0, 0, armour: false);
+
+        Assert.False(player.Dead);
+        var dead = PlayerPackets.PlayerAttributes(player.EntityId, 0, player.Food, player.Saturation, player.ExperienceLevel, player.ExperienceProgress, player.CurrentSpeed, player.CurrentMaxHealth, 0);
+        Assert.DoesNotContain(transport.Sent, b => b.AsSpan().IndexOf(dead) >= 0);
+    }
+
+    [Fact]
     public void PlayerDropItem_CanBeCancelled_And_ItemPreserved()
     {
         var (server, player) = CreateTestEnvironment();

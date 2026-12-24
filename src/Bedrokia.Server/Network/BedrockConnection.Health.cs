@@ -59,7 +59,7 @@ public sealed partial class BedrockConnection
     public float CurrentMaxHealth => 20f + (_activeEffects.TryGetValue(EffectType.HealthBoost, out var hb) ? 4f * (hb.Amplifier + 1) : 0f);
 
     public void SetMaxHealth(float maxHealth) => Send(new BedrockWriter().VarUInt32(PacketId.UpdateAttributes).VarUInt64((ulong)EntityId).VarUInt32(1)
-        .Float32(0).Float32(maxHealth).Float32(Health).Float32(0).Float32(maxHealth).Float32(20f).String("minecraft:health").VarUInt32(0)
+        .Float32(0).Float32(maxHealth).Float32((float)Math.Ceiling(Health)).Float32(0).Float32(maxHealth).Float32(20f).String("minecraft:health").VarUInt32(0)
         .VarUInt64(0).ToArray());
 
     /// <param name="potency">For instant health or damage: the share applied (a splash potion landing further away).</param>
@@ -327,6 +327,9 @@ public sealed partial class BedrockConnection
         Absorption -= absorbed;
         ShowArmourAfterHit();
         Health = Math.Max(0, Health - (amount - absorbed));
+        // The totem comes first: a client told "0 health" even for an instant shows its death screen.
+        if (Health <= 0)
+            UseTotem(source ?? DamageSource.Custom());
         SendVitals();
         _server.BroadcastIn(World, EntityPackets.Event(EntityId, EntityPackets.EventHurt));
         if (ev.ApplyKnockback)
@@ -337,7 +340,7 @@ public sealed partial class BedrockConnection
             // PocketMine Living::knockBack: force away from the hitter, the same force upward but at most 0.4.
             Send(EntityPackets.Motion(EntityId, dx / length * ev.Knockback, Math.Min(ev.Knockback, 0.4f), dz / length * ev.Knockback));
         }
-        if (Health <= 0 && !UseTotem(source ?? DamageSource.Custom()))
+        if (Health <= 0)
             Die();
     }
 
@@ -391,7 +394,7 @@ public sealed partial class BedrockConnection
 
     public void Heal(float amount, HealCause cause = HealCause.Custom)
     {
-        if (amount <= 0 || Health >= CurrentMaxHealth)
+        if (Dead || amount <= 0 || Health >= CurrentMaxHealth)
             return;
 
         if (_server.Events.HasPlayerHeal)
@@ -552,8 +555,15 @@ public sealed partial class BedrockConnection
     {
         reader.Bytes(12); // position
         var state = reader.Byte();
-        if (!Dead || state != 2)
+        if (state != 2)
             return;
+        if (!Dead)
+        {
+            // The client believes it died and waits for an answer: without one it stays on "Respawning..." forever.
+            Send(EntityPackets.Respawn(EntityId, Position.X, Position.Y, Position.Z));
+            SendVitals();
+            return;
+        }
         var (sx, sy, sz) = BedSpawn is { } bed && _server.World?.GetBlock(bed.X, bed.Y - 1, bed.Z)?.Name == "minecraft:bed" ? bed : (_server.World?.Spawn ?? (0, 64, 0));
         var anchor = AnchorRespawn();
         var respawnEvent = new PlayerRespawnEvent(this, anchor is var (ax, ay, az) ? (ax, ay + EyeHeight, az) : (sx + 0.5f, sy + EyeHeight, sz + 0.5f));

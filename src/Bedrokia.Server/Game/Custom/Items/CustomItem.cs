@@ -32,6 +32,7 @@ public sealed class CustomItem
         Properties = properties ?? new Dictionary<string, IItemProperty>();
         Components = components ?? new Dictionary<string, IItemComponent>();
         OnUse = onUse;
+        MaxStackSize = GetProperty<MaxStackSizeItemProperty>()?.MaxStackSize ?? 64;
     }
 
     public string Identifier { get; }
@@ -42,6 +43,7 @@ public sealed class CustomItem
     public IReadOnlyDictionary<string, IItemProperty> Properties { get; }
     public IReadOnlyDictionary<string, IItemComponent> Components { get; }
     public Action<ItemUseEvent>? OnUse { get; }
+    public int MaxStackSize { get; }
 
     public string DisplayName => GetComponent<DisplayNameItemComponent>()?.Value ?? Identifier;
 

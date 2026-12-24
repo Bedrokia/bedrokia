@@ -11,6 +11,7 @@
 
 using System.Collections.Frozen;
 using Bedrokia.Protocol;
+using Bedrokia.Server.Game.Custom.Items;
 
 namespace Bedrokia.Server.Game;
 
@@ -47,7 +48,8 @@ public sealed class ItemStack
     internal ItemStack WithContents(OrderedDictionary<string, object> nbt, List<ItemStack> contents) =>
         new(Type, Count, Meta, BlockRuntimeId, nbt) { NetworkId = NetworkId, _contents = contents };
 
-    public int MaxCount => MaxStackSizes.GetValueOrDefault(Type.Name, 64);
+    /// <summary>A custom item stacks as its client is told (max_stack_size), a vanilla one as the data file says.</summary>
+    public int MaxCount => CustomItemRegistry.Get(Type.Name)?.MaxStackSize ?? MaxStackSizes.GetValueOrDefault(Type.Name, 64);
 
     /// <summary>The block this item places, if any.</summary>
     public BlockType? Block => BlockRuntimeId == 0 ? null : Blocks.ByNetworkId(BlockRuntimeId);
