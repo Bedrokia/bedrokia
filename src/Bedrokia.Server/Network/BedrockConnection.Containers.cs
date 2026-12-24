@@ -119,34 +119,9 @@ public sealed partial class BedrockConnection
         if (block.Name == "minecraft:trapped_chest")
             foreach (var (x, y, z) in halves)
                 world.Redstone?.TrappedChestViewers(x, y, z, others + (open ? 1 : 0));
-        if (others > 0)
-            return;
-        var sound = kind switch
-        {
-            // Names of the vanilla resource pack (sound_definitions.json, bedrock-samples).
-            "Chest" when block.Name.EndsWith("copper_chest") => "block.copper_chest" + (block.Name.Contains("oxidized") ? ".oxidized" : block.Name.Contains("weathered") ? ".weathered" : "")
-                + (open ? ".open" : ".closed"),
-            "Chest" => open ? "random.chestopen" : "random.chestclosed",
-            "EnderChest" => open ? "random.enderchestopen" : "random.enderchestclosed",
-            "ShulkerBox" => open ? "random.shulkerboxopen" : "random.shulkerboxclosed",
-            "Barrel" => open ? "block.barrel.open" : "block.barrel.close",
-            _ => null,
-        };
-        if (sound is null)
-            return;
-        _server.PlaySound(sound, at.X + 0.5, at.Y + 0.5, at.Z + 0.5, world, 0.5f);
-        if (kind == "Barrel")
-        {
-            var shown = With(block, "open_bit", (byte)(open ? 1 : 0));
-            world.SetBlock(at.X, at.Y, at.Z, shown);
-            _server.BroadcastIn(world, Packets.UpdateBlock(at.X, at.Y, at.Z, shown.NetworkId));
-            return;
-        }
-        foreach (var (x, y, z) in halves) // BlockEvent (gophertunnel, MIT): 1 = chest state, 1 open / 0 closed
-            _server.BroadcastIn(world, new BedrockWriter().VarUInt32(BlockEventId).VarInt32(x).VarInt32(y).VarInt32(z).VarInt32(1).VarInt32(open ? 1 : 0).ToArray());
+        if (others == 0)
+            _server.ShowLid(world, at, open);
     }
-
-    private const uint BlockEventId = 26;
 
     // Where the window of a custom furnace or crafting table is anchored for the client (a vanilla block only it sees).
     private (int X, int Y, int Z)? _fakeBlockAt;

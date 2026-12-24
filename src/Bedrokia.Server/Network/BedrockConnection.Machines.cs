@@ -86,7 +86,7 @@ public sealed partial class BedrockConnection
                 return true;
         }
         if (name is not ("frame" or "glow_frame" or "campfire" or "soul_campfire" or "composter" or "cake" or "respawn_anchor" or "jukebox" or "lectern"
-                or "decorated_pot" or "chiseled_bookshelf" or "straw_bed") && !name.Contains("candle"))
+                or "decorated_pot" or "chiseled_bookshelf" or "straw_bed") && !name.Contains("candle") && !name.EndsWith("_shelf"))
             return false;
         if (SpawnProtected(x, z))
         {
@@ -147,6 +147,8 @@ public sealed partial class BedrockConnection
                 return true;
             case "chiseled_bookshelf":
                 return UseBookshelf(block, x, y, z, face);
+            case var n when n.EndsWith("_shelf"):
+                return UseShelf(block, x, y, z, face);
             case "respawn_anchor":
                 return UseAnchor(block, x, y, z);
             case "straw_bed":
@@ -293,6 +295,29 @@ public sealed partial class BedrockConnection
         }
         else
             return false;
+        _server.ContainerChanged(World, x, y, z);
+        return true;
+    }
+
+    // Three places in front: the stack in hand and the one there change places. Under power the last three slots of the hotbar do.
+    // ponytail: powered shelves side by side do not join (powered_shelf_type stays 0): the client's numbers for it are not documented.
+    private bool UseShelf(BlockType block, int x, int y, int z, int face)
+    {
+        var front = block.States["minecraft:cardinal_direction"] switch { "north" => 2, "south" => 3, "west" => 4, _ => 5 };
+        if (face != front || BedrokiaServer.MachineAt(World, x, y, z) is not { Items: { } shown })
+            return false;
+        float fx = _clickedAt.X - MathF.Floor(_clickedAt.X), fz = _clickedAt.Z - MathF.Floor(_clickedAt.Z);
+        var place = Math.Clamp((int)(front switch { 3 => fx, 4 => fz, 2 => 1 - fx, _ => 1 - fz } * 3), 0, 2);
+        var powered = Convert.ToInt32(block.States["powered_bit"]) != 0;
+        var changes = powered ? new[] { (0, 6), (1, 7), (2, 8) } : [(place, Inventory.SelectedSlot)];
+        if (changes.All(c => shown[c.Item1] is null && Inventory.Main[c.Item2] is null))
+            return false;
+        SoundAt(x, y, z, powered ? "block.shelf.multi_swap" : shown[place] is null ? "block.shelf.place_item" : "block.shelf.single_swap");
+        foreach (var (from, slot) in changes)
+        {
+            (shown[from], Inventory.Main[slot]) = (Inventory.Main[slot], shown[from]);
+            Send(InventoryPackets.InventorySlot(InventoryPackets.WindowInventory, slot, Inventory.Main[slot]));
+        }
         _server.ContainerChanged(World, x, y, z);
         return true;
     }

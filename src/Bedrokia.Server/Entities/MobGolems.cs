@@ -66,11 +66,20 @@ public sealed partial class MobManager
                     "north" => (0, -1), "east" => (1, 0), "west" => (-1, 0), _ => (0, 1),
                 };
                 MoveTowards(mob, x + fx + 0.5, y, z + fz + 0.5, speed, pathfind: true);
+                // A path that was just searched and ends elsewhere: out of reach, on to the next chest.
+                if (mob.PathTicks == 20)
+                {
+                    var end = mob.Path is { Count: > 0 } path ? path[^1] : ((int)Math.Floor(mob.X), (int)Math.Floor(mob.Y + AlmostFull), (int)Math.Floor(mob.Z));
+                    if (Math.Abs(end.Item1 - x - fx) > 1 || Math.Abs(end.Item3 - z - fz) > 1 || Math.Abs(end.Item2 - y) > 1)
+                        Leave();
+                }
                 return true;
             }
             mob.ChestTicks = ChestStopTicks;
             var works = Works(world.ContainerItems(x, y, z)!);
-            Show(mob.Carried is null ? works ? 1 : 2 : works ? 3 : 4);
+            ShowChestUse(mob, mob.Carried is null ? works ? 1 : 2 : works ? 3 : 4);
+            if (!Watched(world, (x, y, z)))
+                server.ShowLid(world, (x, y, z), open: true);
         }
         Stop(mob, x + 0.5, z + 0.5);
         if (--mob.ChestTicks > 0)
@@ -105,19 +114,36 @@ public sealed partial class MobManager
               && chest.Slots.Any(s => s is null || s.StacksWith(held) && s.Count < s.MaxCount)
             : chest.Slots.Any(s => s is not null);
 
-        void Show(int use)
-        {
-            mob.ChestUse = use;
-            Broadcast(mob, mob.DataPacket());
-        }
-
         void Leave()
         {
             mob.ChestsSeen.Add(world.ContainerAnchor(x, y, z));
-            mob.ChestGoal = null;
-            if (mob.ChestUse != 0)
-                Show(0);
+            LeaveChest(mob);
         }
+    }
+
+    // A player has it open: its lid is up already, and stays up.
+    private bool Watched(World world, (int X, int Y, int Z) at)
+    {
+        var anchor = world.ContainerAnchor(at.X, at.Y, at.Z);
+        return server.Players.Any(p => p.World == world && p.OpenContainerAt == anchor);
+    }
+
+    private void ShowChestUse(Mob mob, int use)
+    {
+        mob.ChestUse = use;
+        Broadcast(mob, mob.DataPacket());
+    }
+
+    // Done with its chest, or taken away from it (hit, on a lead, turned to a statue).
+    private void LeaveChest(Mob mob)
+    {
+        if (mob.ChestUse != 0)
+        {
+            ShowChestUse(mob, 0);
+            if (mob.ChestGoal is { } at && mob.World is { } world && !Watched(world, at))
+                server.ShowLid(world, at, open: false);
+        }
+        mob.ChestGoal = null;
     }
 
     private static bool IsGolemChest(World world, int x, int y, int z, bool wooden) =>
@@ -185,6 +211,8 @@ public sealed partial class MobManager
         if (mob.Carried is { } held)
             server.DropItem(held, (float)mob.X, (float)mob.Y + 0.5f, (float)mob.Z, world: world);
         mob.Carried = null;
+        LeaveChest(mob);
+        server.PlaySound("mob.copper_golem.becoming_statue", mob.X, mob.Y, mob.Z, world);
         Unleash(mob, drop: true);
         Remove(mob, Events.EntityDespawnReason.Removed);
         server.SetBlockAndUpdate(x, y, z, statue, world);
@@ -221,10 +249,12 @@ public sealed partial class MobManager
         else if (name == "minecraft:honeycomb" && !state.Waxed)
         {
             state.Waxed = true;
+            server.PlaySound("copper.wax.on", mob.X, mob.Y, mob.Z, mob.World);
             Use();
         }
         else if (name?.EndsWith("_axe") == true && (state.Waxed || state.Oxidation > 0))
         {
+            server.PlaySound(state.Waxed ? "copper.wax.off" : "scrape", mob.X, mob.Y, mob.Z, mob.World);
             if (!state.Waxed)
                 state.Oxidation--;
             state.Waxed = false;

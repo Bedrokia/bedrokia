@@ -417,9 +417,7 @@ public sealed partial class BedrokiaServer
                 if (t.Vy < 0)
                 {
                     t.OnGround = true;
-                    var floor = Math.Floor(ny) + 1;
-                    if (!TntCollides(world, t.X, floor, t.Z))
-                        t.Y = floor;
+                    t.Y = BlockPhysics.Land(world, t.X, ny, t.Z, t.Y, TntHalf, TntHeight);
                 }
                 t.Vy = 0;
             }
@@ -451,15 +449,7 @@ public sealed partial class BedrokiaServer
                 EntityPackets.MoveAbsolute(t.Id, t.X, t.Y, t.Z, 0, 0, t.OnGround));
     }
 
-    private static bool TntCollides(World world, double x, double y, double z)
-    {
-        for (var bx = (int)Math.Floor(x - TntHalf); bx <= (int)Math.Floor(x + TntHalf); bx++)
-        for (var bz = (int)Math.Floor(z - TntHalf); bz <= (int)Math.Floor(z + TntHalf); bz++)
-        for (var by = (int)Math.Floor(y); by <= (int)Math.Floor(y + TntHeight); by++)
-            if (BlockPhysics.IsSolid(world.GetBlock(bx, by, bz)))
-                return true;
-        return false;
-    }
+    private static bool TntCollides(World world, double x, double y, double z) => BlockPhysics.Blocked(world, x, y, z, TntHalf, TntHeight);
 
     // 1352 rays from the centre, as vanilla (Dragonfly block/explosion.go, MIT): the faces of a 16x16x16 cube.
     private static readonly (double X, double Y, double Z)[] ExplosionRays = BuildRays();

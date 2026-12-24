@@ -52,6 +52,8 @@ public sealed partial class BedrokiaServer
         world.LoadedChunk(x >> 4, z >> 4)!.Dirty = true;
         if (entity.Id == "ChiseledBookshelf")
             ShowBooks(world, x, y, z, entity);
+        if (entity.Id == "Shelf")
+            BroadcastIn(world, BlockEntity.DataPacket(x, y, z, entity));
         world.Redstone?.ContainerChanged(x, y, z);
         if (World.PairOf(entity, y) is { } pair && world.LoadedChunk(pair.X >> 4, pair.Z >> 4) is { } otherChunk)
         {
@@ -66,6 +68,37 @@ public sealed partial class BedrokiaServer
             if (_players[i] is { Inventory.OpenContainer: { } open } viewer && viewer.OpenContainerAt == at && viewer.World == world)
                 viewer.Send(packet ??= InventoryPackets.InventoryContent(BedrockConnection.WindowContainer, open.Items));
         RefreshFurnaceMenus(entity.Items);
+    }
+
+    /// <summary>The lid and sound of a chest, barrel or shulker box, for everyone around.</summary>
+    internal void ShowLid(World world, (int X, int Y, int Z) at, bool open)
+    {
+        if (world.GetBlock(at.X, at.Y, at.Z) is not { } block || world.GetBlockEntity(at.X, at.Y, at.Z) is not { } entity)
+            return;
+        (int X, int Y, int Z)[] halves = World.PairOf(entity, at.Y) is { } pair ? [at, pair] : [at];
+        var sound = entity.Id switch
+        {
+            // Names of the vanilla resource pack (sound_definitions.json, bedrock-samples).
+            "Chest" when block.Name.EndsWith("copper_chest") => "block.copper_chest" + (block.Name.Contains("oxidized") ? ".oxidized" : block.Name.Contains("weathered") ? ".weathered" : "")
+                + (open ? ".open" : ".closed"),
+            "Chest" => open ? "random.chestopen" : "random.chestclosed",
+            "EnderChest" => open ? "random.enderchestopen" : "random.enderchestclosed",
+            "ShulkerBox" => open ? "random.shulkerboxopen" : "random.shulkerboxclosed",
+            "Barrel" => open ? "block.barrel.open" : "block.barrel.close",
+            _ => null,
+        };
+        if (sound is null)
+            return;
+        PlaySound(sound, at.X + 0.5, at.Y + 0.5, at.Z + 0.5, world, 0.5f);
+        if (entity.Id == "Barrel")
+        {
+            var shown = BedrockConnection.With(block, "open_bit", (byte)(open ? 1 : 0));
+            world.SetBlock(at.X, at.Y, at.Z, shown);
+            BroadcastIn(world, Packets.UpdateBlock(at.X, at.Y, at.Z, shown.NetworkId));
+            return;
+        }
+        foreach (var (x, y, z) in halves) // BlockEvent (gophertunnel, MIT): 1 = chest state, 1 open / 0 closed
+            BroadcastIn(world, new BedrockWriter().VarUInt32(26u).VarInt32(x).VarInt32(y).VarInt32(z).VarInt32(1).VarInt32(open ? 1 : 0).ToArray());
     }
 
     /// <summary>

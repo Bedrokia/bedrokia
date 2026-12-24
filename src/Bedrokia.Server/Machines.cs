@@ -737,6 +737,8 @@ public sealed partial class BedrokiaServer
             case "minecraft:crafter":
                 return entity?.Items is { } grid ? Enumerable.Range(0, 9).Count(slot => grid[slot] is not null || (DisabledSlots(entity) >> slot & 1) != 0) : 0;
         }
+        if (entity is { Id: "Shelf", Items: { } shown }) // each place its own bit
+            return Enumerable.Range(0, 3).Sum(slot => shown[slot] is null ? 0 : 1 << slot);
         return block.Name.EndsWith("candle_cake") ? 14 : null;
     }
 

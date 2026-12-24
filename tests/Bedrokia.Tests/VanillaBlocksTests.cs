@@ -186,6 +186,40 @@ public class VanillaBlocksTests
     }
 
     [Fact]
+    public void A_shelf_swaps_its_three_places_with_the_hand_and_drops_them()
+    {
+        var (server, player) = Arena();
+        var world = server.World;
+        server.SetBlockAndUpdate(8, Floor, 5, Block("poplar_shelf", ("minecraft:cardinal_direction", "north")));
+        void Click(float x)
+        {
+            typeof(BedrockConnection).GetField("_clickedAt", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(player, (x, 0.5f, 0f));
+            typeof(BedrockConnection).GetMethod("UseMachine", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(player, [world.GetBlock(8, Floor, 5)!, 8, Floor, 5, 2]);
+        }
+        player.Inventory.Main[player.Inventory.SelectedSlot] = Item("dirt", 12);
+        Click(0.9f); // seen from the north, east is on the left
+        Assert.Null(player.Inventory.Held);
+        var shelf = world.GetBlockEntity(8, Floor, 5)!;
+        Assert.Equal(12, shelf.Items![0]!.Count);
+        var sent = ((NbtList)shelf.NetworkNbt(8, Floor, 5)["Items"]).Values.Cast<OrderedDictionary<string, object>>().Select(i => i["Name"]);
+        Assert.Equal(["minecraft:dirt", "", ""], sent);
+        Click(0.9f);
+        Assert.Equal(12, player.Inventory.Held!.Count);
+
+        server.SetBlockAndUpdate(8, Floor - 1, 5, Blocks.ByName("redstone_block")!);
+        for (var i = 0; i < 4; i++)
+            server.Tick();
+        Assert.Equal(1, Convert.ToInt32(world.GetBlock(8, Floor, 5)!.States["powered_bit"]));
+        player.Inventory.Main[8] = Item("stone", 5);
+        Click(0.9f);
+        Assert.Equal(5, shelf.Items![2]!.Count);
+        Assert.Null(player.Inventory.Main[8]);
+        player.Position = (8.5f, Floor + BedrockConnection.EyeHeight, 3.5f);
+        typeof(BedrockConnection).GetMethod("BreakBlock", BindingFlags.NonPublic | BindingFlags.Instance, [typeof(int), typeof(int), typeof(int)])!.Invoke(player, [8, Floor, 5]);
+        Assert.Contains(world.DroppedItems.All, d => d.Stack.Type.Name == "minecraft:stone" && d.Stack.Count == 5);
+    }
+
+    [Fact]
     public void Every_sign_places_its_block_and_drops_its_item()
     {
         foreach (var wood in new[] { "oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry", "pale_oak", "poplar", "bamboo", "crimson", "warped" })

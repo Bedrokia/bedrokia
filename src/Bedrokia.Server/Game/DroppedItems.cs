@@ -160,7 +160,7 @@ public sealed class DroppedItems(World world)
             {
                 if (item.Vy < 0)
                 {
-                    item.Y = MathF.Floor(ny) + 1;
+                    item.Y = (float)Entities.BlockPhysics.Land(world, item.X, ny, item.Z, item.Y, HalfWidth, 0.24);
                     item.OnGround = true;
                 }
                 item.Vy = 0;
@@ -209,13 +209,5 @@ public sealed class DroppedItems(World world)
     }
 
     // The item's 0.25 box against solid blocks.
-    internal static bool Collides(World world, float x, float y, float z)
-    {
-        for (var bx = (int)MathF.Floor(x - HalfWidth); bx <= (int)MathF.Floor(x + HalfWidth); bx++)
-        for (var bz = (int)MathF.Floor(z - HalfWidth); bz <= (int)MathF.Floor(z + HalfWidth); bz++)
-        for (var by = (int)MathF.Floor(y); by <= (int)MathF.Floor(y + 0.24f); by++)
-            if (Entities.BlockPhysics.IsSolid(world.GetBlock(bx, by, bz)))
-                return true;
-        return false;
-    }
+    internal static bool Collides(World world, float x, float y, float z) => Entities.BlockPhysics.Blocked(world, x, y, z, HalfWidth, 0.24);
 }

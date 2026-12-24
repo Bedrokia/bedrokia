@@ -41,8 +41,12 @@ public sealed partial class MobManager
             Stop(mob, mob.Trader?.Position.X, mob.Trader?.Position.Z);
             return true;
         }
-        if (mob.Kind == MobKind.CopperGolem && mob.LeashHolder is null && mob.PanicTicks == 0)
-            return SortChests(mob, speed);
+        if (mob.Kind == MobKind.CopperGolem)
+        {
+            if (mob.LeashHolder is null && mob.PanicTicks == 0)
+                return SortChests(mob, speed);
+            LeaveChest(mob); // else it would slide with its hands in the chest
+        }
         return mob.Owner is not null && mob.LeashHolder is null && FollowOwner(mob, speed);
     }
 

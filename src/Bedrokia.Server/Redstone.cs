@@ -42,7 +42,7 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
     {
         None, Block, Lever, Button, Plate, Detector, Observer, Daylight, Target, TrappedChest, // sources
         Hook, Tripwire, Wire, Torch, Repeater, Comparator,                     // they receive and emit
-        Lamp, Openable, Tnt, Note, Rail, Dispenser, Hopper, Bulb, Piston, // they only receive
+        Lamp, Openable, Tnt, Note, Rail, Dispenser, Hopper, Shelf, Bulb, Piston, // they only receive
         Arm,
     }
 
@@ -124,6 +124,8 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
             return new(Kind.Button, false, Int("facing_direction") ^ 1, On("powered_bit"));
         if (name.EndsWith("_pressure_plate"))
             return new(Kind.Plate, false, 0, Int("redstone_signal"));
+        if (name.EndsWith("_shelf"))
+            return new(Kind.Shelf, false, Level: On("powered_bit"));
         if (name.EndsWith("copper_bulb"))
             return new(Kind.Bulb, false, Level: On("powered_bit"));
         if (name.Contains("door") || name.Contains("fence_gate"))
@@ -784,6 +786,12 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
             case Kind.Hopper:
                 if (on != info.On)
                     Set(key, "toggle_bit", on ? 1 : 0);
+                break;
+            case Kind.Shelf:
+                if (on == info.On)
+                    break;
+                Set(key, "powered_bit", on ? 1 : 0);
+                server.PlaySound(on ? "block.shelf.activate" : "block.shelf.deactivate", x + 0.5, y + 0.5, z + 0.5, world);
                 break;
             case Kind.Bulb:
                 if (on == info.On)

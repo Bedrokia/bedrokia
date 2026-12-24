@@ -43,6 +43,7 @@ namespace Bedrokia.Server
                 if (stage < 0 || Build(MobKind.CopperGolem, (0, 0, 0)) is not { } golem)
                     continue;
                 golem.State.Oxidation = stage;
+                PlaySound("mob.copper_golem.spawn", golem.X, golem.Y, golem.Z, world);
                 var chest = Blocks.Get(CopperStages[stage] + "copper_chest",
                     ("minecraft:cardinal_direction", head.States.GetValueOrDefault("minecraft:cardinal_direction", "south")));
                 SetBlockAndUpdate(x + dx, y + dy, z + dz, chest, world);
@@ -102,6 +103,7 @@ namespace Bedrokia.Server.Network
                 _server.SetBlockAndUpdate(x, y, z, Blocks.Air, World);
             else
                 return true;
+            _server.PlaySound(name.StartsWith("waxed_") ? "copper.wax.off" : "scrape", x + 0.5, y + 0.5, z + 0.5, World);
             WearHeld(1);
             return true;
 

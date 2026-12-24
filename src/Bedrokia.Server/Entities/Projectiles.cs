@@ -517,8 +517,13 @@ public sealed class ProjectileManager(BedrokiaServer server)
                 if (Math.Abs(at.X - mob.X) < mob.Width / 2 + 0.15 && Math.Abs(at.Z - mob.Z) < mob.Width / 2 + 0.15
                     && at.Y >= mob.Y && at.Y <= mob.Y + mob.Height)
                     return (at, null, mob);
-            if (BlockPhysics.IsSolid(p.World.GetBlock((int)MathF.Floor(at.X), (int)MathF.Floor(at.Y), (int)MathF.Floor(at.Z))))
-                return (at, null, null);
+            // Three points a step: a glass pane or a door is thinner than one.
+            for (var part = 2; part >= 0; part--)
+            {
+                var point = Vector3.Lerp(from, to, (s - part / 3f) / steps);
+                if (BlockPhysics.Inside(p.World, point.X, point.Y, point.Z))
+                    return (point, null, null);
+            }
         }
         return null;
     }

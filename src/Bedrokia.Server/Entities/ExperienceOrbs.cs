@@ -149,8 +149,8 @@ public sealed class ExperienceOrbs(BedrokiaServer server, World world)
         var y = orb.Y + orb.Vy;
         if (Collides(orb.X, y, orb.Z))
         {
-            if (orb.Vy < 0 && !Collides(orb.X, Math.Floor(y) + 1, orb.Z))
-                orb.Y = Math.Floor(y) + 1;
+            if (orb.Vy < 0)
+                orb.Y = BlockPhysics.Land(world, orb.X, y, orb.Z, orb.Y, 0.125, 0.24);
             orb.OnGround = orb.Vy < 0;
             orb.Vy = 0;
         }

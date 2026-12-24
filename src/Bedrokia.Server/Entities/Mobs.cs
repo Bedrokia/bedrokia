@@ -412,7 +412,22 @@ public sealed partial class MobManager(BedrokiaServer server)
         ["minecraft:lit_furnace"] = 13, ["minecraft:lit_blast_furnace"] = 13, ["minecraft:lit_smoker"] = 13,
         ["minecraft:glow_lichen"] = 7, ["minecraft:crying_obsidian"] = 10, ["minecraft:magma"] = 3, ["minecraft:amethyst_cluster"] = 5,
         ["minecraft:copper_torch"] = 14, ["minecraft:enchanting_table"] = 7, ["minecraft:ender_chest"] = 7,
+        // From minecraft-data (MIT).
+        ["minecraft:underwater_torch"] = 14, ["minecraft:colored_torch_red"] = 14, ["minecraft:colored_torch_green"] = 14,
+        ["minecraft:colored_torch_blue"] = 14, ["minecraft:colored_torch_purple"] = 14, ["minecraft:end_portal"] = 15, ["minecraft:end_gateway"] = 15,
+        ["minecraft:portal"] = 11, ["minecraft:cave_vines_body_with_berries"] = 14, ["minecraft:cave_vines_head_with_berries"] = 14,
+        ["minecraft:glowingobsidian"] = 13, ["minecraft:lit_redstone_ore"] = 9, ["minecraft:lit_deepslate_redstone_ore"] = 9, ["minecraft:vault"] = 6,
+        ["minecraft:sculk_catalyst"] = 6, ["minecraft:ice_crystal"] = 4, ["minecraft:large_amethyst_bud"] = 4, ["minecraft:medium_amethyst_bud"] = 2,
+        ["minecraft:small_amethyst_bud"] = 1, ["minecraft:firefly_bush"] = 2, ["minecraft:brown_mushroom"] = 1, ["minecraft:dragon_egg"] = 1,
     }.ToFrozenDictionary();
+
+    private static int LightOf(BlockType block) => block.Name switch
+    {
+        var n when n.EndsWith("copper_lantern") => 15,
+        var n when n.StartsWith("minecraft:light_block_") => int.Parse(n["minecraft:light_block_".Length..]),
+        var n when n.EndsWith("copper_bulb") => System.Convert.ToInt32(block.States["lit"]) == 0 ? 0 : n.Contains("exposed") ? 12 : n.Contains("weathered") ? 8 : n.Contains("oxidized") ? 4 : 15,
+        var n => Emission.GetValueOrDefault(n),
+    };
 
     // The same by block id, made again when plugins have added blocks.
     private static byte[] _lightById = [];
@@ -423,7 +438,7 @@ public sealed partial class MobManager(BedrokiaServer server)
         {
             var light = new byte[Blocks.Count];
             for (var id = 0; id < light.Length; id++)
-                light[id] = (byte)Emission.GetValueOrDefault(Blocks.ById((ushort)id).Name);
+                light[id] = (byte)LightOf(Blocks.ById((ushort)id));
             _lightById = light;
         }
         return _lightById;
@@ -973,7 +988,7 @@ public sealed partial class MobManager(BedrokiaServer server)
         double gx = x, gz = z;
         if (pathfind)
         {
-            var goal = ((int)Math.Floor(x), (int)Math.Floor(y + 0.01), (int)Math.Floor(z));
+            var goal = ((int)Math.Floor(x), (int)Math.Floor(y + AlmostFull), (int)Math.Floor(z));
             if ((--mob.PathTicks <= 0
                  || Math.Abs(goal.Item1 - mob.PathGoal.X) + Math.Abs(goal.Item2 - mob.PathGoal.Y) + Math.Abs(goal.Item3 - mob.PathGoal.Z) > 2)
                 && _pathSearches++ < PathSearchesPerTick)
@@ -1026,7 +1041,7 @@ public sealed partial class MobManager(BedrokiaServer server)
     internal List<(int X, int Y, int Z)>? FindPath(Mob mob, (int X, int Y, int Z) goal)
     {
         var world = mob.World!;
-        var start = ((int)Math.Floor(mob.X), (int)Math.Floor(mob.Y + 0.01), (int)Math.Floor(mob.Z));
+        var start = ((int)Math.Floor(mob.X), (int)Math.Floor(mob.Y + AlmostFull), (int)Math.Floor(mob.Z));
         if (Math.Abs(goal.X - start.Item1) + Math.Abs(goal.Z - start.Item3) > 48)
             return null;
         var height = Math.Max(1, (int)Math.Ceiling(mob.Height));
@@ -1111,16 +1126,20 @@ public sealed partial class MobManager(BedrokiaServer server)
         return path;
     }
 
+    // On a chest, a path or farmland, a mob counts as standing in the block above.
+    private const double AlmostFull = 0.2;
+
     private static bool Passable(World world, int x, int y, int z, int height)
     {
         for (var h = 0; h < height; h++)
-            if (world.GetBlock(x, y + h, z) is not { } block || BlockPhysics.IsSolid(block) || Dangerous(block))
+            if (world.GetBlock(x, y + h, z) is not { } block || BlockPhysics.PathOf(block) is not (BlockPhysics.Path.Free or BlockPhysics.Path.Low) || Dangerous(block))
                 return false;
         return true;
     }
 
     private static bool Standable(World world, int x, int y, int z, int height) =>
-        world.GetBlock(x, y - 1, z) is { } floor && BlockPhysics.IsSolid(floor) && !Dangerous(floor) && Passable(world, x, y, z, height);
+        world.GetBlock(x, y - 1, z) is { } floor && Passable(world, x, y, z, height)
+        && (BlockPhysics.PathOf(floor) == BlockPhysics.Path.Floor && !Dangerous(floor) || BlockPhysics.PathOf(world.GetBlock(x, y, z)!) == BlockPhysics.Path.Low);
 
     private static byte[] _dangerous = [];
 
@@ -1162,7 +1181,7 @@ public sealed partial class MobManager(BedrokiaServer server)
 
     private int DropAhead(Mob mob, double stepX, double stepZ)
     {
-        int x = (int)Math.Floor(mob.X + stepX * 4), z = (int)Math.Floor(mob.Z + stepZ * 4), y = (int)Math.Floor(mob.Y);
+        int x = (int)Math.Floor(mob.X + stepX * 4), z = (int)Math.Floor(mob.Z + stepZ * 4), y = (int)Math.Floor(mob.Y + AlmostFull);
         var drop = 0;
         while (drop < 5 && !BlockPhysics.IsSolid(mob.World!.GetBlock(x, y - 1 - drop, z)))
             drop++;
@@ -1670,10 +1689,16 @@ public sealed partial class MobManager(BedrokiaServer server)
         else
             mob.Vy = (mob.Vy - 0.08) * 0.98;
 
-        // Step up one block when walking into a wall.
-        if (mob.OnGround && (mob.Vx != 0 || mob.Vz != 0)
-            && Collides(mob, mob.X + mob.Vx, mob.Y, mob.Z + mob.Vz) && !Collides(mob, mob.X + mob.Vx, mob.Y + 1.1, mob.Z + mob.Vz))
-            mob.Vy = 0.42;
+        // Walks up a slab or a carpet, jumps on a block (a fence is too high).
+        if (mob.OnGround && (mob.Vx != 0 || mob.Vz != 0) && Collides(mob, mob.X + mob.Vx, mob.Y, mob.Z + mob.Vz))
+        {
+            if (BlockPhysics.StepUp(world, mob.X, mob.Y, mob.Z, mob.Vx, mob.Vz, mob.Width / 2 - 0.01, mob.Height - 0.01) is { } step)
+                mob.Y = step;
+            else if (!Collides(mob, mob.X + mob.Vx, mob.Y + 1.1, mob.Z + mob.Vz))
+                mob.Vy = 0.42;
+            else
+                Climb(mob);
+        }
         else
             Climb(mob);
 
@@ -1683,9 +1708,7 @@ public sealed partial class MobManager(BedrokiaServer server)
             if (mob.Vy < 0)
             {
                 mob.OnGround = true;
-                mob.Y = Math.Floor(ny) + 1; // land on top of the block
-                if (Collides(mob, mob.X, mob.Y, mob.Z))
-                    mob.Y = Math.Floor(mob.Y);
+                mob.Y = BlockPhysics.Land(world, mob.X, ny, mob.Z, mob.Y, mob.Width / 2 - 0.01, mob.Height - 0.01);
                 Land(mob, inWater);
             }
             mob.Vy = 0;
@@ -1766,12 +1789,7 @@ public sealed partial class MobManager(BedrokiaServer server)
         if (mob.Kind == MobKind.EnderDragon || mob.Kind == MobKind.Vex)
             return false; // they fly through blocks
         var half = mob.Width / 2 - 0.01;
-        for (var bx = (int)Math.Floor(x - half); bx <= (int)Math.Floor(x + half); bx++)
-        for (var bz = (int)Math.Floor(z - half); bz <= (int)Math.Floor(z + half); bz++)
-        for (var by = (int)Math.Floor(y); by <= (int)Math.Floor(y + mob.Height - 0.01); by++)
-            if (BlockPhysics.IsSolid(mob.World!.GetBlock(bx, by, bz)))
-                return true;
-        return false;
+        return BlockPhysics.Blocked(mob.World!, x, y, z, half, mob.Height - 0.01);
     }
 
     // --- Combat ---
@@ -2292,5 +2310,122 @@ public static class BlockPhysics
         if (known == 0)
             known = !block.IsAir && !Passable.Contains(block.Name) && !NoCollision.Contains(block.Name) && !block.Name.EndsWith("_sapling") ? (byte)2 : (byte)1;
         return known == 2;
+    }
+
+    // --- Real shapes ---
+
+    private const double Epsilon = 1e-4; // items and orbs move in floats
+    private static readonly double[][] FullCube = [[0, 0, 0, 1, 1, 1]], NoBox = [];
+    private static readonly Lazy<Dictionary<string, double[][][]>> Shapes = new(LoadShapes);
+    private static double[][]?[] _boxes = [];
+
+    // Per name, the boxes of each state in the order of their text, or one entry for all of them.
+    private static Dictionary<string, double[][][]> LoadShapes()
+    {
+        var shapes = new List<double[][]>();
+        var blocks = new Dictionary<string, double[][][]>();
+        foreach (var line in System.Text.Encoding.UTF8.GetString(Items.Resource("block_shapes.tsv")).Split('\n', StringSplitOptions.RemoveEmptyEntries))
+            if (line[0] == '=')
+                shapes.Add(line == "=-" ? NoBox : [.. line[1..].Split(';').Select(b => b.Split(',').Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray())]);
+            else if (line[0] != '#' && line.Split('\t') is [var name, var ids])
+                blocks[name] = [.. ids.Split(',').Select(i => shapes[int.Parse(i)])];
+        return blocks;
+    }
+
+    /// <summary>The collision boxes of a block state (minX, minY, minZ, maxX, maxY, maxZ), as the client has them.</summary>
+    internal static double[][] Boxes(BlockType? block)
+    {
+        if (block is null)
+            return NoBox;
+        if (block.Id >= _boxes.Length)
+            Array.Resize(ref _boxes, Math.Max(Blocks.Count, block.Id + 1));
+        return _boxes[block.Id] ??= FindBoxes(block);
+    }
+
+    private static double[][] FindBoxes(BlockType block)
+    {
+        if (!IsSolid(block) && block.Name != "minecraft:snow_layer")
+            return NoBox;
+        if (Game.Custom.Blocks.CustomBlockRegistry.Get(block.Name) is { } custom)
+            return custom.Components.Values.OfType<Game.Custom.Blocks.CollisionBoxBlockComponent>().FirstOrDefault() switch
+            {
+                { Enabled: false } => NoBox,
+                // Pixels, x and z from the middle of the block.
+                { Origin: { Length: 3 } o, Size: { Length: 3 } s } =>
+                    [[(o[0] + 8) / 16, o[1] / 16, (o[2] + 8) / 16, (o[0] + 8 + s[0]) / 16, (o[1] + s[1]) / 16, (o[2] + 8 + s[2]) / 16]],
+                _ => FullCube,
+            };
+        // Climbed from the inside by the client, but mobs stand on it.
+        if (block.Name == "minecraft:scaffolding" || !Shapes.Value.TryGetValue(block.Name, out var states))
+            return FullCube;
+        if (states.Length == 1)
+            return states[0];
+        var ordered = Blocks.StatesOf(block.Name).OrderBy(b => b.Key, StringComparer.Ordinal).ToList();
+        if (ordered.Count != states.Length)
+            return FullCube; // the table is of another version
+        for (var i = 0; i < states.Length; i++)
+            _boxes[ordered[i].Id] = states[i];
+        return _boxes[block.Id]!;
+    }
+
+    // The top of the highest block box that meets this one (feet in the middle at y), or null.
+    private static double? Top(World world, double x, double y, double z, double half, double height, bool any = false)
+    {
+        double? top = null;
+        for (var bx = (int)Math.Floor(x - half); bx <= (int)Math.Floor(x + half); bx++)
+        for (var bz = (int)Math.Floor(z - half); bz <= (int)Math.Floor(z + half); bz++)
+        for (var by = (int)Math.Floor(y) - 1; by <= (int)Math.Floor(y + height); by++) // one lower: fences are 1.5 high
+            foreach (var b in Boxes(world.GetBlock(bx, by, bz)))
+                if (x + half > bx + b[0] + Epsilon && x - half < bx + b[3] - Epsilon && z + half > bz + b[2] + Epsilon && z - half < bz + b[5] - Epsilon
+                    && y + height > by + b[1] + Epsilon && y < by + b[4] - Epsilon)
+                {
+                    if (any)
+                        return by + b[4];
+                    top = Math.Max(top ?? double.MinValue, by + b[4]);
+                }
+        return top;
+    }
+
+    /// <summary>True when the point is inside one of the boxes of its block.</summary>
+    internal static bool Inside(World world, double x, double y, double z)
+    {
+        int bx = (int)Math.Floor(x), by = (int)Math.Floor(y), bz = (int)Math.Floor(z);
+        foreach (var b in Boxes(world.GetBlock(bx, by, bz)))
+            if (x >= bx + b[0] && x <= bx + b[3] && y >= by + b[1] && y <= by + b[4] && z >= bz + b[2] && z <= bz + b[5])
+                return true;
+        return false;
+    }
+
+    /// <summary>True when an entity with its feet at (x, y, z) would be inside a block.</summary>
+    internal static bool Blocked(World world, double x, double y, double z, double half, double height) => Top(world, x, y, z, half, height, any: true) is not null;
+
+    /// <summary>Where an entity falling from <paramref name="from"/> to y stops: on the block it meets. One already inside a block goes on top when there is room, else stays.</summary>
+    internal static double Land(World world, double x, double y, double z, double from, double half, double height) =>
+        Top(world, x, y, z, half, height) is { } top && (top <= from + Epsilon || top <= from + 1 && !Blocked(world, x, top, z, half, height)) ? top : from;
+
+    /// <summary>The height reached by walking onto something at most 0.5625 high (slab, carpet, bed), or null.</summary>
+    internal static double? StepUp(World world, double x, double y, double z, double vx, double vz, double half, double height) =>
+        Top(world, x + vx, y, z + vz, half, height) is { } top && top <= y + 0.5625 + Epsilon
+        && !Blocked(world, x, top, z, half, height) && !Blocked(world, x + vx, top, z + vz, half, height) ? top : null;
+
+    internal enum Path : byte { Unknown, Free, Low, Floor, Wall }
+
+    private static Path[] _paths = [];
+
+    /// <summary>What a block is for a mob looking for its way: free, low enough to walk on in its own cell, a floor for the cell above, or a wall.</summary>
+    internal static Path PathOf(BlockType block)
+    {
+        if (block.Id >= _paths.Length)
+            Array.Resize(ref _paths, Math.Max(Blocks.Count, block.Id + 1));
+        ref var known = ref _paths[block.Id];
+        if (known == Path.Unknown)
+        {
+            // Only the middle counts: an open door stands on the side. A closed one too, but it is in the way.
+            var middle = Boxes(block).Where(b => b[0] < 0.8 && b[3] > 0.2 && b[2] < 0.8 && b[5] > 0.2).ToList();
+            var top = middle.Count == 0 ? 0 : middle.Max(b => b[4]);
+            known = block.Name.EndsWith("_door") && Convert.ToInt32(block.States.GetValueOrDefault("open_bit", (byte)0)) == 0 || top > 1 ? Path.Wall
+                : top == 0 ? Path.Free : top <= 0.5625 ? Path.Low : Path.Floor;
+        }
+        return known;
     }
 }

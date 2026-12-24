@@ -85,6 +85,7 @@ public sealed class BlockEntity(string id, int slots)
             "decorated_pot" => new BlockEntity("DecoratedPot", 0) { Data = new() { ["sherds"] = new NbtList(8, [.. BedrokiaServer.PotSherds(null)]) } },
             "crafter" => new BlockEntity("Crafter", 9),
             "chiseled_bookshelf" => new BlockEntity("ChiseledBookshelf", 6),
+            var n when n.EndsWith("_shelf") => new BlockEntity("Shelf", 3),
             "conduit" => new BlockEntity("Conduit", 0),
             "mob_spawner" => new BlockEntity("MobSpawner", 0),
             "trial_spawner" => new BlockEntity("TrialSpawner", 0),
@@ -163,6 +164,10 @@ public sealed class BlockEntity(string id, int slots)
             nbt["color"] = Colour;
         if (Id == "Chest")
             nbt["Findable"] = (byte)0;
+        // Geyser (MIT), ShelfBlockEntityTranslator.java: the place on the shelf is the one in the list, empty ones included.
+        if (Id == "Shelf")
+            nbt["Items"] = new NbtList(10, [.. Items!.Slots.Select(object (s) => s is null
+                ? new OrderedDictionary<string, object> { ["Name"] = "", ["Count"] = (byte)0, ["Damage"] = (short)0 } : ItemNbt.Write(s))]);
         foreach (var (key, value) in Data)
             if (key[0] != '_') // the server's own: who opened a vault, what is left to eject
                 nbt[key] = value;

@@ -188,6 +188,9 @@ public static class Blocks
     public static BlockType? ByName(string name) =>
         FirstByName.GetValueOrDefault(name.Contains(':') ? name : "minecraft:" + name);
 
+    /// <summary>Every state of a block.</summary>
+    internal static IEnumerable<BlockType> StatesOf(string name) => All.Where(b => b.Name == name);
+
     /// <summary>A state by name and exact state values.</summary>
     /// <exception cref="KeyNotFoundException">No such state in the vanilla data.</exception>
     public static BlockType Get(string name, params (string Key, object Value)[] states)

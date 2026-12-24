@@ -625,9 +625,13 @@ public sealed class CustomEntityInstance
             else
                 Vy = (Vy - 0.08) * 0.98;
 
-            if (OnGround && (Vx != 0 || Vz != 0)
-                && Collides(X + Vx, Y, Z + Vz) && !Collides(X + Vx, Y + 1.1, Z + Vz))
-                Vy = 0.42;
+            if (OnGround && (Vx != 0 || Vz != 0) && Collides(X + Vx, Y, Z + Vz))
+            {
+                if (BlockPhysics.StepUp(World, X, Y, Z, Vx, Vz, Width / 2 - 0.01, Height - 0.01) is { } step)
+                    Y = step;
+                else if (!Collides(X + Vx, Y + 1.1, Z + Vz))
+                    Vy = 0.42;
+            }
 
             var ny = Y + Vy;
             if (Collides(X, ny, Z))
@@ -635,9 +639,7 @@ public sealed class CustomEntityInstance
                 if (Vy < 0)
                 {
                     OnGround = true;
-                    Y = Math.Floor(ny) + 1;
-                    if (Collides(X, Y, Z))
-                        Y = Math.Floor(Y);
+                    Y = BlockPhysics.Land(World, X, ny, Z, Y, Width / 2 - 0.01, Height - 0.01);
                 }
                 Vy = 0;
             }
@@ -665,12 +667,7 @@ public sealed class CustomEntityInstance
     private bool Collides(double x, double y, double z)
     {
         var half = Width / 2 - 0.01;
-        for (var bx = (int)Math.Floor(x - half); bx <= (int)Math.Floor(x + half); bx++)
-        for (var bz = (int)Math.Floor(z - half); bz <= (int)Math.Floor(z + half); bz++)
-        for (var by = (int)Math.Floor(y); by <= (int)Math.Floor(y + Height - 0.01); by++)
-            if (BlockPhysics.IsSolid(World.GetBlock(bx, by, bz)))
-                return true;
-        return false;
+        return BlockPhysics.Blocked(World, x, y, z, half, Height - 0.01);
     }
 
     // --- Boss Bar Management ---
