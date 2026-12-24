@@ -191,6 +191,7 @@ public sealed partial class BedrokiaServer
     {
         World = world ?? World.OpenOrCreate(Path.Combine(Config.WorldsDirectory, Config.LevelName), Config.Seed);
         _worlds = [];
+        ResourcePacks ??= ResourcePacks.Load(ResourcePacksDirectory, Logger);
         World.GetChunkAsync(0, 0).GetAwaiter().GetResult();
         Attach(World);
     }

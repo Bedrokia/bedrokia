@@ -10,12 +10,16 @@
 // └───────────────────────────────────────────────────────────────────┘
 
 
+using System.Security.Cryptography;
+using System.Text.Json;
 using Bedrokia.Protocol;
+using Bedrokia.Protocol.Login;
 using Bedrokia.Server.Entities;
+using Bedrokia.Server.Network;
 
 namespace Bedrokia.Server;
 
-/// <summary>World effects for plugins: particles and lightning.</summary>
+/// <summary>For plugins: particles, lightning, and players without a client.</summary>
 public sealed partial class BedrokiaServer
 {
     /// <summary>Shows a particle effect (e.g. "minecraft:heart_particle", "minecraft:villager_happy",
@@ -73,5 +77,28 @@ public sealed partial class BedrokiaServer
         foreach (var mob in Mobs.All.ToList())
             if (mob.World == world && Math.Abs(mob.X - x) < 3 && Math.Abs(mob.Y - y) < 4 && Math.Abs(mob.Z - z) < 3)
                 Mobs.Damage(mob, 5, (x, z), source: DamageSource.Custom("lightning"));
+    }
+
+    /// <summary>
+    /// Adds a player without a client: in the player list and the world, saved like the others, with the same events.
+    /// It joins once its chunks are there. <see cref="BedrockConnection.Disconnect"/> removes it. It does nothing by itself:
+    /// the caller moves it, respawns it... with <see cref="BedrockConnection.ReceiveFake"/>. Game thread only.
+    /// </summary>
+    /// <param name="uuid">Identifies its save: the same one gives back its place and inventory.</param>
+    /// <param name="skin">See <see cref="PlayerPackets.CustomSkin"/>.</param>
+    /// <param name="received">Every packet the server sends it, id included. May run on a worker thread: only store what is needed.</param>
+    /// <returns>The player, or null when the server is full or a plugin refused the login.</returns>
+    /// <exception cref="InvalidOperationException">That player is already online.</exception>
+    public BedrockConnection? AddFakePlayer(Guid uuid, string name, string xuid, byte[] skin, Action<byte[]>? received = null)
+    {
+        if (_players.Any(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase) || p.Identity?.Uuid == uuid
+                || xuid.Length > 0 && p.Identity?.Xuid == xuid))
+            throw new InvalidOperationException($"{name} is already online."); // a login would kick them
+        BedrockConnection player = null!;
+        player = new BedrockConnection(this, new FakeTransport(received, reason => RunOnMainThread(() => OnConnectionClosed(player, reason))),
+            Interlocked.Increment(ref _nextEntityId));
+        _connections.Add(player);
+        return player.LogInFake(new PlayerIdentity(name, xuid, uuid, ECDsa.Create(ECCurve.NamedCurves.nistP384), Authenticated: false,
+            JsonSerializer.SerializeToElement(new { })), skin) ? player : null;
     }
 }

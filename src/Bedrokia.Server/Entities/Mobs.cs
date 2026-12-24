@@ -2439,14 +2439,14 @@ public static class BlockPhysics
     }
 
     /// <summary>True when an entity with its feet at (x, y, z) would be inside a block.</summary>
-    internal static bool Blocked(World world, double x, double y, double z, double half, double height) => Top(world, x, y, z, half, height, any: true) is not null;
+    public static bool Blocked(World world, double x, double y, double z, double half, double height) => Top(world, x, y, z, half, height, any: true) is not null;
 
     /// <summary>Where an entity falling from <paramref name="from"/> to y stops: on the block it meets. One already inside a block goes on top when there is room, else stays.</summary>
-    internal static double Land(World world, double x, double y, double z, double from, double half, double height) =>
+    public static double Land(World world, double x, double y, double z, double from, double half, double height) =>
         Top(world, x, y, z, half, height) is { } top && (top <= from + Epsilon || top <= from + 1 && !Blocked(world, x, top, z, half, height)) ? top : from;
 
     /// <summary>The height reached by walking onto something at most 0.5625 high (slab, carpet, bed), or null.</summary>
-    internal static double? StepUp(World world, double x, double y, double z, double vx, double vz, double half, double height) =>
+    public static double? StepUp(World world, double x, double y, double z, double vx, double vz, double half, double height) =>
         Top(world, x + vx, y, z + vz, half, height) is { } top && top <= y + 0.5625 + Epsilon
         && !Blocked(world, x, top, z, half, height) && !Blocked(world, x + vx, top, z + vz, half, height) ? top : null;
 

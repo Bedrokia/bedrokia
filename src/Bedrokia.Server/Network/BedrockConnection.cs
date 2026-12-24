@@ -107,6 +107,7 @@ public sealed partial class BedrockConnection
     {
         Position = (x, y + EyeHeight, z);
         Array.Clear(_positionHistory); // a teleport is not a speed
+        _hasPendingMovement = false; // a move of before the teleport would undo it
         var packet = Packets.MovePlayer(EntityId, x, y + EyeHeight, z, 0, 0, 0, teleport: true, onGround: false);
         Send(packet);
         _server.BroadcastInExcept(World, this, packet);
@@ -1816,6 +1817,8 @@ public sealed partial class BedrockConnection
             PlayerPackets.SetPlayerData(EntityId, Name), PlayerPackets.PlayerAttributes(EntityId, Health, Food, Saturation, ExperienceLevel, ExperienceProgress));
         Send([.. Inventory.ContentPackets()]);
         SendCommands();
+        if (IsFake) // nobody to answer that the world is loaded
+            _server.RunOnMainThread(() => Handle(InitialisedPacket));
     }
 
     private static int Distance2(int dx, int dz) => dx * dx + dz * dz;
@@ -1899,6 +1902,12 @@ public sealed partial class BedrockConnection
             packet = sendEvent.Packet;
         }
 
+        if (_transport is FakeTransport fake)
+        {
+            fake.Receive(packet);
+            return;
+        }
+
         if (_stage == Stage.InGame && _server.IsTicking)
         {
             _pendingOutgoing.Add(packet);
@@ -1912,6 +1921,13 @@ public sealed partial class BedrockConnection
     {
         if (_stage == Stage.Closed || packets.Length == 0)
             return;
+
+        if (_transport is FakeTransport fake)
+        {
+            foreach (var packet in packets)
+                fake.Receive(packet);
+            return;
+        }
 
         if (_stage == Stage.InGame && _server.IsTicking)
         {
