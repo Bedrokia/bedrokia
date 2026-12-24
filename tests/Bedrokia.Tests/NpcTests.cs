@@ -82,7 +82,7 @@ public sealed class NpcTests
         const string geometry = """{"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.box"}}]}""";
         var skin = NpcManager.SkinFromPng("box", png, geometry);
         var reader = new BedrockReader(skin);
-        Assert.Equal("box", reader.String());
+        reader.String(); // the id, new each time as for a player
         Assert.Contains("geometry.box", System.Text.Encoding.UTF8.GetString(reader.ByteArray()));
         Assert.Equal(128, reader.Int32());
         Assert.Equal(128, reader.Int32());

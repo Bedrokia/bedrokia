@@ -255,7 +255,7 @@ public static class PlayerPackets
         }
 
         var w = new BedrockWriter(32 * 1024);
-        w.String(Guid.NewGuid().ToString()).ByteArray(patch); // 1.26.60: PlayFab id left the skin
+        w.String(Guid.NewGuid().ToString()).ByteArray(Json(patch)); // 1.26.60: PlayFab id left the skin
         Image(w, image);
         w.VarUInt32((uint)animations.Count);
         foreach (var animation in animations)
@@ -264,9 +264,9 @@ public static class PlayerPackets
             w.VarUInt32(animation.Type).Float32(animation.Frames).VarUInt32(animation.Expression);
         }
         Image(w, cape);
-        return w.ByteArray(geometry.Length == 0 ? "{}"u8 : geometry)
+        return w.ByteArray(geometry.Length == 0 ? "{}"u8 : Json(geometry))
             .ByteArray(engineVersion.Length == 0 ? Encoding.UTF8.GetBytes(ProtocolInfo.GameVersion) : engineVersion)
-            .ByteArray(animationData)
+            .ByteArray(animationData.Length == 0 ? [] : Json(animationData))
             .String(capeId)
             .String(fullId)
             .Byte(armSize)
@@ -287,31 +287,28 @@ public static class PlayerPackets
 
     /// <summary>
     /// A skin made by the server (an NPC): an RGBA image and, optionally, a custom geometry (a .geo.json file whose
-    /// identifier is <paramref name="geometryName"/>). Same layout as <see cref="Skin(JsonElement)"/>.
+    /// identifier is <paramref name="geometryName"/>). Encoded like the one of a player.
     /// </summary>
     /// <exception cref="InvalidDataException">The image does not match its size.</exception>
     public static byte[] CustomSkin(string skinId, int width, int height, byte[] rgba, string geometryName = "geometry.humanoid.custom", string geometryJson = "")
     {
-        Check((uint)width, (uint)height, rgba);
         var patch = Encoding.UTF8.GetBytes("{\"geometry\":{\"default\":\"" + geometryName + "\"}}");
-        return new BedrockWriter(rgba.Length + geometryJson.Length + 256)
-            .String(skinId).ByteArray(patch) // 1.26.60: PlayFab id left the skin
-            .UInt32((uint)width).UInt32((uint)height).ByteArray(rgba)
-            .VarUInt32(0) // animations
-            .UInt32(0).UInt32(0).ByteArray([]) // no cape
-            .ByteArray(Encoding.UTF8.GetBytes(geometryJson))
-            .ByteArray(geometryJson == "" ? [] : Encoding.UTF8.GetBytes(ProtocolInfo.GameVersion)) // a custom model needs it (the client crashes without)
-            .ByteArray([]) // animation data
-            .String("") // cape id
-            .String(skinId) // full id
-            .Byte(1) // wide arms
-            .Int32BE(0)
-            .VarUInt32(0).VarUInt32(0) // persona pieces, tints
-            .Bool(false).Bool(false).Bool(false).Bool(false) // premium, persona, cape on classic, primary user
-            .Bool(true) // override the client's own geometry
-            .String("true") // trusted: the client renders it without asking
-            .String("")
-            .ToArray();
+        return Skin(patch, new SkinImage((uint)width, (uint)height, rgba), [], new SkinImage(0, 0, []), Encoding.UTF8.GetBytes(geometryJson), [], [],
+            "", skinId, 1, 0, false, false, false, ""); // 1: wide arms
+    }
+
+    // The client leaves ("must contain valid JSON") on a skin of the player list that breaks this: one player would make everyone leave.
+    private static byte[] Json(byte[] json)
+    {
+        try
+        {
+            using var _ = JsonDocument.Parse(json);
+            return json;
+        }
+        catch (JsonException e)
+        {
+            throw new InvalidDataException("Malformed skin JSON.", e);
+        }
     }
 
     private static void Check(uint width, uint height, byte[] image)
