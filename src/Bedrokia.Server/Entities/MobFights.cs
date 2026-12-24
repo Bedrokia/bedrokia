@@ -95,7 +95,7 @@ public sealed partial class MobManager
         {
             if (mob.AttackCooldown == 0)
             {
-                mob.AttackCooldown = 20;
+                mob.AttackCooldown = MeleeCooldown(mob);
                 mob.FoeTicks = FoeMemoryTicks;
                 Broadcast(mob, EntityPackets.Event(mob.EntityId, EntityPackets.EventAttack));
                 HitMob(mob, foe);
@@ -154,7 +154,11 @@ public sealed partial class MobManager
                 return;
             damage = ev.Damage;
         }
-        if (Damage(foe, damage, (mob.X, mob.Z), source: DamageSource.EntityAttack(mob)) && mob.Kind == MobKind.IronGolem)
+        if (!Damage(foe, damage, (mob.X, mob.Z), source: DamageSource.EntityAttack(mob)))
+            return;
+        if (mob.Kind == MobKind.Frostbite)
+            AddEffect(foe, new EffectInstance(EffectType.Freezing, 0, FrostbiteSeconds * 20));
+        if (mob.Kind == MobKind.IronGolem)
         {
             foe.Vy += 0.4;
             server.PlaySound("mob.irongolem.throw", mob.X, mob.Y, mob.Z, mob.World);

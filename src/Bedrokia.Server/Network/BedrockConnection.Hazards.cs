@@ -59,7 +59,7 @@ public sealed partial class BedrockConnection
 
     private void ResetHazards()
     {
-        FireTicks = _freezing = _buried = 0;
+        FireTicks = _buried = 0;
         _inFire = false;
         (_air, _breathing) = (MaxAir, true);
         ShowAir();
@@ -243,10 +243,10 @@ public sealed partial class BedrockConnection
         static bool Lit(BlockType block) => Convert.ToInt32(block.States.GetValueOrDefault("extinguished", 0)) == 0;
     }
 
-    // Powder snow: cold builds up for 7 s, then 1 damage every 2 s; any piece of leather armour keeps warm.
+    // Powder snow or the Freezing effect: cold builds up for 7 s, then 1 damage every 2 s; fire or any piece of leather armour keeps warm.
     private void Freeze(bool inSnow)
     {
-        var cold = inSnow && !Inventory.Armour.Slots.Any(p => p?.Type.Name.StartsWith("minecraft:leather_") == true);
+        var cold = (inSnow || _activeEffects.ContainsKey(EffectType.Freezing)) && FireTicks <= 0 && !Inventory.Armour.Slots.Any(p => p?.Type.Name.StartsWith("minecraft:leather_") == true);
         var freezing = cold ? Math.Min(FreezeTicks, _freezing + HazardInterval) : Math.Max(0, _freezing - 2 * HazardInterval);
         ShowFreezing(freezing);
         if (cold && freezing == FreezeTicks && _hazardTicks % 40 == 0)
@@ -255,9 +255,11 @@ public sealed partial class BedrockConnection
 
     private void ShowFreezing(int freezing)
     {
-        if (freezing != _freezing)
-            Send(EntityPackets.SetFloat(EntityId, EntityPackets.KeyFreezing, freezing / (float)FreezeTicks));
+        if (freezing == _freezing)
+            return;
         _freezing = freezing;
+        Send(EntityPackets.SetFloat(EntityId, EntityPackets.KeyFreezing, freezing / (float)FreezeTicks));
+        SendVitals(); // the cold slows down (CurrentSpeed)
     }
 
     // Buried for a second: a full opaque cube at eye height and another at the height of someone crawling. The client

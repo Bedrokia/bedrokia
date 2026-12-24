@@ -52,7 +52,7 @@ public sealed partial class BedrockConnection
                 speed *= 1f + 0.2f * (s.Amplifier + 1);
             if (_activeEffects.TryGetValue(EffectType.Slowness, out var sl))
                 speed *= Math.Max(0f, 1f - 0.15f * (sl.Amplifier + 1));
-            return speed;
+            return speed * (1f - 0.5f * _freezing / FreezeTicks);
         }
     }
 

@@ -203,7 +203,7 @@ public sealed partial class MobManager
         Broadcast(mob, mob.DataPacket());
     }
 
-    // Endermen are hurt by water; zombies and husks with their head in it turn into drowned and zombies. True: it is gone.
+    // Endermen are hurt by water; zombies, husks and frostbites with their head in it turn into drowned and zombies. True: it is gone.
     private bool Soak(Mob mob, bool inWater, long tick)
     {
         if (mob.Kind == MobKind.Enderman)
@@ -215,7 +215,7 @@ public sealed partial class MobManager
                 Teleport(mob, mob.X, mob.Y, mob.Z, 32);
             return mob.Dead;
         }
-        if (mob.Kind != MobKind.Zombie && mob.Kind != MobKind.Husk)
+        if (mob.Kind != MobKind.Zombie && mob.Kind != MobKind.Husk && mob.Kind != MobKind.Frostbite)
             return false;
         if (mob.WetTicks < DrownTicks && !(inWater && WaterAt(mob.World!, mob.X, mob.Y + mob.Height * 0.85, mob.Z)))
         {
@@ -230,9 +230,9 @@ public sealed partial class MobManager
         }
         if (mob.WetTicks < DrownTicks + ShakeTicks)
             return false;
-        var husk = mob.Kind == MobKind.Husk;
-        server.PlaySound(husk ? "mob.husk.convert_to_zombie" : "mob.drowned.say", mob.X, mob.Y, mob.Z, mob.World);
-        return Convert(mob, husk ? MobKind.Zombie : MobKind.Drowned) is not null;
+        server.PlaySound(mob.Kind == MobKind.Husk ? "mob.husk.convert_to_zombie" : mob.Kind == MobKind.Frostbite ? "mob.frostbite.converted_to_zombie" : "mob.drowned.say",
+            mob.X, mob.Y, mob.Z, mob.World);
+        return Convert(mob, mob.Kind == MobKind.Zombie ? MobKind.Drowned : MobKind.Zombie) is not null;
     }
 
     /// <summary>Replaces a mob with another kind at the same place, keeping its age, name and share of health.</summary>
@@ -240,7 +240,7 @@ public sealed partial class MobManager
     {
         if (Spawn(kind, mob.X, mob.Y, mob.Z, mob.World) is not { } other)
         {
-            mob.WetTicks = 0; // refused by a plugin
+            mob.WetTicks = mob.SnowTicks = 0; // refused by a plugin
             return null;
         }
         (other.Yaw, other.Baby, other.AgeTicks, other.NameTag, other.Persistent, other.Cave) =
@@ -261,6 +261,7 @@ public sealed partial class MobManager
             : mob.Kind == MobKind.Bee ? (EffectType.Poison, easy ? 0 : hard ? 18 : 10)
             : mob.Kind == MobKind.Husk ? (EffectType.Hunger, 30)
             : mob.Kind == MobKind.WitherSkeleton ? (EffectType.Wither, 10)
+            : mob.Kind == MobKind.Frostbite ? (EffectType.Freezing, FrostbiteSeconds)
             : (default, 0);
         if (seconds > 0)
             player.AddEffect(new EffectInstance(effect, 0, seconds * 20), EffectChangeCause.Potion);

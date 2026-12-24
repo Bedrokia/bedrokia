@@ -53,6 +53,7 @@ public enum EffectType
     Infested = 35,
     RaidOmen = 36,
     BreathOfTheNautilus = 37,
+    Freezing = 38,
 }
 
 /// <summary>
@@ -135,6 +136,8 @@ public static class StatusEffects
         44 => new EffectInstance(EffectType.Weaving, 0, 3600),
         45 => new EffectInstance(EffectType.Oozing, 0, 3600),
         46 => new EffectInstance(EffectType.Infested, 0, 3600),
+        47 => new EffectInstance(EffectType.Freezing, 0, 900),
+        48 => new EffectInstance(EffectType.Freezing, 0, 1800),
         _ => null,
     };
 

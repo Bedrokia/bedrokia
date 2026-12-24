@@ -32,7 +32,7 @@ public sealed partial class MobManager
     [
         MobKind.Zombie, MobKind.Husk, MobKind.Drowned, MobKind.ZombieVillager, MobKind.Skeleton, MobKind.Stray, MobKind.Bogged, MobKind.Parched,
         MobKind.WitherSkeleton, MobKind.ZombiePigman, MobKind.Zoglin, MobKind.Phantom, MobKind.Wither, MobKind.SkeletonHorse, MobKind.ZombieHorse,
-        MobKind.CamelHusk, MobKind.ZombieNautilus,
+        MobKind.CamelHusk, MobKind.ZombieNautilus, MobKind.Frostbite,
     ];
 
     internal static bool IsUndead(MobKind kind) => Undead.Contains(kind);
@@ -57,7 +57,8 @@ public sealed partial class MobManager
                 Damage(mob, (6 << effect.Amplifier) * potency, null, by, source: DamageSource.Magic());
             return;
         }
-        if (undead && effect.Type is EffectType.Poison or EffectType.Regeneration || effect.Type == EffectType.Poison && IsArthropod(mob.Kind) && mob.Kind != MobKind.Bee)
+        if (undead && effect.Type is EffectType.Poison or EffectType.Regeneration || effect.Type == EffectType.Poison && IsArthropod(mob.Kind) && mob.Kind != MobKind.Bee
+            || effect.Type == EffectType.Freezing && FreezeImmune(mob.Kind))
             return;
         mob.Effects ??= [];
         if (mob.Effects.TryGetValue(effect.Type, out var old)
@@ -94,9 +95,9 @@ public sealed partial class MobManager
             mob.Effects = null;
     }
 
-    // Speed adds 20 % a level, Slowness takes 15 %.
-    private static double EffectSpeed(Mob mob) => mob.Effects is null ? 1
-        : Math.Max(0, 1 + 0.2 * mob.EffectLevel(EffectType.Speed) - 0.15 * mob.EffectLevel(EffectType.Slowness));
+    // Speed adds 20 % a level, Slowness takes 15 %; the cold takes up to half.
+    private static double EffectSpeed(Mob mob) => (1 - 0.5 * mob.ColdTicks / FreezeTicks) * (mob.Effects is null ? 1
+        : Math.Max(0, 1 + 0.2 * mob.EffectLevel(EffectType.Speed) - 0.15 * mob.EffectLevel(EffectType.Slowness)));
 
     // Resistance takes 20 % a level off, Fire Resistance all of fire and lava.
     private static float AfterEffects(Mob mob, float amount, DamageSource? source) => mob.Effects is null || source?.Cause == DamageCause.Void ? amount

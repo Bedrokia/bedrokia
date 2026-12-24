@@ -306,7 +306,7 @@ public sealed partial class Mob(long entityId, MobKind kind, double x, double y,
                          | (Tamed ? EntityPackets.FlagTamed : 0)
                          | (Sitting ? EntityPackets.FlagSitting : 0)
                          | (Climbing ? EntityPackets.FlagWallClimbing : 0)
-                         | (WetTicks >= 600 ? EntityPackets.FlagShaking : 0)
+                         | (WetTicks >= 600 || SnowTicks >= MobManager.FreezeTicks ? EntityPackets.FlagShaking : 0)
                          // A saddled horse is tamed and steered by its rider's keys, with the jump bar.
                          | (Saddled && MobManager.ClientSteered(Kind)
                              ? EntityPackets.FlagTamed | EntityPackets.FlagWasdControlled | EntityPackets.FlagCanPowerJump : 0);
@@ -682,6 +682,7 @@ public sealed partial class MobManager(BedrokiaServer server)
                                             || Distance2(mob, hx, hz) + (hy - mob.Y) * (hy - mob.Y) > 10 * 10))
             Unleash(mob, drop: true);
         TickEffects(mob);
+        Freeze(mob, tick);
         if (mob.Dead)
             return;
         var changed = false;
@@ -846,7 +847,7 @@ public sealed partial class MobManager(BedrokiaServer server)
                 moving = false;
             else if (dist < 1.2 + mob.Width && mob.AttackCooldown == 0 && Math.Abs(feetY - mob.Y) < 2)
             {
-                mob.AttackCooldown = 20;
+                mob.AttackCooldown = MeleeCooldown(mob);
                 Broadcast(mob, EntityPackets.Event(mob.EntityId, EntityPackets.EventAttack));
                 Hit(mob, target, Scaled(mob.Kind.Damage));
             }
@@ -1666,7 +1667,7 @@ public sealed partial class MobManager(BedrokiaServer server)
         var feet = world.GetBlock((int)Math.Floor(mob.X), (int)Math.Floor(mob.Y), (int)Math.Floor(mob.Z));
         var inWater = feet == Blocks.Water || feet?.Name == "minecraft:flowing_water";
         Environment(mob, feet, inWater, tick);
-        if (mob.Dead || Soak(mob, inWater, tick))
+        if (mob.Dead || Soak(mob, inWater, tick) || Frost(mob))
             return;
         if (mob.Kind.Movement == MobMovement.Fly || mob.Kind.Movement == MobMovement.Swim && InWater(mob))
         {
@@ -1754,7 +1755,8 @@ public sealed partial class MobManager(BedrokiaServer server)
         }
         else if (name is "minecraft:fire" or "minecraft:soul_fire")
             mob.FireTicks = Math.Max(mob.FireTicks, 160);
-        if (inWater)
+        var wet = inWater || name == "minecraft:powder_snow"; // both put fire out
+        if (wet)
             mob.FireTicks = 0;
         if (mob.Dead)
             return;
@@ -1762,7 +1764,7 @@ public sealed partial class MobManager(BedrokiaServer server)
         var world = mob.World!;
         var sunburn = mob.Burning && mob.FireTicks <= 0 && mob.Kind.BurnsInDaylight; // keeps burning until the sun check below
         if (tick % 20 == 0 && mob.Kind.BurnsInDaylight)
-            sunburn = !inWater && world.Dimension == 0 && world.Time % 24000 is < 12500 or > 23500 && SkyAbove(mob);
+            sunburn = !wet && world.Dimension == 0 && world.Time % 24000 is < 12500 or > 23500 && SkyAbove(mob);
         if (mob.FireTicks > 0)
             mob.FireTicks--;
         var burning = !mob.Kind.FireImmune && (mob.FireTicks > 0 || sunburn);
@@ -2060,6 +2062,8 @@ public sealed partial class MobManager(BedrokiaServer server)
             {
                 player.Send(mob.AddPacket());
                 ShowBoss(mob, player);
+                if (mob.ColdTicks > 0)
+                    player.Send(ColdPacket(mob));
                 if ((mob.Carried ?? (mob.Trident ? Trident.Value : ThrowsIce(mob) ? IceBall.Value : WeaponOf(mob.Kind))) is { } weapon) // what it holds: the bow is what the skeleton draws
                     player.Send(Network.InventoryPackets.MobEquipment(mob.EntityId, weapon, 0, 0));
                 if (mob.Body is not null)
