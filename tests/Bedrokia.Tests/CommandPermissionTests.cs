@@ -132,6 +132,13 @@ public class CommandUsageTests
         var packet = System.Text.Encoding.UTF8.GetString(manager.AvailableCommandsPacket(true));
         // Two enums both named "action" crashed the client when it showed the second command.
         Assert.Contains("action2", packet);
+
+        // Nor one named as a command or as one of its own choices: the client proposed nothing after "/boss ".
+        manager.Register("boss", "", "golem", false, (_, _) => { });
+        manager.Register("setboss", "", "<boss:golem|remove>", false, (_, _) => { });
+        packet = System.Text.Encoding.UTF8.GetString(manager.AvailableCommandsPacket(true));
+        Assert.Contains("SubCommandgolem", packet);
+        Assert.Contains("boss2", packet);
     }
 
     // The client shows no argument before a space is typed: the description carries them.

@@ -304,7 +304,7 @@ public sealed class VehicleManager(BedrokiaServer server)
     {
         foreach (var viewer in server.Players)
             if (viewer.OpenCart == cart && viewer != except)
-                viewer.Send(InventoryPackets.InventoryContent(BedrockConnection.WindowContainer, cart.Items!));
+                viewer.Send(InventoryPackets.InventoryContent(viewer.WindowContainer, cart.Items!));
     }
 
     /// <summary>A minecart is on an activator rail: active, it stops a hopper minecart and lights a TNT one.</summary>

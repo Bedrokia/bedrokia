@@ -14,10 +14,23 @@ using Bedrokia.Server.Game;
 
 namespace Bedrokia.Server.Network;
 
-/// <summary>Chests, trapped chests, barrels, ender chests and furnaces (window 3), ported from Dragonfly (MIT) session/world.go.</summary>
+/// <summary>Chests, trapped chests, barrels, ender chests and furnaces (one window id each), ported from Dragonfly (MIT) session/world.go.</summary>
 public sealed partial class BedrockConnection
 {
-    public const byte WindowContainer = 3;
+    // Above the fixed windows (InventoryPackets.Window...) and below the client's own (119 and more).
+    private const byte FirstContainer = 20, LastContainer = 99;
+
+    /// <summary>The window of the container or menu opened last. Each has its own id: a late close of the one before is not taken for this one's.</summary>
+    public byte WindowContainer { get; private set; } = FirstContainer;
+
+    private static bool IsContainerWindow(byte window) => window is >= FirstContainer and <= LastContainer;
+
+    private byte[] OpenContainerWindow(byte type, int x, int y, int z, long entityId = -1)
+    {
+        WindowContainer = WindowContainer == LastContainer ? FirstContainer : (byte)(WindowContainer + 1);
+        Inventory.ContainerWindow = WindowContainer;
+        return OpenWindow(WindowContainer, type, x, y, z, entityId);
+    }
 
     /// <summary>Position of the container block this player has open, or null.</summary>
     public (int X, int Y, int Z)? OpenContainerAt { get; private set; }
@@ -68,7 +81,7 @@ public sealed partial class BedrockConnection
         OpenContainerAt = world.ContainerAnchor(x, y, z);
         _screenSentAt = Environment.TickCount64;
         ShowLid((x, y, z), entity.Id, open: true);
-        Send(OpenWindow(WindowContainer, type, x, y, z),
+        Send(OpenContainerWindow(type, x, y, z),
             InventoryPackets.InventoryContent(WindowContainer, contents));
         if (entity.Id is "Furnace" or "BlastFurnace" or "Smoker" or "BrewingStand")
             _server.WatchFurnace((x, y, z), World);
@@ -103,7 +116,7 @@ public sealed partial class BedrockConnection
         OpenContainerAt = (at.X, at.Y, at.Z);
         OpenCart = cart;
         _screenSentAt = Environment.TickCount64;
-        Send(OpenWindow(WindowContainer, cart.WindowType, at.X, at.Y, at.Z, cart.EntityId),
+        Send(OpenContainerWindow(cart.WindowType, at.X, at.Y, at.Z, cart.EntityId),
             InventoryPackets.InventoryContent(WindowContainer, items));
     }
 
@@ -143,7 +156,7 @@ public sealed partial class BedrockConnection
                 return;
             Inventory.OpenContainer = (entity.Items!, entity.Id);
             OpenContainerAt = (x, y, z);
-            Send(OpenWindow(WindowContainer, 2, fake.Item1, fake.Item2, fake.Item3),
+            Send(OpenContainerWindow(2, fake.Item1, fake.Item2, fake.Item3),
                 InventoryPackets.InventoryContent(WindowContainer, entity.Items!));
             _server.WatchFurnace((x, y, z), world);
         }));
@@ -185,9 +198,8 @@ public sealed partial class BedrockConnection
         }
         if (OpenContainerAt is not { } at || Inventory.OpenContainer is not { } open || open.Kind == "EnderChest")
             return;
-        var packet = InventoryPackets.InventoryContent(WindowContainer, open.Items);
         foreach (var viewer in _server.Players.Where(p => p != this && p.OpenContainerAt == at && p.World == World))
-            viewer.Send(packet);
+            viewer.Send(InventoryPackets.InventoryContent(viewer.WindowContainer, open.Items));
         if (open.Kind != "Menu" && World.GetBlockEntity(at.X, at.Y, at.Z) is { } entity)
         {
             World.LoadedChunk(at.X >> 4, at.Z >> 4)!.Dirty = true;
@@ -216,8 +228,12 @@ public sealed partial class BedrockConnection
         type = _windowTypes.GetValueOrDefault(window, type);
         _closingWindow = window;
         _closingTick = _server.CurrentTick;
+        if (window == _shownWindow)
+            _shownWindow = -1;
         Send(InventoryPackets.ContainerClose(window, type, serverInitiated: true));
     }
+
+    private int _shownWindow = -1; // the last window sent, until either side closes it
 
     // The type each window was opened with: a close carries the same one (Dragonfly openedContainerID).
     private readonly Dictionary<byte, byte> _windowTypes = [];
@@ -225,6 +241,7 @@ public sealed partial class BedrockConnection
     private byte[] OpenWindow(byte window, byte type, int x, int y, int z, long entityId = -1)
     {
         _windowTypes[window] = type;
+        _shownWindow = window;
         return InventoryPackets.ContainerOpen(window, type, x, y, z, entityId);
     }
 
@@ -283,6 +300,6 @@ public sealed partial class BedrockConnection
     }
 
     /// <summary>ContainerSetData (id 51): furnace progress bars for the players looking into it.</summary>
-    internal static byte[] ContainerData(int key, int value) =>
+    internal byte[] ContainerData(int key, int value) =>
         new BedrockWriter().VarUInt32(51).Byte(WindowContainer).VarInt32(key).VarInt32(value).ToArray();
 }

@@ -125,7 +125,7 @@ public sealed partial class BedrockConnection
             Inventory.OpenContainer = (menu.Inventory, "Menu");
             Inventory.MenuListener = (slot, clicked, with) => menu.Allows(new MenuClick(this, slot, clicked, with));
             OpenContainerAt = feet;
-            Send(OpenWindow(WindowContainer, 0, x, y, z), InventoryPackets.InventoryContent(WindowContainer, menu.Inventory));
+            Send(OpenContainerWindow(0, x, y, z), InventoryPackets.InventoryContent(WindowContainer, menu.Inventory));
         }));
     }
 
@@ -140,6 +140,8 @@ public sealed partial class BedrockConnection
             || Environment.TickCount64 - _screenSentAt > 5000)
         {
             CloseContainer(notifyClient: true);
+            if (_shownWindow >= 0) // the inventory, an anvil...: the client waits for this close too
+                CloseWindowFromServer((byte)_shownWindow, 0);
             return;
         }
         CloseWindowFromServer(WindowContainer, 0);
@@ -177,7 +179,7 @@ public sealed partial class BedrockConnection
             Inventory.OpenContainer = (menu.Inventory, "Menu");
             Inventory.MenuListener = (slot, clicked, with) => menu.Allows(new MenuClick(this, slot, clicked, with));
             OpenContainerAt = feet;
-            Send(OpenWindow(WindowContainer, 0, feet.Item1, feet.Item2, feet.Item3, id),
+            Send(OpenContainerWindow(0, feet.Item1, feet.Item2, feet.Item3, id),
                 InventoryPackets.InventoryContent(WindowContainer, menu.Inventory));
         }));
     }

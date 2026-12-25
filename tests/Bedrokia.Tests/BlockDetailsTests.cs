@@ -536,7 +536,7 @@ public class BlockDetailsTests
         Assert.Equal(1, menus);
         Assert.Same(opened, player.OpenMenu);
 
-        Receive(player, Bedrokia.Protocol.PacketId.ContainerClose, w => w.Byte(BedrockConnection.WindowContainer).Byte(0).Bool(false));
+        Receive(player, Bedrokia.Protocol.PacketId.ContainerClose, w => w.Byte(player.WindowContainer).Byte(0).Bool(false));
         Assert.Null(player.OpenMenu);
         Click(player, 0); // closed: it opens again at once
         Assert.Equal(2, menus);
@@ -559,7 +559,7 @@ public class BlockDetailsTests
         player.SendMenu(two);
         Ticks(server, 10);
         Assert.Null(player.Inventory.OpenContainer); // the client has not answered yet
-        Receive(player, Bedrokia.Protocol.PacketId.ContainerClose, w => w.Byte(BedrockConnection.WindowContainer).Byte(0).Bool(true));
+        Receive(player, Bedrokia.Protocol.PacketId.ContainerClose, w => w.Byte(player.WindowContainer).Byte(0).Bool(true));
         Ticks(server, 2);
         Assert.Same(two.Inventory, player.Inventory.OpenContainer?.Items);
 
@@ -570,6 +570,35 @@ public class BlockDetailsTests
     }
 
     [Fact]
+    public void A_window_closed_too_fast_does_not_close_the_next_one_and_the_inventory_opens_again()
+    {
+        var (server, player) = Arena();
+        void Close(byte window) => Receive(player, Bedrokia.Protocol.PacketId.ContainerClose, w => w.Byte(window).Byte(0).Bool(false));
+        player.SendMenu(new InventoryMenu("One", 5, "x"));
+        Ticks(server, 3);
+        var first = player.WindowContainer;
+        var two = new InventoryMenu("Two", 5, "x");
+        player.SendMenu(two); // a click changes the menu while the player closes the first
+        Close(first);
+        Ticks(server, 3);
+        Assert.NotEqual(first, player.WindowContainer);
+        Close(first); // the answer to the server's own close, after the second opened
+        Assert.Same(two, player.OpenMenu);
+        Assert.Same(two.Inventory, player.Inventory.OpenContainer?.Items);
+        Close(player.WindowContainer);
+        Assert.Null(player.OpenMenu);
+
+        // The inventory the client refused: it waits for the server to close it.
+        var closed = 0;
+        server.Events.DataPacketSend += e => closed += e.PacketId == Bedrokia.Protocol.PacketId.ContainerClose ? 1 : 0;
+        Receive(player, Bedrokia.Protocol.PacketId.Interact, w => w.Byte(6).VarUInt64(0).Bool(false));
+        Close(0xFF);
+        Assert.Equal(1, closed);
+        Close(0xFF); // nothing is open: no close, the client rejects one
+        Assert.Equal(1, closed);
+    }
+
+    [Fact]
     public void A_menu_refused_because_the_chat_was_open_is_closed_then_shown_again()
     {
         var (server, player) = Arena();
@@ -577,7 +606,7 @@ public class BlockDetailsTests
         var menu = new InventoryMenu("Menu", 5, "x") { OnClose = _ => closed++ };
         player.SendMenu(menu);
         void Refuse() => Receive(player, Bedrokia.Protocol.PacketId.ContainerClose, w => w.Byte(0xFF).Byte(0).Bool(false));
-        void Answer() => Receive(player, Bedrokia.Protocol.PacketId.ContainerClose, w => w.Byte(BedrockConnection.WindowContainer).Byte(0).Bool(true));
+        void Answer() => Receive(player, Bedrokia.Protocol.PacketId.ContainerClose, w => w.Byte(player.WindowContainer).Byte(0).Bool(true));
         for (var i = 0; i < 3; i++)
         {
             Ticks(server, 4);
@@ -608,7 +637,7 @@ public class BlockDetailsTests
             restored = 0; // the ticks before may have changed other blocks
             Receive(player, Bedrokia.Protocol.PacketId.ContainerClose, w => w.Byte(0xFF).Byte(0).Bool(false));
         }
-        void Answer() => Receive(player, Bedrokia.Protocol.PacketId.ContainerClose, w => w.Byte(BedrockConnection.WindowContainer).Byte(0).Bool(true));
+        void Answer() => Receive(player, Bedrokia.Protocol.PacketId.ContainerClose, w => w.Byte(player.WindowContainer).Byte(0).Bool(true));
         for (var i = 0; i < 3; i++)
         {
             Ticks(server, 4);
@@ -633,7 +662,7 @@ public class BlockDetailsTests
             player.SendMenu(menu);
             Ticks(server, 4);
             Receive(player, Bedrokia.Protocol.PacketId.ContainerClose, w => w.Byte(0xFF).Byte(0).Bool(false));
-            Receive(player, Bedrokia.Protocol.PacketId.ContainerClose, w => w.Byte(BedrockConnection.WindowContainer).Byte(0).Bool(true));
+            Receive(player, Bedrokia.Protocol.PacketId.ContainerClose, w => w.Byte(player.WindowContainer).Byte(0).Bool(true));
         }
         Refuse();
         player.CloseWindow();

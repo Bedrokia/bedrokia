@@ -388,14 +388,17 @@ public sealed partial class BedrockConnection
         var confirming = window == _closingWindow && _server.CurrentTick - _closingTick <= 40;
         if (window == _closingWindow)
             _closingWindow = -1;
-        if (window == WindowContainer)
+        if (IsContainerWindow(window))
             _closeAskedTick = -1;
+        if (window == _shownWindow)
+            _shownWindow = -1;
         if (!confirming)
         {
             _inventoryOpen = false;
             if (window == 0xFF) // sent when a window opens while the chat is open (Dragonfly ContainerCloseHandler)
                 OnWindowRefused();
-            else
+            // Closed late, after the next one opened, or the inventory left while a menu opens: that one stays.
+            else if (IsContainerWindow(window) ? window == WindowContainer : window != 0 || _menu is null && OpenContainerAt is null)
                 CloseContainer(notifyClient: false);
             foreach (var stack in Inventory.ReturnCraftingItems())
                 _server.DropItem(stack, Position.X, Position.Y - EyeHeight + 0.5f, Position.Z, world: World);
@@ -659,7 +662,7 @@ public sealed partial class BedrockConnection
         _stage = Stage.ResourcePacks;
         Send(Packets.PlayStatus(PlayStatus.LoginSuccess), _server.ResourcePacks.InfoPacket(_server.Config.ForceResourcePacks));
         // While the client deals with resource packs, its chunks get ready where it logged off.
-        if (PlayerData.Read(Identity!.Uuid) is { } saved && _server.WorldOf(saved) is { } world)
+        if (!_server.Config.RejoinAtSpawn && PlayerData.Read(Identity!.Uuid) is { } saved && _server.WorldOf(saved) is { } world)
             _server.Preload(world, (int)Math.Floor(saved.X) >> 4, (int)Math.Floor(saved.Z) >> 4, Math.Min(_server.Config.ViewDistance, 6));
     }
 
@@ -706,7 +709,7 @@ public sealed partial class BedrockConnection
             {
                 _stage = Stage.ChunkRadius;
                 var saved = PlayerData.Read(Identity!.Uuid);
-                var savedWorld = saved is null ? null : _server.WorldOf(saved);
+                var savedWorld = saved is null || _server.Config.RejoinAtSpawn ? null : _server.WorldOf(saved);
                 _world = savedWorld;
                 var world = World;
                 var spawn = _server.World.Spawn;
@@ -714,7 +717,7 @@ public sealed partial class BedrockConnection
                 GameMode = _server.Config.GameMode;
                 if (saved is not null)
                 {
-                    if (savedWorld is not null) // else the spawn: these coordinates mean nothing in another world
+                    if (savedWorld is not null) // else the spawn
                         Position = (saved.X, saved.Y + EyeHeight, saved.Z); // saved at the feet, Position is the eyes
                     if (!_server.Config.ForceGameMode)
                         GameMode = saved.GameMode;
@@ -1391,9 +1394,10 @@ public sealed partial class BedrockConnection
             SendAbilities(); // flying / god mode / spectator flight and no-clip
     }
 
-    // ponytail: the block state is the one the client sent (no server-side orientation rules yet).
     private void PlaceBlock(int x, int y, int z, BlockType block, int face = 1, float clickY = 0)
     {
+        // Moves are applied once a tick: a player who has just turned would place the block as they looked before.
+        var (yaw, pitch) = _hasPendingMovement ? (_pendingYaw, _pendingPitch) : (Yaw, Pitch);
         var world = World;
         var current = world.GetBlock(x, y, z);
         var dx = x + 0.5 - Position.X;
@@ -1411,9 +1415,9 @@ public sealed partial class BedrockConnection
                 Send(InventoryPackets.InventorySlot(InventoryPackets.WindowInventory, Inventory.SelectedSlot, held));
             return;
         }
-        var parts = BlockPlacement.Place(block, x, y, z, face, clickY, Yaw, Pitch,
+        var parts = BlockPlacement.Place(block, x, y, z, face, clickY, yaw, pitch,
             (fx, fy, fz) => IsReplaceable(world.GetBlock(fx, fy, fz)) && !SpawnProtected(fx, fz));
-        if (parts.Count > 0 && VanillaPlacement.Orient(parts[0].Block, world.GetBlock, x, y, z, face, Yaw, Pitch, Sneaking) is { } turned)
+        if (parts.Count > 0 && VanillaPlacement.Orient(parts[0].Block, world.GetBlock, x, y, z, face, yaw, pitch, Sneaking) is { } turned)
             parts[0] = (x, y, z, turned);
         else
             parts.Clear(); // nothing holds it there
@@ -1440,7 +1444,7 @@ public sealed partial class BedrockConnection
                         entity.Data["Patterns"] = patterns;
                 }
                 if (entity.Id == "Skull")
-                    entity.Data["Rotation"] = (float)(Math.Round((Yaw + 180) / 22.5) * 22.5 % 360); // it looks at the player
+                    entity.Data["Rotation"] = (float)(Math.Round((yaw + 180) / 22.5) * 22.5 % 360); // it looks at the player
                 if (entity.Id == "ShulkerBox" && held is not null)
                 {
                     _server.PlaceShulker(world, px, py, pz, held, (byte)face);

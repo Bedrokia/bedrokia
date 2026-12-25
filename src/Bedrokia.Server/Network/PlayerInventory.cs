@@ -75,6 +75,9 @@ public sealed class PlayerInventory
     /// <summary>The container window the player has open (window 3), or null.</summary>
     public (Inventory Items, string Kind)? OpenContainer { get; set; }
 
+    /// <summary>The window it is shown in (BedrockConnection.WindowContainer).</summary>
+    internal byte ContainerWindow { get; set; }
+
     /// <summary>For a menu (<see cref="InventoryMenu"/>): slot, item in it, item put there; false refuses the change.</summary>
     public Func<int, ItemStack?, ItemStack?, bool>? MenuListener { get; set; }
 
@@ -102,7 +105,7 @@ public sealed class PlayerInventory
         yield return InventoryPackets.InventoryContent(InventoryPackets.WindowOffhand, Offhand);
         yield return InventoryPackets.InventoryContent(InventoryPackets.WindowUi, Ui);
         if (OpenContainer is { } open)
-            yield return InventoryPackets.InventoryContent(BedrockConnection.WindowContainer, open.Items);
+            yield return InventoryPackets.InventoryContent(ContainerWindow, open.Items);
     }
 
     internal const byte ContainerDynamic = 63;

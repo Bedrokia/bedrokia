@@ -79,8 +79,8 @@ public sealed partial class BedrokiaServer
         if (!busy || changed || CurrentTick % 4 == 0)
             foreach (var viewer in _players)
                 if (viewer.OpenContainerAt == at && viewer.World == world)
-                    viewer.Send(BedrockConnection.ContainerData(0, stand.CookTicks), BedrockConnection.ContainerData(1, stand.BurnTicks),
-                        BedrockConnection.ContainerData(2, stand.BurnDuration));
+                    viewer.Send(viewer.ContainerData(0, stand.CookTicks), viewer.ContainerData(1, stand.BurnTicks),
+                        viewer.ContainerData(2, stand.BurnDuration));
         return busy;
     }
 

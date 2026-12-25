@@ -30,7 +30,8 @@ public sealed class BlockPermutation
 
         return new OrderedDictionary<string, object>
         {
-            ["condition"] = Condition,
+            // The old name is unknown to the molang version blocks are sent with: the condition was never true, the block never turned.
+            ["condition"] = Condition.Replace("block_property(", "block_state(", StringComparison.Ordinal),
             ["components"] = compDict
         };
     }

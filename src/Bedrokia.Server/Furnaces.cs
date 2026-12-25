@@ -64,10 +64,9 @@ public sealed partial class BedrokiaServer
             WatchFurnace(x, y, z, world);
         PlaylistChanged(world, x, y, z);
         var at = world.ContainerAnchor(x, y, z);
-        byte[]? packet = null;
         for (var i = 0; i < _players.Count; i++)
             if (_players[i] is { Inventory.OpenContainer: { } open } viewer && viewer.OpenContainerAt == at && viewer.World == world)
-                viewer.Send(packet ??= InventoryPackets.InventoryContent(BedrockConnection.WindowContainer, open.Items));
+                viewer.Send(InventoryPackets.InventoryContent(viewer.WindowContainer, open.Items));
         RefreshFurnaceMenus(entity.Items);
     }
 
@@ -227,8 +226,8 @@ public sealed partial class BedrokiaServer
                     var viewer = _players[pIdx];
                     if (viewer.OpenContainerAt == at && viewer.World == world)
                     {
-                        viewer.Send(BedrockConnection.ContainerData(0, furnace.CookTicks), BedrockConnection.ContainerData(1, furnace.BurnTicks),
-                            BedrockConnection.ContainerData(2, furnace.BurnDuration));
+                        viewer.Send(viewer.ContainerData(0, furnace.CookTicks), viewer.ContainerData(1, furnace.BurnTicks),
+                            viewer.ContainerData(2, furnace.BurnDuration));
                     }
                 }
             }
@@ -237,12 +236,11 @@ public sealed partial class BedrokiaServer
 
     private void SendFurnaceContents(World world, (int X, int Y, int Z) at, Inventory items)
     {
-        var packet = InventoryPackets.InventoryContent(BedrockConnection.WindowContainer, items);
         for (var i = 0; i < _players.Count; i++)
         {
             var viewer = _players[i];
             if (viewer.OpenContainerAt == at && viewer.World == world)
-                viewer.Send(packet);
+                viewer.Send(InventoryPackets.InventoryContent(viewer.WindowContainer, items));
         }
         RefreshFurnaceMenus(items);
     }

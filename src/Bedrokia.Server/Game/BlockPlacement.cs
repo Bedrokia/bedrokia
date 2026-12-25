@@ -130,9 +130,10 @@ public static class BlockPlacement
             return Math.Max(1, face); // 1: on the ground, else on the wall it was clicked on
         if (name == "minecraft:hopper")
             return face == 1 ? 0 : face switch { 2 => 3, 3 => 2, 4 => 5, 5 => 4, _ => 0 };
-        if (pitch > 45)
+        var flat = name.EndsWith("glazed_terracotta"); // never up or down (Dragonfly glazed_terracotta.go)
+        if (pitch > 45 && !flat)
             return 1;
-        if (pitch < -45)
+        if (pitch < -45 && !flat)
             return 0;
         return ((look + 2) & 3) switch { 0 => 3, 1 => 4, 2 => 2, _ => 5 };
     }

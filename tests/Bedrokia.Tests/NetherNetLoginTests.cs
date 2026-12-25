@@ -13,6 +13,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Threading.Channels;
 using Bedrokia.Protocol;
+using Bedrokia.Server.Game;
 using Bedrokia.Server;
 using Bedrokia.Server.Core;
 using Bedrokia.Transport.NetherNet;
@@ -111,14 +112,14 @@ public sealed class NetherNetLoginTests : IAsyncDisposable
     }
 
     /// <summary>Full join up to SetLocalPlayerAsInitialised; returns the client and its entity id.</summary>
-    private async Task<(Client Client, ulong EntityId)> JoinAsync(string name)
+    private async Task<(Client Client, ulong EntityId)> JoinAsync(string name, Guid? uuid = null)
     {
         var key = ECDsa.Create(ECCurve.NamedCurves.nistP384);
         var client = await ConnectAsync(key);
         client.Send(PacketId.RequestNetworkSettings, w => w.Int32BE(ProtocolInfo.Version));
         await client.Expect(PacketId.NetworkSettings);
         client.Codec.EnableCompression(256);
-        var request = ProtocolTests.BuildLoginRequest(key, ProtocolTests.OfflineToken(key, name));
+        var request = ProtocolTests.BuildLoginRequest(key, ProtocolTests.OfflineToken(key, name, uuid));
         client.Send(PacketId.Login, w => w.Int32BE(ProtocolInfo.Version).ByteArray(request));
         await client.Expect(PacketId.PlayStatus);
         // A client asking for packs to download (two here, unknown to the server: it goes on with the stack).
@@ -231,6 +232,23 @@ public sealed class NetherNetLoginTests : IAsyncDisposable
         remove.VarUInt32();
         Assert.Equal((long)aliceId, remove.VarInt64());
         bob.Peer.close();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // a lobby
+    public async Task A_player_comes_back_where_they_left_or_at_the_spawn(bool atSpawn)
+    {
+        _server.Config.RejoinAtSpawn = atSpawn;
+        var (name, uuid) = ("Settler", Guid.NewGuid()); // the same player twice
+        await JoinAsync(name, uuid);
+        while (_server.Players is not [{ IsInGame: true }]) await Task.Delay(20).WaitAsync(Timeout);
+        var spawn = _server.World.Spawn;
+        _server.RunOnMainThread(() => _server.Players[0].Teleport(spawn.X + 3.5f, spawn.Y, spawn.Z + 0.5f));
+        _server.EnqueueCommand("kick " + name);
+        while (PlayerData.Read(uuid) is null) await Task.Delay(20).WaitAsync(Timeout);
+        await JoinAsync(name, uuid);
+        Assert.Equal(spawn.X + (atSpawn ? 0.5f : 3.5f), _server.Players[0].Position.X);
     }
 
     [Fact]

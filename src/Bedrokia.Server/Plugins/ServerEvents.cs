@@ -371,7 +371,7 @@ public sealed class ServerEvents(Logger logger)
     public event Action<WorldLoadEvent>? WorldLoad;
     internal bool HasWorldLoad => WorldLoad is not null;
 
-    /// <summary>Fired when a world is saved.</summary>
+    /// <summary>Fired when a world is saved, at the same tick as its chests and the players: a plugin that keeps items saves them here.</summary>
     public event Action<WorldSaveEvent>? WorldSave;
     internal bool HasWorldSave => WorldSave is not null;
 

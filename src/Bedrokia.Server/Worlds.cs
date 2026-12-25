@@ -83,6 +83,7 @@ public sealed partial class BedrokiaServer
             OnConnectionClosed(player, "World closed.");
         }
 
+        if (Events.HasWorldSave) Events.OnWorldSave(new WorldSaveEvent(world));
         Mobs.Save(world);
         Vehicles.Save(world);
         Decorations.Save(world);

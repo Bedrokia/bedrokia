@@ -54,6 +54,9 @@ public sealed class CustomBlock
         foreach (var (_, comp) in Components)
             if (comp.Name != BlockComponentIds.Breathability) // removed from Bedrock
                 compDict[comp.Name] = comp.BuildNbt();
+        // Without it the client does not apply the permutations of a block it places (Dragonfly AddPermutation).
+        if (Permutations.Count > 0)
+            compDict.TryAdd(BlockComponentIds.OnPlayerPlacing, new OrderedDictionary<string, object> { ["triggerType"] = "placement_trigger" });
 
         var nbt = new OrderedDictionary<string, object>
         {

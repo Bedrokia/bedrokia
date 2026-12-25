@@ -291,6 +291,17 @@ public class CustomContentTests
     }
 
     [Fact]
+    public void Conditions_of_permutations_use_the_name_the_client_knows()
+    {
+        var block = CustomBlockBuilder.Create("test:turned").WithProperty("test:rotation", 2, 3)
+            .WithPermutation("q.block_property('test:rotation') == 3", new TransformationBlockComponent(RotationY: 180)).Register();
+        var nbt = block.ToNbt(1);
+        var permutation = (OrderedDictionary<string, object>)((NbtList)nbt["permutations"]).Values[0];
+        Assert.Equal("q.block_state('test:rotation') == 3", permutation["condition"]);
+        Assert.True(((OrderedDictionary<string, object>)nbt["components"]).ContainsKey("minecraft:on_player_placing"));
+    }
+
+    [Fact]
     public void Block_transformation_is_sent_in_the_network_form()
     {
         var nbt = new TransformationBlockComponent(RotationY: 270).BuildNbt();

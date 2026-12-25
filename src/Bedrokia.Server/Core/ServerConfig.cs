@@ -127,6 +127,9 @@ public sealed class ServerConfig
     /// <summary>Players may hide their armour with the eye button of the inventory; off: no button, armour always shown.</summary>
     public bool HideArmourButton { get; set; } = true;
 
+    /// <summary>Players who come back start at the world's spawn, not where they left (a lobby).</summary>
+    public bool RejoinAtSpawn { get; set; }
+
     /// <summary>Looks for a newer Bedrokia release on GitHub and says so in the console.</summary>
     public bool CheckUpdates { get; set; } = true;
 
@@ -176,6 +179,7 @@ public sealed class ServerConfig
         ("obsidian-durability", "TNT explosions needed to break obsidian (factions raids; 0 = never, as vanilla)", c => c.ObsidianDurability.ToString(), (c, v) => c.ObsidianDurability = int.Parse(v)),
         ("force-gamemode", "on/off: players always join in the gamemode above instead of their saved one", c => OnOff(c.ForceGameMode), (c, v) => c.ForceGameMode = ParseBool(v)),
         ("keep-inventory", "on/off: players keep their items when they die", c => OnOff(c.KeepInventory), (c, v) => c.KeepInventory = ParseBool(v)),
+        ("rejoin-at-spawn", "on/off: players who come back start at the world spawn (/setworldspawn) instead of where they left, for a lobby", c => OnOff(c.RejoinAtSpawn), (c, v) => c.RejoinAtSpawn = ParseBool(v)),
         ("hide-armor-button", "on/off: the eye button of the inventory that lets players hide their armor (off = armor always visible)", c => OnOff(c.HideArmourButton), (c, v) => c.HideArmourButton = ParseBool(v)),
         ("force-resources", "on/off: players must accept the server's resource packs to join", c => OnOff(c.ForceResourcePacks), (c, v) => c.ForceResourcePacks = ParseBool(v)),
         ("autosave-interval", "Seconds between automatic saves", c => c.AutosaveInterval.ToString(), (c, v) => c.AutosaveInterval = int.Parse(v)),

@@ -28,6 +28,11 @@ public class BlockSystemsTests
         Assert.Equal("top", Place("oak_slab", 3, 0.7f, 0).Single().Block.States["minecraft:vertical_half"]);
         Assert.Equal("west", Place("torch", 5, 0.5f, 0).Single().Block.States["torch_facing_direction"]);
         Assert.Equal(3, Place("ladder", 3, 0.5f, 0).Single().Block.States["facing_direction"]);
+        foreach (var (yaw, facing) in new[] { (0f, 2), (90f, 5), (180f, 3), (-90f, 4) }) // the front looks at the player
+        {
+            Assert.Equal(facing, Place("dropper", 1, 0, yaw).Single().Block.States["facing_direction"]);
+            Assert.Equal(facing, Place("lime_glazed_terracotta", 1, 0, yaw, pitch: 70).Single().Block.States["facing_direction"]);
+        }
     }
 
     [Fact]

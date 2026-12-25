@@ -139,7 +139,7 @@ public class VanillaBlocksTests
         TakeFrom(player.Inventory, 26, 2, 1, first.Items![2]!, 7);
         Assert.Equal(3, Orbs()); // paid already
         player.CloseWindow();
-        var closed = new BedrockReader([BedrockConnection.WindowContainer, 0, 1]); // the client's answer: the next window waits for it
+        var closed = new BedrockReader([player.WindowContainer, 0, 1]); // the client's answer: the next window waits for it
         player.HandleInGamePacket(PacketId.ContainerClose, ref closed);
 
         Smelt(6);

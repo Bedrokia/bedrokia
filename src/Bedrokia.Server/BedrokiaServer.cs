@@ -486,10 +486,15 @@ public sealed partial class BedrokiaServer
         }
     }
 
+    // A player who left was saved alone: the chests and what the plugins keep follow, or a crash would lose or double items.
+    private bool _saveSoon;
+
     private void SaveWorld(bool wait = false)
     {
+        _saveSoon = false;
         foreach (var world in Worlds)
         {
+            if (Events.HasWorldSave) Events.OnWorldSave(new WorldSaveEvent(world)); // plugins save at the same tick as the chests and the players
             try
             {
                 Mobs.Save(world); // before the chunks: their save waits for the writes when asked to
@@ -784,7 +789,7 @@ public sealed partial class BedrokiaServer
                 if (World is not null && CurrentTick % (TicksPerSecond * 30) == 0)
                     BroadcastTime();
 
-                if (World is not null && CurrentTick % (TicksPerSecond * Config.AutosaveInterval) == 0)
+                if (World is not null && (CurrentTick % (TicksPerSecond * Config.AutosaveInterval) == 0 || _saveSoon && CurrentTick % TicksPerSecond == 0))
                 {
                     using (Timings.Track(Timings.World))
                     {
@@ -1021,6 +1026,7 @@ public sealed partial class BedrokiaServer
         {
             connection.CloseContainer(notifyClient: false); // a plugin menu gets its OnClose
             SavePlayer(connection, leaving: true);
+            _saveSoon = true;
             Broadcast(Packets.RemoveActor(connection.EntityId));
             Broadcast(PlayerPackets.PlayerListRemove(connection.Info!.Uuid));
             var quitEv = new PlayerQuitEvent(connection, $"§e{connection.Name} left the game");
@@ -1045,6 +1051,7 @@ public sealed partial class BedrokiaServer
             if (existing.IsInGame)
             {
                 SavePlayer(existing, leaving: true);
+                _saveSoon = true;
                 Broadcast(Packets.RemoveActor(existing.EntityId));
                 Broadcast(PlayerPackets.PlayerListRemove(existing.Info!.Uuid));
             }

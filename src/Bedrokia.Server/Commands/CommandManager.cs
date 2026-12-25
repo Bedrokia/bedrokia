@@ -253,6 +253,7 @@ public sealed class CommandManager(Logger logger)
         var valueIndex = new Dictionary<string, int>();
         var enums = new List<(string Name, List<int> Values)>();
         var enumIndex = new Dictionary<string, int>();
+        var names = overloads.SelectMany(command => command).SelectMany(o => o).SelectMany(p => p.Options ?? []).Concat(visible.Select(v => v.Name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         int EnumOf(string name, IReadOnlyList<string> options)
         {
             var key = string.Join('|', options);
@@ -269,10 +270,11 @@ public sealed class CommandManager(Logger logger)
                 indices.Add(v);
             }
             // The client crashes when it shows a command whose enum shares its name with another one ("action" of /time
-            // and of /whitelist): every name is made unique.
-            var enumName = options.Count == 1 ? options[0] : name;
-            for (var n = 2; enums.Any(e => e.Name == enumName); n++)
-                enumName = (options.Count == 1 ? options[0] : name) + n;
+            // and of /whitelist), and proposes nothing when an enum is named as a command or as a choice ("golem" of /boss).
+            var plain = options.Count == 1 ? "SubCommand" + options[0] : name; // Dragonfly's name of a fixed word
+            var enumName = plain;
+            for (var n = 2; !names.Add(enumName); n++)
+                enumName = plain + n;
             enums.Add((enumName, indices));
             return enumIndex[key] = enums.Count - 1;
         }
@@ -302,7 +304,8 @@ public sealed class CommandManager(Logger logger)
                 for (var p = 0; p < overloads[c][o].Count; p++)
                 {
                     var parameter = overloads[c][o][p];
-                    w.String(parameter.Name).UInt32(types[c][o][p]).Bool(parameter.Optional).Byte(0);
+                    // 1: choices are listed above the chat, shown as <name: type> in the usage like a long list (gophertunnel ParamOptionCollapseEnum).
+                    w.String(parameter.Name).UInt32(types[c][o][p]).Bool(parameter.Optional).Byte((byte)(parameter.Options is { Count: > 1 } ? 1 : 0));
                 }
             }
         }

@@ -141,9 +141,9 @@ public class ProtocolTests
         return writer.ToArray();
     }
 
-    internal static string OfflineToken(ECDsa clientKey, string name) => Jwt.SignEs384(clientKey,
+    internal static string OfflineToken(ECDsa clientKey, string name, Guid? uuid = null) => Jwt.SignEs384(clientKey,
         new Dictionary<string, string> { ["alg"] = "ES384" },
-        new Dictionary<string, object> { ["xname"] = name, ["xid"] = "", ["cpk"] = Convert.ToBase64String(clientKey.ExportSubjectPublicKeyInfo()) });
+        new Dictionary<string, object> { ["xname"] = name, ["xid"] = "", ["leguuid"] = uuid?.ToString() ?? "", ["cpk"] = Convert.ToBase64String(clientKey.ExportSubjectPublicKeyInfo()) });
 
     private static (string Token, AuthKeys.Snapshot Keys) OnlineToken(ECDsa clientKey, Action<Dictionary<string, object>>? tweak = null)
     {
