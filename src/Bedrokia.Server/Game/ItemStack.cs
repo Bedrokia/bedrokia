@@ -68,6 +68,8 @@ public sealed class ItemStack
     /// <summary>A copy with another count and a fresh network id (a new stack in another slot).</summary>
     public ItemStack Split(int count) => new(Type, count, Meta, BlockRuntimeId, Nbt);
 
+    internal ItemStack WithNetworkId(int id) => new(Type, Count, Meta, BlockRuntimeId, Nbt) { NetworkId = id };
+
     /// <summary>A copy with a custom name and lore lines (NBT "display", as vanilla anvils and /give do).</summary>
     public ItemStack WithName(string name, params string[] lore)
     {

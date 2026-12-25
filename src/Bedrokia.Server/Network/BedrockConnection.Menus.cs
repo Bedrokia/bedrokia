@@ -123,9 +123,9 @@ public sealed partial class BedrockConnection
             if (_menu != menu || _chestMenus != sent || !IsInGame)
                 return;
             Inventory.OpenContainer = (menu.Inventory, "Menu");
-            Inventory.MenuListener = (slot, clicked, with) => menu.Allows(new MenuClick(this, slot, clicked, with));
+            Inventory.MenuListener = (slot, clicked, with) => MenuClicked(menu, slot, clicked, with);
             OpenContainerAt = feet;
-            Send(OpenContainerWindow(0, x, y, z), InventoryPackets.InventoryContent(WindowContainer, menu.Inventory));
+            Send(OpenContainerWindow(0, x, y, z), MenuContent(menu));
         }));
     }
 
@@ -177,21 +177,60 @@ public sealed partial class BedrockConnection
             if (_menu != menu || !IsInGame)
                 return;
             Inventory.OpenContainer = (menu.Inventory, "Menu");
-            Inventory.MenuListener = (slot, clicked, with) => menu.Allows(new MenuClick(this, slot, clicked, with));
+            Inventory.MenuListener = (slot, clicked, with) => MenuClicked(menu, slot, clicked, with);
             OpenContainerAt = feet;
             Send(OpenContainerWindow(0, feet.Item1, feet.Item2, feet.Item3, id),
-                InventoryPackets.InventoryContent(WindowContainer, menu.Inventory));
+                MenuContent(menu));
         }));
     }
 
     /// <summary>Closes the open window (menu, chest, furnace...), like PocketMine removeCurrentWindow.</summary>
     public void CloseWindow() => CloseContainer(notifyClient: true);
 
-    /// <summary>Sends the menu's items again after changing them while it is open.</summary>
+    // What the client shows in the open menu, and the slots it changed itself since (a click, even a refused one).
+    private (ItemStack? Stack, int Count)[] _menuShown = [];
+    private readonly HashSet<int> _menuTouched = [];
+
+    private bool MenuClicked(InventoryMenu menu, int slot, ItemStack? clicked, ItemStack? with)
+    {
+        _menuTouched.Add(slot);
+        return menu.Allows(new MenuClick(this, slot, clicked, with));
+    }
+
+    private byte[] MenuContent(InventoryMenu menu)
+    {
+        _menuShown = [.. menu.Inventory.Slots.Select(s => (s, s?.Count ?? 0))];
+        _menuTouched.Clear();
+        return InventoryPackets.InventoryContent(WindowContainer, menu.Inventory);
+    }
+
+    /// <summary>Sends the menu's items again after changing them while it is open: only the slots that differ, or the whole window flickers.</summary>
     public void RefreshMenu()
     {
-        if (_menu is { } menu && Inventory.OpenContainer?.Items == menu.Inventory)
-            Send(InventoryPackets.InventoryContent(WindowContainer, menu.Inventory));
+        if (_menu is not { } menu || Inventory.OpenContainer?.Items != menu.Inventory)
+            return;
+        var items = menu.Inventory;
+        // Others change these items or know them by their own ids: everything is sent.
+        if (menu.Furnace is not null || _menuShown.Length != items.Size || _server.Players.Any(p => p != this && p.Inventory.OpenContainer?.Items == items))
+        {
+            Send(MenuContent(menu));
+            return;
+        }
+        List<byte[]> changed = [];
+        for (var i = 0; i < items.Size; i++)
+        {
+            var (old, count) = _menuShown[i];
+            var now = items[i];
+            var same = now is null ? old is null : old is not null && now.Count == count && now.StacksWith(old);
+            if (same && now is not null && now.NetworkId != old!.NetworkId)
+                items[i] = now = now.WithNetworkId(old.NetworkId); // drawn again by the plugin: the client keeps the one it has
+            if (!same || _menuTouched.Contains(i))
+                changed.Add(InventoryPackets.InventorySlot(WindowContainer, i, now));
+            _menuShown[i] = (now, now?.Count ?? 0);
+        }
+        _menuTouched.Clear();
+        if (changed.Count > 0)
+            Send([.. changed]);
     }
 
     private static byte[] MenuChestData(int x, int y, int z, InventoryMenu menu, int? pairX)

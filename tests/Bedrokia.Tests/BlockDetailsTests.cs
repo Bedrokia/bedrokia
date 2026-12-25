@@ -444,6 +444,39 @@ public class BlockDetailsTests
     }
 
     [Fact]
+    public void Refreshing_a_menu_sends_only_the_slots_that_changed()
+    {
+        var server = new BedrokiaServer(new ServerConfig { WorldsDirectory = TestWorlds.NewDirectory(), Port = 0, OnlineMode = false }, new Logger(LogLevel.Error, null));
+        server.InitWorldForTesting();
+        var transport = new FakeTransport();
+        var player = new BedrockConnection(server, transport, 100) { IsInGame = true };
+        var menu = new InventoryMenu("Shop", 135, "x");
+        void Draw(string amount)
+        {
+            for (var i = 0; i < 100; i++) menu.Inventory[i] = ItemStack.Of("stone")!.WithName("Button " + i);
+            menu.Inventory[39] = ItemStack.Of("stone")!.WithName(amount);
+        }
+        int Sent(Action change)
+        {
+            change();
+            var before = transport.Sends;
+            player.RefreshMenu();
+            return transport.Sends - before;
+        }
+        Draw("1");
+        player.SendMenu(menu);
+        Ticks(server, 60);
+        Assert.NotNull(player.Inventory.OpenContainer);
+        var id = menu.Inventory[5]!.NetworkId;
+        Assert.Equal(0, Sent(() => Draw("1"))); // drawn again, nothing new
+        Assert.Equal(id, menu.Inventory[5]!.NetworkId); // the client still knows it by this id
+        Assert.Equal(1, Sent(() => Draw("2")));
+        Assert.Equal(1, Sent(() => { player.Inventory.MenuListener!(7, null, null); Draw("2"); })); // the client moved it: sent again
+        Assert.Equal(1, Sent(() => menu.Inventory[5] = null));
+        Assert.Equal(0, Sent(() => { }));
+    }
+
+    [Fact]
     public void Many_blocks_shown_at_once_go_one_packet_per_sub_chunk()
     {
         var server = new BedrokiaServer(new ServerConfig { WorldsDirectory = TestWorlds.NewDirectory(), Port = 0, OnlineMode = false }, new Logger(LogLevel.Error, null));

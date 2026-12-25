@@ -198,7 +198,8 @@ public sealed partial class BedrockConnection
         }
         if (OpenContainerAt is not { } at || Inventory.OpenContainer is not { } open || open.Kind == "EnderChest")
             return;
-        foreach (var viewer in _server.Players.Where(p => p != this && p.OpenContainerAt == at && p.World == World))
+        foreach (var viewer in _server.Players.Where(p => p != this && p.OpenContainerAt == at && p.World == World
+            && (open.Kind != "Menu" || p.Inventory.OpenContainer?.Items == open.Items))) // two players on one block, each in their own menu
             viewer.Send(InventoryPackets.InventoryContent(viewer.WindowContainer, open.Items));
         if (open.Kind != "Menu" && World.GetBlockEntity(at.X, at.Y, at.Z) is { } entity)
         {
