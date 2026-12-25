@@ -1237,7 +1237,10 @@ public sealed partial class BedrockConnection
         if (Dead || World.GetBlock(x, y, z) is not { IsAir: false } block || ItemStack.Of(block.Name) is not { } item)
             return;
         var main = Inventory.Main;
-        var found = Enumerable.Range(0, main.Size).FirstOrDefault(i => main[i]?.Type == item.Type, -1);
+        // A plain one: in creative, the same block that keeps something of its own (contents, name...) is not what was picked.
+        var found = Enumerable.Range(0, main.Size).FirstOrDefault(i => main[i]?.StacksWith(item) == true, -1);
+        if (found < 0 && GameMode != GameMode.Creative)
+            found = Enumerable.Range(0, main.Size).FirstOrDefault(i => main[i]?.Type == item.Type, -1);
         if (found is >= 0 and < 9)
         {
             Inventory.SelectedSlot = found;
@@ -1246,7 +1249,15 @@ public sealed partial class BedrockConnection
         else if (found >= 9)
             (main[found], main[Inventory.SelectedSlot]) = (main[Inventory.SelectedSlot], main[found]);
         else if (GameMode == GameMode.Creative)
+        {
+            // What is held is replaced only when the hotbar is full, as in the game.
+            if (main[Inventory.SelectedSlot] is not null && Enumerable.Range(0, 9).FirstOrDefault(i => main[i] is null, -1) is >= 0 and var free)
+            {
+                Inventory.SelectedSlot = free;
+                Send(new Bedrokia.Protocol.BedrockWriter().VarUInt32(48).VarUInt32((uint)free).Byte(0).Bool(true).ToArray()); // PlayerHotbar
+            }
             main[Inventory.SelectedSlot] = item.Split(item.MaxCount);
+        }
         Send([.. Inventory.ContentPackets()]);
     }
 }

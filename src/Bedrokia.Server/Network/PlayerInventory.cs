@@ -912,6 +912,7 @@ public sealed class PlayerInventory
                         // The recipe must belong to the open table (a custom table's own recipes only there).
                         if (Recipes.ByNetworkId(c.RecipeId) is not { } recipe || !(LargeGrid ? CraftingTags : ["crafting_table"]).Contains(recipe.Block) || c.Times < 1)
                             throw new InvalidOperationException($"unknown crafting recipe {c.RecipeId}");
+                        IReadOnlyList<ItemStack> outputs = recipe.Outputs;
                         if (Player is not null)
                         {
                             var tx = new InventoryTransactionEvent(Player, InventoryTransactionType.Craft, recipe.Outputs.FirstOrDefault(), c.Times, (0, 0));
@@ -923,6 +924,8 @@ public sealed class PlayerInventory
                                 var craftEv = new PlayerCraftItemEvent(Player, recipe.Outputs.FirstOrDefault(), recipe.Inputs);
                                 if (!Player.Server.Events.OnPlayerCraftItem(craftEv))
                                     throw new InvalidOperationException("craft cancelled");
+                                if (craftEv.Result is { } made && outputs.Count > 0 && made != outputs[0])
+                                    outputs = [made, .. outputs.Skip(1)]; // changed by a plugin
                             }
                         }
                         var (offset, size) = LargeGrid ? (LargeGridOffset, LargeGridSize) : (SmallGridOffset, SmallGridSize);
@@ -930,7 +933,7 @@ public sealed class PlayerInventory
                             ConsumeAuto(recipe, c.Times, offset, size);
                         else
                             ConsumeGrid(recipe, c.Times, offset, size);
-                        pending = [.. Enumerable.Repeat(recipe.Outputs, c.Times).SelectMany(o => o).Select(o => o.Split(o.Count))];
+                        pending = [.. Enumerable.Repeat(outputs, c.Times).SelectMany(o => o).Select(o => o.Split(o.Count))];
                         if (pending.Count == 1)
                         {
                             CreateResult(pending[0]);

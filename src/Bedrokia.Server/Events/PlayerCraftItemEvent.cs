@@ -20,6 +20,7 @@ namespace Bedrokia.Server.Events;
 /// </summary>
 public sealed class PlayerCraftItemEvent : CancellableEvent, IPlayerEvent{
     public BedrockConnection Player { get; }
+    /// <summary>What one craft gives; a plugin may change it. The client shows its own guess until the inventory is sent again.</summary>
     public ItemStack? Result { get; set; }
     public IReadOnlyList<Ingredient> Ingredients { get; }
 
