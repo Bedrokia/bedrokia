@@ -123,6 +123,18 @@ public class CommandUsageTests
     }
 
     [Fact]
+    public void Help_is_sent_first()
+    {
+        using var logger = new Logger(LogLevel.Warn, null);
+        var manager = new CommandManager(logger);
+        manager.Register("addmoney", "", "<amount:int>", false, (_, _) => { });
+        manager.Register("help", "", "", false, (_, _) => { });
+        var packet = System.Text.Encoding.UTF8.GetString(manager.AvailableCommandsPacket(true));
+        // The client dropped the arguments of every command sent before its own "help".
+        Assert.InRange(packet.IndexOf("help", StringComparison.Ordinal), 0, packet.IndexOf("addmoney", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Enums_with_the_same_name_get_distinct_names()
     {
         using var logger = new Logger(LogLevel.Warn, null);

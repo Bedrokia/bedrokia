@@ -245,7 +245,8 @@ public sealed class CommandManager(Logger logger)
     public byte[] AvailableCommandsPacket(Func<string?, bool> canRun)
     {
         const uint valid = 0x100000, enumFlag = 0x200000;
-        var visible = All.Where(c => canRun(c.Permission)).ToList();
+        // "help" goes first: the client has its own, and the commands sent before it lose their arguments.
+        var visible = All.Where(c => canRun(c.Permission)).OrderBy(c => c.Name != "help").ToList();
         var overloads = visible.Select(c => ParseUsage(c.Usage)).ToList();
 
         // Every fixed choice (subcommands, modes...) becomes an enum; identical lists share one.
