@@ -275,6 +275,29 @@ public class BlockDetailsTests
         Assert.Equal(facing, placed[0].Block.States["minecraft:cardinal_direction"]);
     }
 
+    [Theory]
+    [InlineData("chiseled_bookshelf", 1, 2)] // looking south: the front looks north
+    [InlineData("decorated_pot", 1, 2)]
+    [InlineData("bell", 1, 2)]
+    [InlineData("bell", 4, 1)] // on the west side of a wall, away from it
+    [InlineData("tripwire_hook", 4, 1)]
+    public void Blocks_with_a_direction_show_their_front(string block, int face, int direction)
+    {
+        var placed = BlockPlacement.Place(Blocks.ByName(block)!, 0, 64, 0, face, 0, 0f, 0, (_, _, _) => true);
+        Assert.Equal(direction, Convert.ToInt32(placed[0].Block.States["direction"]));
+    }
+
+    [Fact]
+    public void A_new_name_on_the_anvil_keeps_the_lore_and_the_tags()
+    {
+        var key = ItemStack.Of("paper")!.WithName("Old", "line");
+        key.Nbt!["Lock"] = "abc";
+        var named = Anvil.Combine(key, null, "New")!.Value.Result;
+        Assert.Equal("New", named.CustomName);
+        Assert.Equal("abc", named.Nbt!["Lock"]);
+        Assert.Equal(["line"], ((Bedrokia.Protocol.NbtList)((OrderedDictionary<string, object>)named.Nbt["display"])["Lore"]).Values);
+    }
+
     [Fact]
     public void Custom_blocks_with_a_rotation_face_the_player_as_with_Customies()
     {

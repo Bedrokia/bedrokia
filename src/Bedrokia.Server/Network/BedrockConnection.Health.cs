@@ -765,7 +765,8 @@ public sealed partial class BedrockConnection
             }
 
             var left = held.Type.Name.EndsWith("_stew") || held.Type.Name.EndsWith("_soup") ? "bowl"
-                : held.Type.Name == "minecraft:honey_bottle" ? "glass_bottle" : null;
+                : held.Type.Name == "minecraft:honey_bottle" ? "glass_bottle"
+                : CustomItemRegistry.Get(held.Type.Name)?.GetComponent<FoodItemComponent>() is { UsingConvertsTo: not "minecraft:air" } made ? made.UsingConvertsTo : null;
             if (GameMode != GameMode.Creative)
             {
                 Send(Inventory.ConsumeHeld());

@@ -321,7 +321,8 @@ public static class Anvil
         {
             renameCost = 1;
             actionCost += renameCost;
-            result = result.WithName(rename);
+            var lore = ((result.Nbt?.GetValueOrDefault("display") as OrderedDictionary<string, object>)?.GetValueOrDefault("Lore") as Protocol.NbtList)?.Values.OfType<string>();
+            result = result.WithName(rename, [.. lore ?? []]);
         }
         var total = actionCost + anvilCost;
         if (actionCost <= 0)

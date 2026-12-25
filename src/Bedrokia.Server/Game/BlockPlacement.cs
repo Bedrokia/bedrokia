@@ -61,9 +61,9 @@ public static class BlockPlacement
                 // An observer watches what is ahead of the player; custom blocks face the player.
                 "minecraft:facing_direction" when name == "minecraft:observer" => pitch > 45 ? "down" : pitch < -45 ? "up" : Cardinals[look],
                 "minecraft:facing_direction" => pitch > 45 ? "up" : pitch < -45 ? "down" : Cardinals[(look + 2) & 3],
-                "direction" when name == "minecraft:tripwire_hook" && side => face switch { 2 => 2, 3 => 0, 4 => 1, _ => 3 }, // away from its wall
+                "direction" when name is "minecraft:tripwire_hook" or "minecraft:bell" && side => face switch { 2 => 2, 3 => 0, 4 => 1, _ => 3 }, // away from its wall
                 "direction" => name.Contains("trapdoor") ? look switch { 0 => 3, 1 => 0, 2 => 2, _ => 1 }
-                    : name is "minecraft:loom" or "minecraft:beehive" or "minecraft:bee_nest" or "minecraft:grindstone" ? (look + 2) & 3 // they face the player
+                    : name is "minecraft:loom" or "minecraft:beehive" or "minecraft:bee_nest" or "minecraft:grindstone" or "minecraft:chiseled_bookshelf" or "minecraft:decorated_pot" or "minecraft:bell" ? (look + 2) & 3 // they face the player
                     : look,
                 "ground_sign_direction" => (int)Math.Floor((yaw + 180) * 16 / 360 + 0.5) & 15,
                 "lever_direction" => face switch
