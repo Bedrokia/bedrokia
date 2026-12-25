@@ -12,6 +12,7 @@
 using System.Net;
 using System.Reflection;
 using System.Security.Cryptography;
+using Bedrokia.Protocol;
 using Bedrokia.Server;
 using Bedrokia.Server.Core;
 using Bedrokia.Server.Entities;
@@ -474,6 +475,33 @@ public class BlockDetailsTests
         Assert.Equal(1, Sent(() => { player.Inventory.MenuListener!(7, null, null); Draw("2"); })); // the client moved it: sent again
         Assert.Equal(1, Sent(() => menu.Inventory[5] = null));
         Assert.Equal(0, Sent(() => { }));
+    }
+
+    [Theory]
+    [InlineData(true, new[] { 3, 4 })]
+    [InlineData(false, new[] { 3 })] // items may move in this one: a request out of step changes nothing
+    public void A_second_click_sent_before_the_answer_to_the_first_reaches_a_menu_of_buttons(bool buttons, int[] expected)
+    {
+        var (server, player) = Arena();
+        List<int> clicks = [];
+        var menu = new InventoryMenu("Shop", 9, "x") { Buttons = buttons, Listener = c => { clicks.Add(c.Slot); return false; } };
+        for (var i = 0; i < 9; i++) menu.Inventory[i] = ItemStack.Of("stone")!.WithName("Button " + i);
+        player.SendMenu(menu);
+        Ticks(server, 60);
+        void Request(int id, uint variant, bool counted, params (byte Container, byte Slot, int Stack)[] slots)
+        {
+            var w = new BedrockWriter().VarInt32(id).VarUInt32(1).VarUInt32(variant).Byte(0);
+            if (counted) w.Byte(1);
+            foreach (var (container, slot, stack) in slots) w.Byte(container).Bool(false).Byte(slot).Int32(stack);
+            w.VarUInt32(0).Int32(0);
+            var reader = new BedrockReader(w.ToArray());
+            player.Inventory.HandleRequest(ref reader, GameMode.Survival, _ => { });
+        }
+        Request(-1, 0, true, (7, 3, menu.Inventory[3]!.NetworkId), (59, 0, 0)); // taken with the cursor
+        Request(-3, 2, false, (59, 0, -1), (7, 4, menu.Inventory[4]!.NetworkId)); // what the client still holds, against the next button
+        Assert.Equal(expected, clicks);
+        Assert.Null(player.Inventory.Ui[0]);
+        Assert.Equal("Button 4", menu.Inventory[4]!.CustomName);
     }
 
     [Fact]

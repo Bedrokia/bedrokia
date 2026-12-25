@@ -71,6 +71,12 @@ public sealed class InventoryMenu
     /// <summary>Called for every slot a player changes; return false to refuse it (the items go back).</summary>
     public Func<MenuClick, bool>? Listener { get; set; }
 
+    /// <summary>
+    /// Every item is a button that never moves. A click sent before the client heard that the last one was refused then
+    /// counts too (the client believes the cursor holds the first button): quick clicks are not lost.
+    /// </summary>
+    public bool Buttons { get; set; }
+
     /// <summary>Called when the player closes the menu (or leaves).</summary>
     public Action<BedrockConnection>? OnClose { get; set; }
 
@@ -124,6 +130,7 @@ public sealed partial class BedrockConnection
                 return;
             Inventory.OpenContainer = (menu.Inventory, "Menu");
             Inventory.MenuListener = (slot, clicked, with) => MenuClicked(menu, slot, clicked, with);
+            Inventory.MenuButtons = menu.Buttons;
             OpenContainerAt = feet;
             Send(OpenContainerWindow(0, x, y, z), MenuContent(menu));
         }));
@@ -178,6 +185,7 @@ public sealed partial class BedrockConnection
                 return;
             Inventory.OpenContainer = (menu.Inventory, "Menu");
             Inventory.MenuListener = (slot, clicked, with) => MenuClicked(menu, slot, clicked, with);
+            Inventory.MenuButtons = menu.Buttons;
             OpenContainerAt = feet;
             Send(OpenContainerWindow(0, feet.Item1, feet.Item2, feet.Item3, id),
                 MenuContent(menu));

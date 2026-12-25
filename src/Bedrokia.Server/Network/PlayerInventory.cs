@@ -81,6 +81,9 @@ public sealed class PlayerInventory
     /// <summary>For a menu (<see cref="InventoryMenu"/>): slot, item in it, item put there; false refuses the change.</summary>
     public Func<int, ItemStack?, ItemStack?, bool>? MenuListener { get; set; }
 
+    /// <summary>The menu holds only buttons (<see cref="InventoryMenu.Buttons"/>).</summary>
+    internal bool MenuButtons { get; set; }
+
     private const byte ContainerLevelEntity = 7, ContainerFurnaceFuel = 24, ContainerFurnaceIngredient = 25, ContainerFurnaceResult = 26,
         ContainerBlastFurnaceIngredient = 45, ContainerSmokerIngredient = 46, ContainerBarrel = 58;
 
@@ -539,8 +542,25 @@ public sealed class PlayerInventory
             }
         }
 
+        // The client has not heard yet that the last click was refused: for it the cursor holds that button. The request
+        // cannot be done, but the button it points at was clicked.
+        void QuickClick(SlotRef held, SlotRef button)
+        {
+            if (held is { Container: ContainerCursor, ClientStackId: < 0 } && Ui[held.Slot] is null && OpenContainer is { Kind: "Menu" } menu
+                && Resolve(button) is { } at && at.Inventory == menu.Items && at.Inventory[at.Slot]?.NetworkId == button.ClientStackId)
+            {
+                CheckMenu(at, null);
+                throw new InvalidOperationException("a menu button does not move");
+            }
+        }
+
         try
         {
+            foreach (var action in MenuButtons && MenuListener is not null ? actions : [])
+            {
+                if (action is Swap s) { QuickClick(s.A, s.B); QuickClick(s.B, s.A); }
+                else if (action is Transfer t) QuickClick(t.From, t.To);
+            }
             foreach (var action in actions)
             {
                 switch (action)
