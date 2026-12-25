@@ -23,7 +23,7 @@ namespace Bedrokia.Server;
 /// against a real server first), and slime throws nobody. Containers do not move, so none can be lost or copied.</remarks>
 internal sealed partial class Redstone
 {
-    private const int MaxPushed = 12, PistonDelay = 2;
+    private const int MaxPushed = 12, PistonDelay = 2, PistonWork = 20; // it may move 12 blocks and tell everyone
 
     private bool Extended(long key, Info piston) => InfoAt(Next(key, piston.Dir)) is { Kind: Kind.Arm } arm && arm.Dir == piston.Dir;
 
@@ -48,6 +48,7 @@ internal sealed partial class Redstone
         if (Allowed(key, extended ? 15 : 0, power) is not { } allowed || allowed > 0 == extended
             || server.Events.HasPistonMove && !server.Events.OnPistonMove(new PistonMoveEvent(new BlockPos(x, y, z), !extended)))
             return;
+        _work += PistonWork;
         var front = Next(key, piston.Dir);
         if (extended)
         {

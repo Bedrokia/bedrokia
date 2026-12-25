@@ -491,6 +491,88 @@ public class RedstoneTests(ITestOutputHelper output)
         }
     }
 
+    // A torch clock at (1..3, 1): returns how often its torch changed in n ticks.
+    private static int Flips(BedrokiaServer s, int n, int x, int z)
+    {
+        var (flips, last) = (0, Name(s, x, Y, z));
+        for (var i = 0; i < n; i++)
+        {
+            s.Tick();
+            if (Name(s, x, Y, z) is var now && now != last)
+                (flips, last) = (flips + 1, now);
+        }
+        return flips;
+    }
+
+    private static void Clock(BedrokiaServer s)
+    {
+        // Two repeaters in a ring of wire, started by a pulse.
+        Put(s, 2, Y, 1, Repeater(4, 1));
+        Put(s, 2, Y, 3, Repeater(5, 1));
+        foreach (var (x, z) in new[] { (1, 1), (3, 1), (3, 2), (3, 3), (1, 3), (1, 2) })
+            Put(s, x, Y, z, B("redstone_wire"));
+        Put(s, 0, Y, 1, B("redstone_block"));
+        Ticks(s, 3);
+        Put(s, 0, Y, 1, Blocks.Air);
+    }
+
+    [Fact]
+    public void A_machine_sleeps_without_a_player_and_goes_on_when_one_comes_back()
+    {
+        var s = Arena();
+        Clock(s);
+        Assert.True(Flips(s, 40, 2, 1) > 4, "the clock does not run");
+        s.LimitRedstone = true;
+        Ticks(s, 25);
+        Assert.Equal(0, Flips(s, 200, 2, 1));
+        Assert.True(s.World.Redstone!.Asleep(0, 0));
+        s.LimitRedstone = false;
+        Ticks(s, 25);
+        Assert.True(Flips(s, 40, 2, 1) > 4, "the clock lost its pulse");
+    }
+
+    [Fact]
+    public void A_chunk_over_its_limit_slows_down_and_the_others_do_not()
+    {
+        var s = Arena();
+        s.Config.RedstoneDistance = 0;
+        Clock(s);
+        var free = Flips(s, 200, 2, 1);
+        s.Config.RedstoneChunkLimit = 30;
+        s.LimitRedstone = true;
+        Ticks(s, 20);
+        var slowed = Flips(s, 200, 2, 1);
+        output.WriteLine($"{free} flips without a limit, {slowed} with");
+        Assert.InRange(slowed, 1, free / 2);
+        // A lever and a lamp in another chunk answer at once.
+        s.World.SetBlock(-5, Y - 1, 5, Blocks.Stone);
+        Put(s, -5, Y, 5, B("redstone_lamp"));
+        Put(s, -5, Y + 1, 5, B("redstone_block"));
+        Ticks(s, 2);
+        Assert.Equal("lit_redstone_lamp", Name(s, -5, Y, 5));
+        s.Config.RedstoneChunkLimit = 0;
+        Ticks(s, 25);
+        Assert.InRange(Flips(s, 200, 2, 1), free - 6, free + 6);
+    }
+
+    [Fact]
+    public void A_dropper_keeps_its_items_when_the_ground_is_full()
+    {
+        var s = Arena();
+        s.Config.DroppedItemsPerChunk = 3;
+        Put(s, 5, Y, 5, B("dropper", ("facing_direction", 1)));
+        var box = new BlockEntity("Dropper", 9);
+        box.Items![0] = ItemStack.Of("minecraft:stone", 10);
+        s.World.SetBlockEntity(5, Y, 5, box);
+        for (var i = 0; i < 3; i++)
+            s.DropItem(ItemStack.Of(new[] { "minecraft:dirt", "minecraft:sand", "minecraft:stick" }[i])!, 2 + i * 4, Y + 1, 12);
+        s.OnRedstoneActivated(s.World, 5, Y, 5, s.World.GetBlock(5, Y, 5)!);
+        Assert.Equal(10, box.Items[0]!.Count);
+        s.Config.DroppedItemsPerChunk = 4;
+        s.OnRedstoneActivated(s.World, 5, Y, 5, s.World.GetBlock(5, Y, 5)!);
+        Assert.Equal(9, box.Items[0]!.Count);
+    }
+
     [Fact]
     public void Large_networks_and_hundreds_of_clocks_stay_bounded()
     {

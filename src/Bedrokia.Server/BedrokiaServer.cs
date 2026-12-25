@@ -189,6 +189,7 @@ public sealed partial class BedrokiaServer
 
     internal void InitWorldForTesting(World? world = null)
     {
+        LimitRedstone = false; // no player keeps a test's machines awake
         World = world ?? World.OpenOrCreate(Path.Combine(Config.WorldsDirectory, Config.LevelName), Config.Seed);
         _worlds = [];
         ResourcePacks ??= ResourcePacks.Load(ResourcePacksDirectory, Logger);
@@ -202,6 +203,8 @@ public sealed partial class BedrokiaServer
     /// <summary>Players that finished logging in, including those still loading the world.</summary>
     public IReadOnlyList<BedrockConnection> Players => _players;
     internal List<BedrockConnection> PlayersList => _players;
+    /// <summary>Whether redstone-distance and redstone-chunk-limit apply.</summary>
+    internal bool LimitRedstone { get; set; } = true;
     internal void AddPlayer(BedrockConnection connection) => _players.Add(connection);
 
     /// <summary>Server performance and TPS tracker.</summary>

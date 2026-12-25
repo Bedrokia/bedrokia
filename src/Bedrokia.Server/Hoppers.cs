@@ -110,6 +110,8 @@ public sealed partial class BedrokiaServer
             var (world, chunk) = _hopperChunks[i];
             if (world.LoadedChunk(chunk.X, chunk.Z) != chunk)
                 continue; // unloaded meanwhile
+            if (world.Redstone?.Asleep(chunk.X, chunk.Z) == true)
+                continue;
             _hopperScratch.Clear();
             _hopperScratch.AddRange(chunk.Hoppers);
             foreach (var packed in _hopperScratch)

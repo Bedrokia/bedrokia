@@ -61,6 +61,8 @@ public sealed partial class BedrokiaServer
         var left = dropper ? null : UseFromDispenser(world, one, front, facing, new BlockPos(x, y, z), velocity);
         if (left is { Used: false })
             return; // the item cannot be used here now: it stays (vanilla empty click)
+        if (left is null && Config.DroppedItemsPerChunk is > 0 and var most && world.DroppedItems.InChunk(front.X >> 4, front.Z >> 4)?.Count >= most)
+            return; // it stays: a machine must not cover the ground with items
         TakeOne(items, chosen);
         if (left is null)
             DropItem(one, x + 0.5f + dx * 0.7f, y + 0.4f + dy * 0.7f, z + 0.5f + dz * 0.7f,

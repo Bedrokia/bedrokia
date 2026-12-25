@@ -344,6 +344,7 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
     internal void Tick()
     {
         WakeChunks();
+        LookAround();
         TickPlates();
         TickSensors();
         _work = 0;
@@ -352,13 +353,96 @@ internal sealed partial class Redstone(BedrokiaServer server, World world)
             _later.Dequeue();
             _waiting.Remove(key);
             _work++;
+            if (Held(key, due: true))
+                continue;
+            var before = _work;
             Due(key);
+            Spend(key, _work - before + 1);
         }
         while (_work < MaxWork && _queue.TryDequeue(out var key))
         {
             _queued.Remove(key);
             _work++;
+            if (Held(key, due: false))
+                continue;
+            var before = _work;
             Update(key);
+            Spend(key, _work - before + 1);
+        }
+    }
+
+    // --- Machines made to slow the server down: nothing runs without a player around, and a chunk has a budget ---
+
+    private const int Window = 20, BusyWarning = 10, BusyReminder = 600;
+    private readonly HashSet<long> _awake = [];
+    private readonly Dictionary<long, int> _spent = [], _busy = []; // steps of this second, seconds in a row over the limit
+    private readonly Dictionary<long, HashSet<(long Key, bool Due)>> _held = []; // what waits, by chunk
+    private long _nextLook;
+
+    /// <summary>No player is near this chunk: its redstone and hoppers wait.</summary>
+    internal bool Asleep(int cx, int cz) => server is { LimitRedstone: true, Config.RedstoneDistance: > 0 } && !_awake.Contains(World.ChunkKey(cx, cz));
+
+    private bool Full(long chunk) => server is { LimitRedstone: true, Config.RedstoneChunkLimit: > 0 and var limit } && _spent.GetValueOrDefault(chunk) >= limit;
+
+    private static (int X, int Z) ChunkOf(long key) => At(key) is var (x, _, z) ? (x >> 4, z >> 4) : default;
+
+    private void Spend(long key, int work)
+    {
+        var (cx, cz) = ChunkOf(key);
+        var chunk = World.ChunkKey(cx, cz);
+        _spent[chunk] = _spent.GetValueOrDefault(chunk) + work;
+    }
+
+    // Kept with what it was about to do, so that no pulse is lost.
+    private bool Held(long key, bool due)
+    {
+        var (cx, cz) = ChunkOf(key);
+        var chunk = World.ChunkKey(cx, cz);
+        if (!Asleep(cx, cz) && !Full(chunk))
+            return false;
+        if (!_held.TryGetValue(chunk, out var waiting))
+            _held[chunk] = waiting = [];
+        waiting.Add((key, due));
+        return true;
+    }
+
+    // Once a second: who is near what, a new budget, and what waited goes on.
+    private void LookAround()
+    {
+        if (server.CurrentTick < _nextLook)
+            return;
+        _nextLook = server.CurrentTick + Window;
+        _awake.Clear();
+        var reach = server.Config.RedstoneDistance;
+        foreach (var player in server.PlayersList)
+        {
+            if (!player.IsInGame || player.World != world)
+                continue;
+            var (px, pz) = player.ChunkPosition;
+            for (var x = px - reach; x <= px + reach; x++)
+            for (var z = pz - reach; z <= pz + reach; z++)
+                _awake.Add(World.ChunkKey(x, z));
+        }
+
+        foreach (var chunk in _busy.Keys.Where(c => !Full(c)).ToList())
+            _busy.Remove(chunk);
+        foreach (var chunk in _spent.Keys.Where(Full))
+            _busy[chunk] = _busy.GetValueOrDefault(chunk) + 1;
+        _spent.Clear();
+
+        foreach (var (chunk, waiting) in _held.ToList())
+        {
+            var (cx, cz) = ChunkOf(waiting.First().Key);
+            if (Asleep(cx, cz))
+                continue;
+            if (_busy.GetValueOrDefault(chunk) % BusyReminder == BusyWarning)
+                server.Logger.Warn($"A redstone machine is slowed down in {server.NameOf(world)}, around {cx * 16 + 8} {At(waiting.First().Key).Y} {cz * 16 + 8} (redstone-chunk-limit).");
+            _held.Remove(chunk);
+            foreach (var (key, due) in waiting)
+                if (due)
+                    Later(key, 0);
+                else
+                    Enqueue(key);
         }
     }
 
