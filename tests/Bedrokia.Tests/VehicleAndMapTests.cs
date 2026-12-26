@@ -183,6 +183,31 @@ public class VehicleAndMapTests
         Assert.Equal(0, map.Pixels[0]); // far corner: not loaded, unexplored
         var packet = MapManager.Packet(map, player);
         Assert.True(packet.Length > MapData.Size * MapData.Size * 4);
+        // One tracked object per marker, or the client crashes: with the player on the map, then without.
+        foreach (var (viewer, markers) in new[] { (player, 1u), (null, 0u) })
+        {
+            var r = new BedrockReader(MapManager.Packet(map, viewer));
+            Assert.Equal(67u, r.VarUInt32());
+            Assert.Equal(map.Id, r.VarInt64());
+            r.Bytes(2); // dimension, locked
+            r.VarInt32(); r.VarInt32(); r.VarInt32();
+            Assert.True(r.Bool()); Assert.Equal(1u, r.VarUInt32()); Assert.Equal(map.Id, r.VarInt64());
+            Assert.True(r.Bool()); r.Byte(); // scale
+            Assert.True(r.Bool()); Assert.Equal(markers, r.VarUInt32());
+            if (markers == 1)
+            {
+                Assert.Equal(0, r.Int32());
+                Assert.True(r.Bool()); Assert.Equal(player.EntityId, r.VarInt64());
+                Assert.False(r.Bool());
+            }
+            Assert.True(r.Bool()); Assert.Equal(markers, r.VarUInt32());
+            if (markers == 1)
+                { r.Bytes(4); r.String(); r.Int32BE(); }
+            foreach (var expected in new[] { MapData.Size, MapData.Size, 0, 0 })
+                { Assert.True(r.Bool()); Assert.Equal(expected, r.VarInt32()); }
+            Assert.True(r.Bool()); Assert.Equal((uint)(MapData.Size * MapData.Size), r.VarUInt32());
+            Assert.Equal(MapData.Size * MapData.Size * 4, r.Remaining);
+        }
 
         server.Maps.Save();
         Assert.True(File.Exists(Path.Combine(server.World.Folder, "maps", $"{map.Id}.json")));

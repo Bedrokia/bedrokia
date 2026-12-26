@@ -225,13 +225,14 @@ public sealed class MapManager(BedrokiaServer server)
             .Bool(false) // locked
             .BlockPos(map.CenterX, 64, map.CenterZ)
             .Bool(true).VarUInt32(1).VarInt64(map.Id) // maps included in
-            .Bool(true).Byte(0) // scale
-            .Bool(false); // tracked objects
-        // The viewer as a marker, when on this map.
+            .Bool(true).Byte(0); // scale
+        // The viewer as a marker, when on this map. The client reads one tracked object per marker: it crashes when they are missing.
         if (viewer is not null && viewer.World == map.World
             && Math.Abs(viewer.Position.X - map.CenterX) < 64 && Math.Abs(viewer.Position.Z - map.CenterZ) < 64)
         {
             w.Bool(true).VarUInt32(1)
+                .Int32(0).Bool(true).VarInt64(viewer.EntityId).Bool(false) // tracked: an entity, not a block
+                .Bool(true).VarUInt32(1)
                 .Byte(0) // player marker
                 .Byte((byte)((int)Math.Floor((viewer.Yaw + 180) * 16 / 360 + 0.5) & 15))
                 .Byte(unchecked((byte)(sbyte)Math.Clamp((viewer.Position.X - map.CenterX) * 2, -128, 127)))
@@ -240,7 +241,7 @@ public sealed class MapManager(BedrokiaServer server)
                 .Int32BE(unchecked((int)0xFFFFFFFF));
         }
         else
-            w.Bool(true).VarUInt32(0);
+            w.Bool(true).VarUInt32(0).Bool(true).VarUInt32(0);
         w.Bool(true).VarInt32(width).Bool(true).VarInt32(height).Bool(true).VarInt32(x0).Bool(true).VarInt32(z0);
         w.Bool(true).VarUInt32((uint)(width * height));
         for (var z = z0; z < z0 + height; z++)
