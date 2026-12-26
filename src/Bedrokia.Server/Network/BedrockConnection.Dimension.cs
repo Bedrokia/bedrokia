@@ -55,6 +55,7 @@ public sealed partial class BedrockConnection
         }
         CloseContainer(notifyClient: true);
         _server.Vehicles.Dismount(this, teleport: false);
+        _sentSpeed = null;
         var old = World;
         _server.BroadcastInExcept(old, this, Packets.RemoveActor(EntityId));
         foreach (var other in _server.Players.Where(p => p.IsInGame && p != this && p.World == old))

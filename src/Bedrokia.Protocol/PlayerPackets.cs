@@ -80,13 +80,14 @@ public static class PlayerPackets
 
     /// <summary>
     /// UpdateAttributes for a player: walk speed, health, hunger and experience. Without it the client has no
-    /// movement speed and walks too slowly. Names and defaults from Dragonfly (MIT) session/player.go.
+    /// movement speed and walks too slowly; sent again it stops a sprint, so null leaves it out. Names and defaults from Dragonfly (MIT) session/player.go.
     /// </summary>
-    public static byte[] PlayerAttributes(long entityId, float health, float food, float saturation, int level = 0, float progress = 0, float speed = 0.1f, float maxHealth = 20f, float absorption = 0)
+    public static byte[] PlayerAttributes(long entityId, float health, float food, float saturation, int level = 0, float progress = 0, float? speed = 0.1f, float maxHealth = 20f, float absorption = 0)
     {
-        var attributes = new (string Name, float Max, float Value, float Default)[]
-        {
-            ("minecraft:movement", float.MaxValue, speed, 0.1f),
+        (string Name, float Max, float Value, float Default)[] walk = speed is { } walkSpeed ? [("minecraft:movement", float.MaxValue, walkSpeed, 0.1f)] : [];
+        (string Name, float Max, float Value, float Default)[] attributes =
+        [
+            .. walk,
             ("minecraft:health", maxHealth, health, maxHealth),
             ("minecraft:absorption", float.MaxValue, absorption, 0),
             ("minecraft:player.hunger", 20, food, 20),
@@ -94,7 +95,7 @@ public static class PlayerPackets
             ("minecraft:player.exhaustion", 5, 0, 0),
             ("minecraft:player.level", 24791, level, 0),
             ("minecraft:player.experience", 1, progress, 0),
-        };
+        ];
         var w = new BedrockWriter().VarUInt32(PacketId.UpdateAttributes).VarUInt64((ulong)entityId).VarUInt32((uint)attributes.Length);
         foreach (var (name, max, value, def) in attributes)
             w.Float32(0).Float32(max).Float32(value).Float32(0).Float32(max).Float32(def).String(name).VarUInt32(0); // no modifiers

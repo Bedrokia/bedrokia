@@ -411,8 +411,16 @@ public sealed partial class BedrockConnection
         SendVitals();
     }
 
-    private void SendVitals() =>
-        Send(PlayerPackets.PlayerAttributes(EntityId, (float)Math.Ceiling(Health), Food, Saturation, ExperienceLevel, ExperienceProgress, CurrentSpeed, CurrentMaxHealth, (float)Math.Ceiling(Absorption)));
+    private float? _sentSpeed; // null: the client may have another one
+
+    // The speed only goes when it changed: setting it stops the sprint of the client.
+    private void SendVitals()
+    {
+        var speed = CurrentSpeed;
+        float? changed = speed == _sentSpeed ? null : speed;
+        _sentSpeed = speed;
+        Send(PlayerPackets.PlayerAttributes(EntityId, (float)Math.Ceiling(Health), Food, Saturation, ExperienceLevel, ExperienceProgress, changed, CurrentMaxHealth, (float)Math.Ceiling(Absorption)));
+    }
 
     public void AddFood(int foodAmount, float saturationAmount)
     {
@@ -579,6 +587,7 @@ public sealed partial class BedrockConnection
         Saturation = 5;
         _exhaustion = 0;
         ResetHazards();
+        _sentSpeed = null;
         SendVitals();
         ChangeDimension(anchor is not null || inBed ? home! : _server.World!, rx, ry - EyeHeight, rz, respawn: true); // dying in the Nether brings the player back to the overworld
         // Others still see the corpse: re-add the player.

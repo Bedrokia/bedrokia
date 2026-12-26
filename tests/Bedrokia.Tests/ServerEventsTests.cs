@@ -184,8 +184,32 @@ public sealed class ServerEventsTests
         player.Damage(100, 0, 0, armour: false);
 
         Assert.False(player.Dead);
-        var dead = PlayerPackets.PlayerAttributes(player.EntityId, 0, player.Food, player.Saturation, player.ExperienceLevel, player.ExperienceProgress, player.CurrentSpeed, player.CurrentMaxHealth, 0);
-        Assert.DoesNotContain(transport.Sent, b => b.AsSpan().IndexOf(dead) >= 0);
+        foreach (var speed in new float?[] { player.CurrentSpeed, null })
+        {
+            var dead = PlayerPackets.PlayerAttributes(player.EntityId, 0, player.Food, player.Saturation, player.ExperienceLevel, player.ExperienceProgress, speed, player.CurrentMaxHealth, 0);
+            Assert.DoesNotContain(transport.Sent, b => b.AsSpan().IndexOf(dead) >= 0);
+        }
+    }
+
+    [Fact]
+    public void Experience_does_not_send_the_speed_again_as_it_stops_a_sprint()
+    {
+        var (_, player, transport) = CreateTestEnvironmentWithTransport();
+        bool SendsSpeed(Action change)
+        {
+            transport.Sent.Clear();
+            change();
+            Assert.Contains(transport.Sent, b => b.AsSpan().IndexOf("minecraft:player.experience"u8) >= 0);
+            return transport.Sent.Any(b => b.AsSpan().IndexOf("minecraft:movement"u8) >= 0);
+        }
+        Assert.True(SendsSpeed(() => player.AddExperience(1))); // the first one
+        Assert.False(SendsSpeed(() => player.AddExperience(1)));
+        Assert.False(SendsSpeed(() => player.SetFood(10)));
+        Assert.True(SendsSpeed(() => player.AddEffect((int)EffectType.Speed, 0, 10)));
+        Assert.False(SendsSpeed(() => player.AddExperience(1)));
+        Assert.True(SendsSpeed(() => player.RemoveEffect((int)EffectType.Speed)));
+        player.SetSpeed(0.3f);
+        Assert.True(SendsSpeed(() => player.AddExperience(1))); // back to its own
     }
 
     [Fact]

@@ -76,9 +76,13 @@ public sealed partial class BedrockConnection
     public void RemoveEffect(int effect) => RemoveEffect((EffectType)effect);
 
     /// <summary>Walk speed (vanilla 0.1).</summary>
-    public void SetSpeed(float speed) => Send(new BedrockWriter().VarUInt32(PacketId.UpdateAttributes).VarUInt64((ulong)EntityId).VarUInt32(1)
+    public void SetSpeed(float speed)
+    {
+        _sentSpeed = speed;
+        Send(new BedrockWriter().VarUInt32(PacketId.UpdateAttributes).VarUInt64((ulong)EntityId).VarUInt32(1)
         .Float32(0).Float32(float.MaxValue).Float32(speed).Float32(0).Float32(float.MaxValue).Float32(0.1f).String("minecraft:movement").VarUInt32(0)
         .VarUInt64(0).ToArray());
+    }
 
     /// <summary>Plays a sound to this player only, where they stand.</summary>
     public void PlaySound(string name, float volume = 1, float pitch = 1) =>
