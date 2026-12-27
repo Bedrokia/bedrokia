@@ -748,6 +748,118 @@ public sealed class ServerEventsTests
         Assert.Contains(server.World.DroppedItems.All, item => item.Stack.Type.Name == "minecraft:sand");
     }
 
+    // A stone floor at 60 and air above, then "ticks" ticks of the liquids.
+    private static World Pool(out Action<int> run)
+    {
+        var (server, _) = CreateTestEnvironment();
+        var world = server.World;
+        for (var i = 0; i < 4; i++)
+            world.GetChunkAsync(i % 2, i / 2).GetAwaiter().GetResult();
+        for (var x = 0; x < 32; x++)
+            for (var z = 0; z < 32; z++)
+                for (var y = 58; y < 72; y++)
+                    world.SetBlock(x, y, z, y <= 60 ? Blocks.Stone : Blocks.Air);
+        run = ticks =>
+        {
+            for (var i = 0; i < ticks; i++)
+            {
+                server.CurrentTick++;
+                world.Fluids.Tick();
+            }
+        };
+        return world;
+    }
+
+    [Theory]
+    [InlineData("water", 7)]
+    [InlineData("lava", 3)]
+    public void A_liquid_spreads_on_flat_ground_and_dries_up_without_its_source(string kind, int reach)
+    {
+        var world = Pool(out var run);
+        world.SetBlock(15, 61, 15, Fluids.Source(kind));
+        world.Fluids.Wake(15, 61, 15);
+        run(400);
+        Assert.True(Fluids.IsLiquid(world.GetBlock(15 + reach, 61, 15)));
+        Assert.True(world.GetBlock(16 + reach, 61, 15)!.IsAir);
+        world.SetBlock(15, 61, 15, Blocks.Air);
+        world.Fluids.Wake(15, 61, 15);
+        run(1500);
+        for (var x = 0; x < 32; x++)
+            for (var z = 0; z < 32; z++)
+                Assert.True(world.GetBlock(x, 61, z)!.IsAir);
+    }
+
+    [Fact]
+    public void Water_runs_to_the_nearest_hole_only_and_falls_one_block_wide()
+    {
+        var world = Pool(out var run);
+        world.SetBlock(15, 70, 15, Blocks.Stone);
+        world.SetBlock(15, 71, 15, Fluids.Source("water"));
+        for (var (x, y) = (14, 0); y < 1; y++) // walls on three sides: it only leaves to the east
+            foreach (var (wx, wz) in new[] { (x, 15), (15, 14), (15, 16) })
+                world.SetBlock(wx, 71, wz, Blocks.Stone);
+        world.Fluids.Wake(15, 71, 15);
+        run(45);
+        Assert.True(Fluids.IsLiquid(world.GetBlock(16, 66, 15)));
+        foreach (var (x, z) in new[] { (17, 15), (16, 14), (16, 16) })
+            for (var y = 64; y < 72; y++)
+                Assert.True(world.GetBlock(x, y, z)!.IsAir);
+
+        world = Pool(out run);
+        world.SetBlock(18, 60, 15, Blocks.Air); // a hole three blocks to the east
+        world.SetBlock(15, 61, 15, Fluids.Source("water"));
+        world.Fluids.Wake(15, 61, 15);
+        run(60);
+        Assert.True(Fluids.IsLiquid(world.GetBlock(18, 60, 15)));
+        Assert.True(world.GetBlock(14, 61, 15)!.IsAir);
+        Assert.True(world.GetBlock(15, 61, 14)!.IsAir);
+    }
+
+    [Fact]
+    public void Lava_beside_water_hardens_and_a_generator_makes_cobblestone()
+    {
+        var world = Pool(out var run);
+        world.SetBlock(15, 61, 15, Fluids.Source("lava"));
+        world.SetBlock(16, 61, 15, Fluids.Source("water"));
+        world.Fluids.Wake(16, 61, 15);
+        run(10);
+        Assert.Equal("minecraft:obsidian", world.GetBlock(15, 61, 15)!.Name);
+
+        world = Pool(out run);
+        for (var x = 10; x <= 20; x++) // a trench: lava on one side, water on the other
+            foreach (var z in new[] { 14, 16 })
+                world.SetBlock(x, 61, z, Blocks.Stone);
+        world.SetBlock(12, 61, 15, Fluids.Source("lava"));
+        world.SetBlock(17, 61, 15, Fluids.Source("water"));
+        world.Fluids.Wake(12, 61, 15);
+        world.Fluids.Wake(17, 61, 15);
+        run(300);
+        Assert.Contains(Enumerable.Range(12, 5), x => world.GetBlock(x, 61, 15)!.Name is "minecraft:cobblestone" or "minecraft:obsidian");
+        Assert.DoesNotContain(Enumerable.Range(10, 11), x => Fluids.IsLiquid(world.GetBlock(x, 61, 15)) && world.GetBlock(x, 61, 15)!.Name.EndsWith("lava")
+            && Fluids.IsLiquid(world.GetBlock(x + 1, 61, 15)) && world.GetBlock(x + 1, 61, 15)!.Name.EndsWith("water"));
+    }
+
+    [Fact]
+    public void A_column_falling_from_high_piles_up_again_on_a_thin_floor()
+    {
+        var (server, _) = CreateTestEnvironment();
+        var sand = Blocks.ByName("sand")!;
+        for (var y = 50; y < 125; y++)
+            server.World.SetBlock(15, y, 15, y == 60 ? Blocks.Stone : Blocks.Air);
+        var falling = new FallingBlocks(server, server.World);
+        for (var y = 110; y < 118; y++)
+            falling.Spawn(15, y, 15, sand);
+
+        for (var i = 0; i < 120; i++)
+            falling.Tick();
+
+        for (var y = 61; y < 69; y++)
+            Assert.Equal(sand, server.World.GetBlock(15, y, 15));
+        Assert.Equal(Blocks.Air, server.World.GetBlock(15, 59, 15));
+        Assert.DoesNotContain(server.World.DroppedItems.All, item => item.Stack.Type.Name == sand.Name);
+        Assert.Empty(falling.Ids);
+    }
+
     [Fact]
     public void EntityKilled_RollbackTo1Hp_OnCancel_And_CustomDrops()
     {

@@ -283,7 +283,7 @@ public sealed partial class BedrockConnection
         var ev = new PlayerDamageEvent(this, source, amount, (fromX, fromZ)) { Knockback = knockback };
         if (knockback <= 0)
             ev.ApplyKnockback = false; // a zero motion would stop the player
-        if (!_server.Events.OnPlayerDamage(ev))
+        if (!_server.Events.OnPlayerDamage(ev) || Dead) // a plugin may have killed it meanwhile: it dies once
             return;
 
         amount = ev.Damage;
@@ -513,7 +513,10 @@ public sealed partial class BedrockConnection
     private void Die()
     {
         _server.Vehicles.Dismount(this, teleport: false);
+        _server.CustomEntities.All.FirstOrDefault(e => e.Rider == this)?.Dismount();
         Dead = true;
+        CloseContainer(notifyClient: true); // before the drops are listed: a menu may give back what it holds
+        StopActions();
         if (_activeEffects.Count > 0)
             _server.Mobs.DeathEffects(World, new(Position.X, Position.Y - EyeHeight, Position.Z), _activeEffects.ContainsKey(EffectType.WindCharged), _activeEffects.ContainsKey(EffectType.Oozing));
         ClearEffects(EffectChangeCause.Death);
@@ -558,6 +561,38 @@ public sealed partial class BedrockConnection
         Send([.. Inventory.ContentPackets()]);
     }
 
+    // What the player was doing ends with it: neither its corpse nor the respawned player goes on.
+    private void StopActions()
+    {
+        if (_breaking is { } cracking)
+            _server.BroadcastIn(World, Packets.LevelEvent(LevelEventStopCracking, cracking.X, cracking.Y, cracking.Z, 0));
+        _breaking = null;
+        Sneaking = _sprinting = _swimming = _gliding = _crawling = _flying = _hasPendingMovement = false;
+        _spearSince = _chargeSince = null;
+        _bowDrawnSince = -1;
+        _launchedFrom = float.NaN;
+    }
+
+    // Where the player comes back without an anchor (feet): its bed if there is room above it, else the spawn, out of the blocks.
+    private (World World, float X, float Y, float Z) HomeSpawn()
+    {
+        if (BedSpawn is var (bx, by, bz) && SpawnWorld is { } home && home.GetBlock(bx, by - 1, bz)?.Name == "minecraft:bed"
+            && RoomToStand(bx + 0.5f, by, bz + 0.5f, home))
+            return (home, bx + 0.5f, by, bz + 0.5f);
+        var main = _server.World;
+        var (x, y, z) = main?.Spawn ?? (0, 64, 0);
+        while (main is not null && y < Chunk.MaxY && !RoomToStand(x + 0.5f, y, z + 0.5f, main))
+            y++;
+        return (main!, x + 0.5f, y, z + 0.5f);
+    }
+
+    // The client loses its flags (collision with blocks...) and abilities when it dies: told again, or it may walk through blocks.
+    private void SendRespawnedState()
+    {
+        Send(DataPacket());
+        SendAbilities();
+    }
+
     /// <summary>Respawn packet (state 2 = client ready): back to the world spawn with full health and food.</summary>
     internal void OnRespawnRequest(ref BedrockReader reader)
     {
@@ -570,12 +605,13 @@ public sealed partial class BedrockConnection
             // The client believes it died and waits for an answer: without one it stays on "Respawning..." forever.
             Send(EntityPackets.Respawn(EntityId, Position.X, Position.Y, Position.Z));
             SendVitals();
+            SendRespawnedState();
             return;
         }
-        var inBed = BedSpawn is { } bed && SpawnWorld?.GetBlock(bed.X, bed.Y - 1, bed.Z)?.Name == "minecraft:bed";
-        var (sx, sy, sz) = inBed ? BedSpawn!.Value : _server.World?.Spawn ?? (0, 64, 0);
+        CloseContainer(notifyClient: true); // a plugin may have opened one on the death screen
+        var (world, sx, sy, sz) = HomeSpawn();
         var anchor = AnchorRespawn();
-        var respawnEvent = new PlayerRespawnEvent(this, anchor is var (ax, ay, az) ? (ax, ay + EyeHeight, az) : (sx + 0.5f, sy + EyeHeight, sz + 0.5f));
+        var respawnEvent = new PlayerRespawnEvent(this, anchor is var (ax, ay, az) ? (ax, ay + EyeHeight, az) : (sx, sy + EyeHeight, sz));
         _server.Events.OnPlayerRespawn(respawnEvent);
 
         var (rx, ry, rz) = respawnEvent.RespawnPosition;
@@ -589,7 +625,11 @@ public sealed partial class BedrockConnection
         ResetHazards();
         _sentSpeed = null;
         SendVitals();
-        ChangeDimension(anchor is not null || inBed ? home! : _server.World!, rx, ry - EyeHeight, rz, respawn: true); // dying in the Nether brings the player back to the overworld
+        ChangeDimension(anchor is not null ? home! : world, rx, ry - EyeHeight, rz, respawn: true); // dying in the Nether brings the player back to the overworld
+        _portalCooldown = PortalCooldownTicks; // the client still reports where it died for a moment: those moves are ignored
+        _arrived = false;
+        SendRespawnedState();
+        Send([.. Inventory.ContentPackets()]);
         // Others still see the corpse: re-add the player.
         _server.BroadcastInExcept(World, this, Packets.RemoveActor(EntityId));
         if (Info is not null && !Vanished)

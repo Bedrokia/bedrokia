@@ -198,6 +198,8 @@ public sealed partial class BedrockConnection
             var span = packet.AsSpan(0, length);
             var reader = new BedrockReader(span);
             var id = reader.VarUInt32() & 0x3FF; // low 10 bits; the rest are sub-client ids
+            if (Dead && NotWhenDead.Contains(id)) // before the plugins see it
+                return;
             if (Server?.Events is { HasDataPacketReceive: true } rcvEvents)
             {
                 var rcvEvent = new DataPacketReceiveEvent(this, id, packet, length);
@@ -292,6 +294,14 @@ public sealed partial class BedrockConnection
     }
 
     private readonly Dictionary<uint, PacketHandler?> _handlers = [];
+
+    // Moving, building, using, taking, throwing, commands: nothing of this on the death screen.
+    private static readonly HashSet<uint> NotWhenDead =
+    [
+        PacketId.PlayerAuthInput, PacketId.PlayerAction, PacketId.InventoryTransaction, PacketId.ItemStackRequest, PacketId.MobEquipment,
+        PacketId.Interact, PacketId.CommandRequest, PacketId.BlockActorData, PacketId.BlockPickRequest, PacketId.BookEdit,
+        PacketId.LecternUpdate, ToggleCrafterSlotId, PacketId.Emote,
+    ];
 
     private void RegisterHandlers()
     {
@@ -780,8 +790,9 @@ public sealed partial class BedrockConnection
             throw new InvalidDataException("Invalid position.");
 
         // Just after a dimension change the client still reports positions of the old dimension: ignore them.
-        if (_portalCooldown > 0 && Math.Abs(x - Position.X) + Math.Abs(y - Position.Y) + Math.Abs(z - Position.Z) > 8)
+        if (_portalCooldown > 0 && !_arrived && Math.Abs(x - Position.X) + Math.Abs(y - Position.Y) + Math.Abs(z - Position.Z) > 8)
             return;
+        _arrived = true;
         if (Frozen && Math.Abs(x - Position.X) + Math.Abs(z - Position.Z) + Math.Abs(y - Position.Y) > 0.5)
         {
             Teleport(Position.X, Position.Y - EyeHeight, Position.Z);
@@ -790,6 +801,8 @@ public sealed partial class BedrockConnection
         var moved = Math.Abs(x - Position.X) + Math.Abs(y - Position.Y) + Math.Abs(z - Position.Z) > 0.001
                     || Math.Abs(pitch - Pitch) + Math.Abs(yaw - Yaw) > 0.1;
         TrackFall(Position.Y, y); // every packet, so that landing is seen even when the player then stands still
+        if (Dead)
+            return; // killed by that fall: the rest of the packet (blocks broken, items moved) does not count
 
         if (_server.IsTicking)
         {
@@ -950,13 +963,13 @@ public sealed partial class BedrockConnection
     }
 
     // Room for a sneaking body (1.5 high): lower than that the client crawls.
-    private bool RoomToStand(float x, float feet, float z)
+    private bool RoomToStand(float x, float feet, float z, World? world = null)
     {
         const double half = 0.29, low = 0.01, high = 1.48;
         for (var by = (int)Math.Floor(feet + low) - 1; by <= (int)Math.Floor(feet + high); by++) // one lower: fences are 1.5 high
         for (var bx = (int)Math.Floor(x - half); bx <= (int)Math.Floor(x + half); bx++)
         for (var bz = (int)Math.Floor(z - half); bz <= (int)Math.Floor(z + half); bz++)
-            foreach (var b in Entities.BlockPhysics.Boxes(World.GetBlock(bx, by, bz)))
+            foreach (var b in Entities.BlockPhysics.Boxes((world ?? World).GetBlock(bx, by, bz)))
                 if (bx + b[0] < x + half && bx + b[3] > x - half && by + b[1] < feet + high && by + b[4] > feet + low && bz + b[2] < z + half && bz + b[5] > z - half)
                     return false;
         return true;
@@ -1360,8 +1373,13 @@ public sealed partial class BedrockConnection
     private readonly HashSet<uint> _ignoredPackets = [];
 
     /// <summary>What to save for this player.</summary>
-    public PlayerData Snapshot() => new(Position.X, Position.Y - EyeHeight, Position.Z, GameMode, Inventory.SelectedSlot,
-        PlayerData.Save(Inventory.Main), PlayerData.Save(Inventory.Armour), PlayerData.Save(Inventory.Offhand), ExperienceLevel, ExperienceProgress, PlayerData.Save(Inventory.EnderChest), World.Dimension, HideArmour, _server.NameOf(World));
+    public PlayerData Snapshot()
+    {
+        // Left on the death screen: it comes back where it would have respawned, not beside its things.
+        var (world, x, y, z) = Dead ? HomeSpawn() : (World, Position.X, Position.Y - EyeHeight, Position.Z);
+        return new(x, y, z, GameMode, Inventory.SelectedSlot,
+        PlayerData.Save(Inventory.Main), PlayerData.Save(Inventory.Armour), PlayerData.Save(Inventory.Offhand), ExperienceLevel, ExperienceProgress, PlayerData.Save(Inventory.EnderChest), world.Dimension, HideArmour, _server.NameOf(world));
+    }
 
     // Blocks a placed block replaces (Dragonfly block/*.go ReplaceableBy).
     private static readonly HashSet<string> Replaceable =
@@ -1631,7 +1649,7 @@ public sealed partial class BedrockConnection
 
     private void ApplyMovement(float pitch, float yaw, float x, float y, float z)
     {
-        if (_portalCooldown > 0 && Math.Abs(x - Position.X) + Math.Abs(y - Position.Y) + Math.Abs(z - Position.Z) > 8)
+        if (_portalCooldown > 0 && !_arrived && Math.Abs(x - Position.X) + Math.Abs(y - Position.Y) + Math.Abs(z - Position.Z) > 8)
             return;
         if (Frozen && Math.Abs(x - Position.X) + Math.Abs(z - Position.Z) + Math.Abs(y - Position.Y) > 0.5)
         {

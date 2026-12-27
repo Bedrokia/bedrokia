@@ -99,9 +99,22 @@ public sealed class Fluids(BedrokiaServer server, World world)
     public void Wake(int x, int y, int z)
     {
         foreach (var (dx, dy, dz) in Around)
-            if (IsLiquid(LiquidAt(x + dx, y + dy, z + dz)))
+            if (IsLiquid(LiquidAt(x + dx, y + dy, z + dz)) && !Harden(x + dx, y + dy, z + dz))
                 Schedule(x + dx, y + dy, z + dz);
     }
+
+    /// <summary>Lava with water beside or above it hardens at once: a source to obsidian, the rest to cobblestone.</summary>
+    private bool Harden(int x, int y, int z)
+    {
+        if (world.GetBlock(x, y, z) is not { } lava || !IsLiquid(lava) || IsWater(lava)
+            || !IsSame(LiquidAt(x, y + 1, z), "water") && !Sides.Any(s => IsSame(LiquidAt(x + s.X, y, z + s.Z), "water")))
+            return false;
+        Set(x, y, z, Blocks.ByName(Depth(lava) == 0 ? "obsidian" : "cobblestone")!);
+        server.BroadcastIn(world, Protocol.Packets.LevelEvent(1004, x, y, z, 0)); // fizz
+        return true;
+    }
+
+    private static bool IsSame(BlockType? block, string kind) => IsLiquid(block) && IsWater(block!) == (kind == "water");
 
     private static readonly (int, int, int)[] Around = [(0, 0, 0), (1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)];
     private static readonly (int X, int Z)[] Sides = [(1, 0), (-1, 0), (0, 1), (0, -1)];
@@ -172,12 +185,35 @@ public sealed class Fluids(BedrokiaServer server, World world)
             Flow(x, y, z, x, y - 1, z, kind, 8, below);
             return; // falling liquid does not spread sideways
         }
-        if (level + step > 7)
+        // Over its own liquid only a source spreads: a waterfall stays one block wide.
+        if (level + step > 7 || depth != 0 && IsSame(LiquidAt(x, y - 1, z), kind))
             return;
-        foreach (var (dx, dz) in Sides)
-            if (CanFlowInto(x + dx, y, z + dz, kind, level + step, out var target))
+        // Only towards the nearest hole when there is one close enough (water 4 blocks, lava 2, 4 in the Nether).
+        var reach = kind == "water" || world.Dimension == 1 ? 4 : 2;
+        var distances = Sides.Select(s => Distance(x + s.X, z + s.Z, y, kind, (-s.X, -s.Z), reach)).ToArray();
+        var nearest = distances.Min();
+        foreach (var ((dx, dz), distance) in Sides.Zip(distances))
+            if (distance == nearest && CanFlowInto(x + dx, y, z + dz, kind, level + step, out var target))
                 Flow(x, y, z, x + dx, y, z + dz, kind, level + step, target);
     }
+
+    // How many blocks further the liquid finds a hole to fall in; 100 when it cannot pass or finds none.
+    private int Distance(int x, int z, int y, string kind, (int X, int Z) back, int left)
+    {
+        if (left == 0 || !Passes(x, y, z, kind))
+            return left == 0 ? 100 : 1000; // a wall is never as good as open ground
+        if (IsSame(world.GetBlock(x, y - 1, z), kind) || Passes(x, y - 1, z, kind))
+            return 0;
+        var best = 100;
+        foreach (var side in Sides)
+            if (side != back)
+                best = Math.Min(best, 1 + Distance(x + side.X, z + side.Z, y, kind, (-side.X, -side.Z), left - 1));
+        return Math.Min(best, 100);
+    }
+
+    // Free for this liquid, or already holding some that flows.
+    private bool Passes(int x, int y, int z, string kind) =>
+        world.GetBlock(x, y, z) is { } block && (IsSame(block, kind) ? Depth(block) != 0 : CanFlowInto(x, y, z, kind, 1, out _));
 
     // Lowest level a neighbour gives (x, y, z): from above (falling = 8), from the sides (their level + step);
     // water also becomes a source between two sources over solid ground or water.
@@ -211,7 +247,7 @@ public sealed class Fluids(BedrokiaServer server, World world)
         if (IsLiquid(target))
         {
             if (IsWater(target) != (kind == "water"))
-                return true; // water meets lava
+                return kind == "water" || depth == 8; // water runs into lava, lava only falls onto water
             var current = Depth(target);
             return current != 0 && (current >= 8 ? 0 : current) > (depth >= 8 ? 0 : depth) && depth < 8;
         }
@@ -264,7 +300,7 @@ public sealed class Fluids(BedrokiaServer server, World world)
         server.NeighboursChanged(world, x, y, z);
         foreach (var (dx, dy, dz) in Around)
             if (dx != 0 || dy != 0 || dz != 0 || IsLiquid(block))
-                if (IsLiquid(LiquidAt(x + dx, y + dy, z + dz)))
+                if (IsLiquid(LiquidAt(x + dx, y + dy, z + dz)) && !Harden(x + dx, y + dy, z + dz))
                     Schedule(x + dx, y + dy, z + dz);
     }
 }

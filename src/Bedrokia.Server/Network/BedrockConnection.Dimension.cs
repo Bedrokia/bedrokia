@@ -32,6 +32,7 @@ public sealed partial class BedrockConnection
     private World? _world;
     private int _portalTicks;
     private int _portalCooldown;
+    private bool _arrived = true; // the client has reported a position near the destination: its moves count again
 
     /// <summary>The world (dimension) this player is in.</summary>
     public World World => _world ??= _server.World;
@@ -51,7 +52,7 @@ public sealed partial class BedrockConnection
         if (!sameDimension && Server?.Events is { HasPlayerDimensionChange: true } dimEvs)
         {
             var dimEv = new PlayerDimensionChangeEvent(this, World.Dimension, target.Dimension);
-            if (!dimEvs.OnPlayerDimensionChange(dimEv)) return;
+            if (!dimEvs.OnPlayerDimensionChange(dimEv) && !respawn) return; // it cannot stay where it died
         }
         CloseContainer(notifyClient: true);
         _server.Vehicles.Dismount(this, teleport: false);
@@ -71,6 +72,7 @@ public sealed partial class BedrockConnection
         _world = target;
         if (Server?.Events is { HasPlayerWorldChange: true } worldEvs) worldEvs.OnPlayerWorldChange(new PlayerWorldChangeEvent(this, old, target));
         _portalCooldown = PortalCooldownTicks;
+        _arrived = false;
         _portalTicks = 0;
         Position = (x, y + EyeHeight, z);
         Array.Clear(_positionHistory);
@@ -156,7 +158,7 @@ public sealed partial class BedrockConnection
             chunks.Add(target.GetChunkAsync(cx, cz));
         Task.WhenAll(chunks).ContinueWith(_ => _server.RunOnMainThread(() =>
         {
-            if (!IsInGame || World == target)
+            if (!IsInGame || Dead || World == target)
                 return;
             var (px, py, pz) = FindPortal(target, tx, ty, tz) ?? BuildPortal(target, tx, ty, tz);
             ChangeDimension(target, px + 0.5f, py, pz + 0.5f);

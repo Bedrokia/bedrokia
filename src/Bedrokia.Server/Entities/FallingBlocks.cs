@@ -35,12 +35,16 @@ public sealed class FallingBlocks(BedrokiaServer server, World world)
     /// <summary>Height clients add to a falling block's position (Dragonfly fallingBlockType.NetworkOffset).</summary>
     private const double NetworkOffset = 0.49;
 
+    /// <summary>Ticks clients take to glide to the last position they were sent.</summary>
+    private const int GlideTicks = 2;
+
     private readonly List<Falling> _falling = [];
+    private readonly List<(long EntityId, int X, int Y, int Z, int Ticks)> _arriving = []; // landed, but still gliding down on the clients
 
     /// <summary>Number of falling blocks currently active in the world.</summary>
     public int Count => _falling.Count;
 
-    internal IEnumerable<long> Ids => _falling.Select(f => f.EntityId);
+    internal IEnumerable<long> Ids => _falling.Select(f => f.EntityId).Concat(_arriving.Select(a => a.EntityId));
 
     public void Spawn(int x, int y, int z, BlockType block)
     {
@@ -54,29 +58,47 @@ public sealed class FallingBlocks(BedrokiaServer server, World world)
         var falling = new Falling(server.NextEntityId(), x, y, z, block);
         _falling.Add(falling);
         server.BroadcastIn(world, EntityPackets.AddActor(falling.EntityId, "minecraft:falling_block", x + 0.5, y + NetworkOffset, z + 0.5, 0, 1, 1, 0,
-            0.98f, 0.98f, EntityPackets.FlagGravity | EntityPackets.FlagHasCollision, variant: unchecked((int)block.NetworkId)));
+            0.98f, 0.98f, EntityPackets.FlagHasCollision, // no gravity: the client would add its own fall to the positions sent
+             variant: unchecked((int)block.NetworkId)));
     }
 
     public void Tick()
     {
-        for (var i = _falling.Count - 1; i >= 0; i--)
+        for (var i = _arriving.Count - 1; i >= 0; i--)
         {
-            var falling = _falling[i];
+            var (id, ax, ay, az, ticks) = _arriving[i];
+            if (ticks > 1)
+            {
+                _arriving[i] = (id, ax, ay, az, ticks - 1);
+                continue;
+            }
+            _arriving.RemoveAt(i);
+            if (world.GetBlock(ax, ay, az) is { } now) // the block as it is by now
+                server.BroadcastIn(world, Bedrokia.Protocol.Packets.UpdateBlock(ax, ay, az, now.NetworkId));
+            server.BroadcastIn(world, Bedrokia.Protocol.Packets.RemoveActor(id));
+        }
+
+        // The lowest of a column first, so that the others land on it; those a landing makes fall wait for the next tick.
+        foreach (var falling in _falling.OrderBy(f => f.Y).ToList())
+        {
             falling.Ticks++;
             falling.Vy = falling.Vy * 0.98 - 0.04; // drag before gravity, as Dragonfly
             var next = falling.Y + falling.Vy;
-            var floor = (int)Math.Floor(next);
+            // Every block on the way: a long fall goes through more than one per tick.
+            var (floor, lowest) = ((int)Math.Floor(falling.Y), (int)Math.Floor(next));
+            while (floor > lowest && !BlockPhysics.IsSolid(world.GetBlock(falling.X, floor, falling.Z)))
+                floor--;
             var landed = BlockPhysics.IsSolid(world.GetBlock(falling.X, floor, falling.Z));
             if (!landed && falling.Ticks < 600 && next > Chunk.MinY)
             {
                 falling.Y = next;
                 server.BroadcastIn(world, EntityPackets.MoveAbsolute(falling.EntityId, falling.X + 0.5, falling.Y + NetworkOffset, falling.Z + 0.5, 0, 0, false));
-                server.BroadcastIn(world, EntityPackets.Motion(falling.EntityId, 0, falling.Vy, 0));
                 continue;
             }
-            _falling.RemoveAt(i);
-            server.BroadcastIn(world, Bedrokia.Protocol.Packets.RemoveActor(falling.EntityId));
+            _falling.Remove(falling);
             var landY = floor + 1;
+            server.BroadcastIn(world, EntityPackets.MoveAbsolute(falling.EntityId, falling.X + 0.5, landY + NetworkOffset, falling.Z + 0.5, 0, 0, true));
+            _arriving.Add((falling.EntityId, falling.X, landY, falling.Z, GlideTicks));
             var target = world.GetBlock(falling.X, landY, falling.Z);
             var landBlockId = (uint)falling.Block.NetworkId;
             var blockToPlace = falling.Block;
@@ -140,7 +162,6 @@ public sealed class FallingBlocks(BedrokiaServer server, World world)
             if (!dropAsItem && target is not null && !BlockPhysics.IsSolid(target) && !blockToPlace.IsAir)
             {
                 world.SetBlock(falling.X, landY, falling.Z, blockToPlace);
-                server.BroadcastIn(world, Bedrokia.Protocol.Packets.UpdateBlock(falling.X, landY, falling.Z, blockToPlace.NetworkId));
                 server.NeighboursChanged(world, falling.X, landY, falling.Z);
             }
             else if (ItemStack.Of(falling.Block.Name) is { } item && !blockToPlace.IsAir)
