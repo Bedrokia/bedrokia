@@ -56,7 +56,7 @@ public static class PlayerPackets
     {
         const int typeByte = 0, typeInt16 = 1, typeFloat = 3, typeString = 4, typeInt64 = 7, typeVec3 = 8;
         const long nameFlags = 1L << 14; // show name (when looked at), not "always show name": it showed through everything
-        var flags = (showName ? nameFlags : 0) | (breathing ? 1L << 35 : 0) | (1L << 48) | (1L << 49) // breathing, collision, gravity
+        var flags = (showName ? nameFlags : 0) | (breathing ? 1L << 35 : 0) | (1L << 19) | (1L << 48) | (1L << 49) // breathing, can climb (else ladders and vines do nothing), collision, gravity
                     | (seatY is null ? 0 : 1L << 2) // riding
                     | actionFlags;
         void Key(uint key, uint type) => w.VarUInt32(key).VarUInt32(type).Byte((byte)type); // type + legacy type byte

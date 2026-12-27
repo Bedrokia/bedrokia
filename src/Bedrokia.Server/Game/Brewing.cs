@@ -72,7 +72,9 @@ public static class Brewing
     internal static byte[] RecipeLists()
     {
         static int Id(string name) => Items.ByName(name)!.RuntimeId;
-        var known = Results.Where(r => Items.ByName(r.Key.Item1) is not null && Items.ByName(r.Key.Item3) is not null && Items.ByName(r.Value.Name) is not null).ToList();
+        var known = Results.Where(r => Items.ByName(r.Key.Item1) is not null && Items.ByName(r.Key.Item3) is not null && Items.ByName(r.Value.Name) is not null)
+            // Always in the same order (that of a hash table changes at each start): the proxy compares the lists of two servers.
+            .OrderBy(r => $"{r.Key.Item1} {r.Key.Item2} {r.Key.Item3}", StringComparer.Ordinal).ToList();
         var potions = known.Where(r => r.Key.Item2 >= 0).ToList();
         var containers = known.Where(r => r.Key.Item2 < 0).ToList();
         var w = new BedrockWriter().VarUInt32((uint)potions.Count);

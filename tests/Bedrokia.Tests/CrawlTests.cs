@@ -69,4 +69,17 @@ public class CrawlTests
         Assert.Equal(crawls, player.IsCrawling);
         Assert.Equal(crawls ? 10.2f : 9.6f, player.Position.X, 3);
     }
+
+    [Fact]
+    public void Players_can_climb_ladders_and_vines()
+    {
+        var r = new BedrockReader(PlayerPackets.SetPlayerData(1, "A"));
+        r.VarUInt32(); // packet
+        r.VarUInt64(); // entity
+        r.VarUInt32(); // entries
+        Assert.Equal(0u, r.VarUInt32()); // key 0: the flags
+        r.VarUInt32();
+        r.Byte();
+        Assert.NotEqual(0, r.VarInt64() & 1L << 19);
+    }
 }
