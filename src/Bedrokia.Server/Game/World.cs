@@ -315,7 +315,9 @@ public sealed class World
         await GenerationSlots.WaitAsync();
         try
         {
-            return Generator.Generate(x, z);
+            var chunk = Generator.Generate(x, z);
+            if (Server?.Events is { HasChunkPopulate: true } events) events.OnChunkPopulate(new ChunkPopulateEvent(this, chunk));
+            return chunk;
         }
         finally
         {

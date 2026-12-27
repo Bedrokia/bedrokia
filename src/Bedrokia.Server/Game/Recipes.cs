@@ -53,11 +53,8 @@ public static class Recipes
         var byIdTemp = new Dictionary<uint, Recipe>();
         var byResultTemp = new Dictionary<string, List<Recipe>>();
         var root = Nbt.ReadAll(Resource("crafting_data.nbt"), network: true)[0];
-        var shaped = new BedrockWriter();
-        var shapeless = new BedrockWriter();
-        var userData = new BedrockWriter();
         var multi = new BedrockWriter();
-        uint shapedCount = 0, shapelessCount = 0, userDataCount = 0, multiCount = 0, next = 1;
+        uint multiCount = 0, next = 1;
         var multiIds = new HashSet<uint>();
 
         void IndexRecipe(Recipe r)
@@ -77,21 +74,19 @@ public static class Recipes
                 continue;
             recipe = recipe with { Width = Int(entry, "width") };
             IndexRecipe(recipe);
-            next++;
-            shapedCount++;
-            shaped.String(RecipeId(next - 1)).VarInt32(Int(entry, "width")).VarInt32(Int(entry, "height"));
+            var shaped = new BedrockWriter().String(RecipeId(next)).VarInt32(Int(entry, "width")).VarInt32(Int(entry, "height"));
             WriteRecipeBody(shaped, recipe, Int(entry, "priority"), shapedSymmetry: true);
+            Shaped.Add((next++, shaped.ToArray()));
         }
-        foreach (var (key, writer) in new[] { ("shapeless", shapeless), ("shulker_box", userData) })
+        foreach (var (key, list) in new[] { ("shapeless", Shapeless), ("shulker_box", ShulkerBoxes) })
         foreach (OrderedDictionary<string, object> entry in List(root, key))
         {
             if (Parse(entry, next) is not { } recipe)
                 continue;
             IndexRecipe(recipe);
-            next++;
-            if (key == "shapeless") shapelessCount++; else userDataCount++;
-            writer.String(RecipeId(next - 1));
+            var writer = new BedrockWriter().String(RecipeId(next));
             WriteRecipeBody(writer, recipe, Int(entry, "priority"), shapedSymmetry: false);
+            list.Add((next++, writer.ToArray()));
         }
         foreach (var id in List(root, "multi"))
         {
@@ -105,64 +100,82 @@ public static class Recipes
 
         ByResultItem = byResultTemp.ToFrozenDictionary(k => k.Key, k => k.Value.ToArray());
 
-        VanillaShapelessCount = shapelessCount;
-        VanillaShapeless = shapeless.ToArray();
-        var rest = new BedrockWriter()
-            .VarUInt32(multiCount).Bytes(multi.ToArray())
-            .VarUInt32(userDataCount).Bytes(userData.ToArray());
-        rest.VarUInt32(0).VarUInt32(0); // chemistry
+        Multi = new BedrockWriter().VarUInt32(multiCount).Bytes(multi.ToArray()).ToArray();
         // Smithing: the data lists base, addition, template; the packet wants template, base, addition.
         var smithing = Nbt.ReadAll(Resource("smithing_data.nbt"), network: true)[0];
-        foreach (var kind in new[] { "transform", "trim" })
+        foreach (var (kind, list) in new[] { ("transform", Transforms), ("trim", Trims) })
         {
-            var writer = new BedrockWriter();
-            uint count = 0;
             foreach (OrderedDictionary<string, object> entry in List(smithing, kind))
             {
                 if (Parse(entry, next, needsOutput: kind == "transform") is not { Inputs.Count: 3 } recipe)
                     continue;
                 byIdTemp[recipe.NetworkId] = recipe;
                 next++;
-                count++;
-                writer.String(RecipeId(recipe.NetworkId));
+                var writer = new BedrockWriter().String(RecipeId(recipe.NetworkId));
                 WriteDescriptor(writer, recipe.Inputs[2]);
                 WriteDescriptor(writer, recipe.Inputs[0]);
                 WriteDescriptor(writer, recipe.Inputs[1]);
                 if (kind == "transform")
                     WriteOutput(writer, recipe.Outputs[0]);
                 writer.String(recipe.Block).VarUInt32(recipe.NetworkId);
+                list.Add((recipe.NetworkId, writer.ToArray()));
             }
-            rest.VarUInt32(count).Bytes(writer.ToArray());
         }
-        rest.Bytes(Brewing.RecipeLists()).VarUInt32(0); // potions, potion containers, material reducers
-        rest.Bool(true); // clear recipes
-        VanillaShapedCount = shapedCount;
-        VanillaShaped = shaped.ToArray();
-        AfterShapeless = rest.ToArray();
         ById = byIdTemp.ToFrozenDictionary();
         _nextAddedId = next;
         Count = ById.Count;
     }
 
-    public static ReadOnlySpan<Recipe> ByResult(string itemName) => Added.Count == 0
-        ? ByResultItem.GetValueOrDefault(itemName) ?? []
-        : [.. ByResultItem.GetValueOrDefault(itemName) ?? [], .. Added.Values.Where(r => r.Outputs.Any(o => o.Type.Name == itemName))];
+    public static ReadOnlySpan<Recipe> ByResult(string itemName) => (Recipe[])
+        [.. (ByResultItem.GetValueOrDefault(itemName) ?? []).Concat(Added.Values.Where(r => r.Outputs.Any(o => o.Type.Name == itemName))).Where(r => !IsRemoved(r))];
 
-    private static readonly uint VanillaShapedCount, VanillaShapelessCount;
-    private static readonly byte[] VanillaShaped, VanillaShapeless, AfterShapeless;
+    // Each recipe as sent, the plugins' ones after the vanilla ones: one can be left out (Remove).
+    private static readonly List<(uint Id, byte[] Body)> Shaped = [], Shapeless = [], ShulkerBoxes = [], Transforms = [], Trims = [];
+    private static readonly byte[] Multi;
 
-    // Shaped recipes of plugins (AntaCore's chests and chest upgrades...), after the vanilla ones.
-    private static readonly Dictionary<uint, Recipe> Added = [];
-    private static readonly BedrockWriter AddedShaped = new(), AddedShapeless = new();
-    private static uint _addedShapedCount, _addedShapelessCount;
+    private static readonly Dictionary<uint, Recipe> Added = []; // recipes of plugins (AntaCore's chests and chest upgrades...)
+    private static readonly HashSet<uint> Removed = [];
     private static uint _nextAddedId;
     private static byte[]? _packet;
 
     /// <summary>CraftingData packet with every recipe, plugins' included; send once at spawn.</summary>
-    public static byte[] CraftingDataPacket => _packet ??= new BedrockWriter().VarUInt32(CraftingDataId)
-        .VarUInt32(VanillaShapedCount + _addedShapedCount).Bytes(VanillaShaped).Bytes(AddedShaped.ToArray())
-        .VarUInt32(VanillaShapelessCount + _addedShapelessCount).Bytes(VanillaShapeless).Bytes(AddedShapeless.ToArray())
-        .Bytes(AfterShapeless).ToArray();
+    public static byte[] CraftingDataPacket => _packet ??= BuildPacket();
+
+    private static byte[] BuildPacket()
+    {
+        var w = new BedrockWriter().VarUInt32(CraftingDataId);
+        void Write(List<(uint Id, byte[] Body)> recipes)
+        {
+            var kept = recipes.Where(r => !Removed.Contains(r.Id)).ToList();
+            w.VarUInt32((uint)kept.Count);
+            foreach (var (_, body) in kept)
+                w.Bytes(body);
+        }
+        Write(Shaped);
+        Write(Shapeless);
+        w.Bytes(Multi);
+        Write(ShulkerBoxes);
+        w.VarUInt32(0).VarUInt32(0); // chemistry
+        Write(Transforms);
+        Write(Trims);
+        return w.Bytes(Brewing.RecipeLists()).VarUInt32(0) // potions, potion containers, material reducers
+            .Bool(true).ToArray(); // clear recipes
+    }
+
+    /// <summary>
+    /// Takes away the recipes (vanilla or added; crafting, furnaces, stonecutter, smithing) that <paramref name="match"/>
+    /// accepts: no longer shown, made or smelted. Before players join (plugins' OnEnable), like <see cref="AddShaped"/>.
+    /// </summary>
+    /// <returns>How many were removed.</returns>
+    public static int Remove(Func<Recipe, bool> match)
+    {
+        var gone = All.Where(match).Select(r => r.NetworkId).ToList();
+        Removed.UnionWith(gone);
+        _packet = null;
+        return gone.Count;
+    }
+
+    internal static bool IsRemoved(Recipe recipe) => Removed.Contains(recipe.NetworkId);
 
     /// <summary>
     /// Adds a shaped crafting table recipe, as PocketMine's ShapedRecipe: <paramref name="pattern"/> rows ("AAA", "ABA",
@@ -189,9 +202,9 @@ public static class Recipes
             }
         var recipe = new Recipe(_nextAddedId++, inputs, [output], block) { Width = width };
         Added[recipe.NetworkId] = recipe;
-        AddedShaped.String(RecipeId(recipe.NetworkId)).VarInt32(width).VarInt32(pattern.Length);
-        WriteRecipeBody(AddedShaped, AsSent(recipe), 0, shapedSymmetry: true);
-        _addedShapedCount++;
+        var writer = new BedrockWriter().String(RecipeId(recipe.NetworkId)).VarInt32(width).VarInt32(pattern.Length);
+        WriteRecipeBody(writer, AsSent(recipe), 0, shapedSymmetry: true);
+        Shaped.Add((recipe.NetworkId, writer.ToArray()));
         _packet = null;
     }
 
@@ -208,9 +221,9 @@ public static class Recipes
             throw new ArgumentException($"A shapeless recipe takes 1 to 9 items, not {inputs.Count} ({output.Type.Name}).", nameof(ingredients));
         var recipe = new Recipe(_nextAddedId++, inputs, [output], block);
         Added[recipe.NetworkId] = recipe;
-        AddedShapeless.String(RecipeId(recipe.NetworkId));
-        WriteRecipeBody(AddedShapeless, AsSent(recipe), 0, shapedSymmetry: false);
-        _addedShapelessCount++;
+        var writer = new BedrockWriter().String(RecipeId(recipe.NetworkId));
+        WriteRecipeBody(writer, AsSent(recipe), 0, shapedSymmetry: false);
+        Shapeless.Add((recipe.NetworkId, writer.ToArray()));
         _packet = null;
     }
 
@@ -264,14 +277,14 @@ public static class Recipes
 
     public static int Count { get; }
 
-    public static Recipe? ByNetworkId(uint id) => ById.GetValueOrDefault(id) ?? Added.GetValueOrDefault(id);
+    public static Recipe? ByNetworkId(uint id) => Removed.Contains(id) ? null : ById.GetValueOrDefault(id) ?? Added.GetValueOrDefault(id);
 
     private static readonly FrozenSet<uint> MultiIds;
 
     /// <summary>A "multi" recipe (fireworks, map copies...): its result comes from <see cref="SpecialRecipes"/>.</summary>
     public static bool IsMulti(uint id) => MultiIds.Contains(id);
 
-    public static IEnumerable<Recipe> All => ById.Values.Concat(Added.Values);
+    public static IEnumerable<Recipe> All => ById.Values.Concat(Added.Values).Where(r => !IsRemoved(r));
 
     internal static IEnumerable<string> TagItems(string tag) => Tags.GetValueOrDefault(tag) ?? [];
 

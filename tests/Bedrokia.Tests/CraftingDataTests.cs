@@ -220,4 +220,18 @@ public class CraftingDataTests
         Assert.Throws<ArgumentException>(() => Recipes.AddShapeless(new Dictionary<string, int> { ["minecraft:dirt"] = 10 }, ItemStack.Of("emerald")!));
         Crafting_data_packet_decodes_completely_and_is_consistent();
     }
+
+    [Fact]
+    public void A_removed_recipe_is_no_longer_sent_nor_made()
+    {
+        Recipes.AddShaped(["A"], new Dictionary<char, string> { ['A'] = "minecraft:dirt" }, ItemStack.Of("beacon")!);
+        var recipe = Recipes.ByResult("minecraft:beacon").ToArray().Last();
+        var before = Recipes.CraftingDataPacket.Length;
+        Assert.Equal(1, Recipes.Remove(r => r == recipe));
+        Assert.Null(Recipes.ByNetworkId(recipe.NetworkId));
+        Assert.DoesNotContain(recipe, Recipes.All);
+        Assert.True(Recipes.CraftingDataPacket.Length < before);
+        Crafting_data_packet_decodes_completely_and_is_consistent();
+    }
+
 }

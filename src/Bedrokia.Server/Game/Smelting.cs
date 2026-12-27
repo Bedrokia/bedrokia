@@ -22,25 +22,25 @@ public static class Smelting
     public const int FurnaceCookTicks = 200, FastCookTicks = 100;
 
     // The furnace recipes of the game's own data (crafting_data.nbt): furnace kind and input item -> output, and the input's data value.
-    private static readonly FrozenDictionary<(string Furnace, string Input), (string Output, Ingredient Input)> Results = LoadResults();
+    private static readonly FrozenDictionary<(string Furnace, string Input), (string Output, Recipe Recipe)> Results = LoadResults();
 
-    private static FrozenDictionary<(string, string), (string, Ingredient)> LoadResults()
+    private static FrozenDictionary<(string, string), (string, Recipe)> LoadResults()
     {
-        var results = new Dictionary<(string, string), (string, Ingredient)>();
+        var results = new Dictionary<(string, string), (string, Recipe)>();
         foreach (var recipe in Recipes.All)
         {
             if (recipe.Block is not ("furnace" or "blast_furnace" or "smoker") || recipe.Inputs is not [var input] || recipe.Outputs is not [var output])
                 continue;
             var kind = recipe.Block switch { "furnace" => "Furnace", "blast_furnace" => "BlastFurnace", _ => "Smoker" };
             foreach (var name in input.Tag.Length > 0 ? Recipes.TagItems(input.Tag) : [input.Name])
-                results.TryAdd((kind, name), (output.Type.Name["minecraft:".Length..], input));
+                results.TryAdd((kind, name), (output.Type.Name["minecraft:".Length..], recipe));
         }
         return results.ToFrozenDictionary();
     }
 
     /// <summary>What <paramref name="item"/> becomes in this kind of furnace (Furnace, BlastFurnace, Smoker), or null.</summary>
     public static string? Result(string furnace, ItemStack item) =>
-        Results.TryGetValue((furnace, item.Type.Name), out var recipe) && recipe.Input.Matches(item) ? recipe.Output : null;
+        Results.TryGetValue((furnace, item.Type.Name), out var known) && !Recipes.IsRemoved(known.Recipe) && known.Recipe.Inputs[0].Matches(item) ? known.Output : null;
 
     /// <summary>
     /// Experience for smelting one <paramref name="result"/>: a whole part, and a chance of one more point (Dragonfly, MIT,
