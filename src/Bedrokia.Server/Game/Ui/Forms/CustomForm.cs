@@ -103,12 +103,14 @@ public sealed class CustomForm(string title) : IForm
             if (doc.RootElement.ValueKind != JsonValueKind.Array)
                 return false;
 
-            if (doc.RootElement.GetArrayLength() != _elements.Count)
+            // The game may add nulls after the last element: seen on 1.26.71 when buttons of a resource pack move a slider.
+            if (doc.RootElement.GetArrayLength() < _elements.Count
+                || doc.RootElement.EnumerateArray().Skip(_elements.Count).Any(e => e.ValueKind != JsonValueKind.Null))
                 return false;
 
             var values = new object?[_elements.Count];
             var index = 0;
-            foreach (var elem in doc.RootElement.EnumerateArray())
+            foreach (var elem in doc.RootElement.EnumerateArray().Take(_elements.Count))
             {
                 if (!_elements[index].ValidateAndParse(elem, out var parsed))
                     return false;

@@ -144,6 +144,15 @@ public class FormsAndDduiTests
     }
 
     [Fact]
+    public void CustomForm_ignores_nulls_added_after_the_last_element()
+    {
+        var form = new CustomForm("Slider").Slider("n", 0, 100, 1, 2);
+        Assert.True(form.HandleResponse(null!, "[3.0,null,null]"));
+        Assert.False(form.HandleResponse(null!, "[3.0,1]"));
+        Assert.False(form.HandleResponse(null!, "[]"));
+    }
+
+    [Fact]
     public void CustomForm_cleans_illegal_control_characters()
     {
         CustomFormResult? formResult = null;
