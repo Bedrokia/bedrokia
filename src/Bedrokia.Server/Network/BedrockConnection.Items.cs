@@ -480,14 +480,24 @@ public sealed partial class BedrockConnection
 
     // --- Shield, totem, mace ---
 
+    private const int ShieldRaiseTicks = 5, ShieldDisabledTicks = 100;
+    private int _shieldTicks; // since the shield went up, 0: lowered
+    private long _shieldDisabledUntil;
+
+    // Entity flags (gophertunnel EntityDataFlag): blocking 72, and 73 while the shield goes up. The client only raises it when told.
+    private long ShieldFlags => _shieldTicks == 0 ? 0 : 1L << (72 - 64) | (_shieldTicks < ShieldRaiseTicks ? 1L << (73 - 64) : 0);
+
+    private bool HasShield => Inventory.Offhand[0]?.Type.Name == "minecraft:shield" || Inventory.Held?.Type.Name == "minecraft:shield";
+
+    private void TickShield() =>
+        _shieldTicks = Sneaking && !Dead && HasShield && _server.CurrentTick >= _shieldDisabledUntil ? Math.Min(_shieldTicks + 1, ShieldRaiseTicks) : 0;
+
     /// <summary>A raised shield (sneaking with it in a hand) blocks attacks from the front and wears instead.</summary>
     private bool BlockedByShield(DamageSource source, float amount, double fromX, double fromZ)
     {
-        if (!Sneaking || source.Cause is not (DamageCause.EntityAttack or DamageCause.PlayerAttack or DamageCause.Explosion))
+        if (_shieldTicks < ShieldRaiseTicks || !Sneaking || !HasShield || source.Cause is not (DamageCause.EntityAttack or DamageCause.PlayerAttack or DamageCause.Explosion))
             return false;
         var inOffhand = Inventory.Offhand[0]?.Type.Name == "minecraft:shield";
-        if (!inOffhand && Inventory.Held?.Type.Name != "minecraft:shield")
-            return false;
         // In front: the attacker within 90° of where the player looks.
         var yaw = Yaw * Math.PI / 180;
         double lookX = -Math.Sin(yaw), lookZ = Math.Cos(yaw), toX = fromX - Position.X, toZ = fromZ - Position.Z;
@@ -508,6 +518,9 @@ public sealed partial class BedrockConnection
             else
                 WearHeld(uses);
         }
+        // An axe in the hand of the attacker knocks the shield down for 5 s.
+        if (source.AttackingPlayer?.Inventory.Held is { } weapon && DropRules.IsTool(weapon.Type.Name, "axe"))
+            _shieldDisabledUntil = _server.CurrentTick + ShieldDisabledTicks;
         return true;
     }
 

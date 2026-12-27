@@ -78,7 +78,7 @@ public sealed partial class BedrockConnection
         _nameTicks = 0; // time for plugins to see that nobody is near any more
         _nameNear.Clear(); // sent without "always show name"
         _equipmentShown = false; // whoever gets this player now also needs its armour and held item (next tick)
-        return PlayerPackets.AddPlayer(Info!, Position.X, Position.Y, Position.Z, Pitch, Yaw, (int)GameMode, _nameTagVisible, NameTag, ActionFlags, ArmourHidden, _crawling);
+        return PlayerPackets.AddPlayer(Info!, Position.X, Position.Y, Position.Z, Pitch, Yaw, (int)GameMode, _nameTagVisible, NameTag, ActionFlags, ArmourHidden, _crawling, ShieldFlags);
     }
 
     /// <summary>The player again, for the others in its world: the list they have it in is not sent again, so its skin is.</summary>
@@ -89,12 +89,13 @@ public sealed partial class BedrockConnection
     }
 
     // What the others see of this player: name, riding seat and actions (sneaking, sprinting, swimming, gliding).
-    internal byte[] DataPacket(bool nameAlways = false) => PlayerPackets.SetPlayerData(EntityId, NameTag, _nameTagVisible && !(nameAlways && NameDrawnByPack), _seatY, ActionFlags | (nameAlways && _nameTagVisible && !NameDrawnByPack ? 1L << 15 : 0), Math.Max(0, _air), _breathing, ArmourHidden, _crawling);
+    internal byte[] DataPacket(bool nameAlways = false) => PlayerPackets.SetPlayerData(EntityId, NameTag, _nameTagVisible && !(nameAlways && NameDrawnByPack), _seatY, ActionFlags | (nameAlways && _nameTagVisible && !NameDrawnByPack ? 1L << 15 : 0), Math.Max(0, _air), _breathing, ArmourHidden, _crawling, ShieldFlags);
 
     private float? _seatY;
     private bool _sprinting, _swimming, _gliding;
     private long _shownActionFlags;
     private bool _shownCrawling;
+    private long _shownShieldFlags;
 
     // Entity flags (gophertunnel EntityDataFlag): on fire 0, sneaking 1, sprinting 3, using an item 4 (a lowered spear), gliding 32, swimming 57.
     private long ActionFlags => (FireTicks > 0 ? 1L : 0) | (Sneaking ? 1L << 1 : 0) | (_sprinting ? 1L << 3 : 0) | (_spearSince is not null ? 1L << 4 : 0) | (_gliding ? 1L << 32 : 0) | (_swimming ? 1L << 57 : 0);
@@ -165,14 +166,15 @@ public sealed partial class BedrockConnection
 
     private void SyncActionFlags()
     {
+        TickShield();
         SyncNearNames();
-        if (ActionFlags == _shownActionFlags && _crawling == _shownCrawling)
+        if (ActionFlags == _shownActionFlags && _crawling == _shownCrawling && ShieldFlags == _shownShieldFlags)
             return;
-        var tellSelf = ((ActionFlags ^ _shownActionFlags) & (1L << 32 | 1L)) != 0;
-        (_shownActionFlags, _shownCrawling) = (ActionFlags, _crawling);
+        var tellSelf = ((ActionFlags ^ _shownActionFlags) & (1L << 32 | 1L)) != 0 || ShieldFlags != _shownShieldFlags;
+        (_shownActionFlags, _shownCrawling, _shownShieldFlags) = (ActionFlags, _crawling, ShieldFlags);
         ShowData();
         if (tellSelf)
-            Send(DataPacket()); // the flames; and as PocketMine: the glider is told too, or its client keeps flying on its own
+            Send(DataPacket()); // the flames, the raised shield; and as PocketMine: the glider is told too, or its client keeps flying on its own
     }
 
     // PocketMine Player::toggleGlide: only with a working elytra (one durability point left is a broken one).

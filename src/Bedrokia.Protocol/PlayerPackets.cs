@@ -49,9 +49,10 @@ public static class PlayerPackets
     /// </summary>
     /// <param name="seatY">Riding: the height of the seat above the vehicle (riding flag and seat offset); null otherwise.</param>
     /// <param name="actionFlags">Sneaking, sprinting, swimming, gliding...: what the others see the player do.</param>
+    /// <param name="flagsTwo">The flags from 64: a raised shield (72, 73).</param>
     /// <param name="hideArmour">Hide armour flag (132). Flags from 128 are in a third long, key 139 (CloudburstMC Protocol, Bedrock_v975 and v2259).</param>
     public static BedrockWriter PlayerMetadata(this BedrockWriter w, string name, bool showName = true, float? seatY = null, long actionFlags = 0,
-        int air = 300, bool breathing = true, bool hideArmour = false, bool crawling = false)
+        int air = 300, bool breathing = true, bool hideArmour = false, bool crawling = false, long flagsTwo = 0)
     {
         const int typeByte = 0, typeInt16 = 1, typeFloat = 3, typeString = 4, typeInt64 = 7, typeVec3 = 8;
         const long nameFlags = 1L << 14; // show name (when looked at), not "always show name": it showed through everything
@@ -73,7 +74,7 @@ public static class PlayerPackets
         Key(53, typeFloat); w.Float32(0.6f); // width
         Key(54, typeFloat); w.Float32(crawling || (actionFlags & (1L << 32 | 1L << 57)) != 0 ? 0.6f : 1.8f); // height: lying down when crawling, gliding or swimming
         Key(81, typeByte); w.Byte((byte)((flags >> 15) & 1)); // always show name: the flag alone does nothing; always sent so that it ends
-        Key(92, typeInt64); w.VarInt64(crawling ? 1L << (114 - 64) : 0); // flags from 64: crawling (114), always sent so that it ends
+        Key(92, typeInt64); w.VarInt64(flagsTwo | (crawling ? 1L << (114 - 64) : 0)); // flags from 64: crawling (114), always sent so that it ends
         Key(139, typeInt64); w.VarInt64(hideArmour ? 1L << (132 - 128) : 0); // always sent: 0 shows the armour again
         return w;
     }
@@ -104,9 +105,9 @@ public static class PlayerPackets
 
     /// <summary>SetActorData for an entity's metadata (here: a player, including the receiving client itself).</summary>
     public static byte[] SetPlayerData(long entityId, string name, bool showName = true, float? seatY = null, long actionFlags = 0,
-        int air = 300, bool breathing = true, bool hideArmour = false, bool crawling = false) => new BedrockWriter().VarUInt32(PacketId.SetActorData)
+        int air = 300, bool breathing = true, bool hideArmour = false, bool crawling = false, long flagsTwo = 0) => new BedrockWriter().VarUInt32(PacketId.SetActorData)
         .VarUInt64((ulong)entityId)
-        .PlayerMetadata(name, showName, seatY, actionFlags, air, breathing, hideArmour, crawling)
+        .PlayerMetadata(name, showName, seatY, actionFlags, air, breathing, hideArmour, crawling, flagsTwo)
         .VarUInt32(0).VarUInt32(0) // entity properties
         .VarUInt64(0) // tick
         .ToArray();
@@ -137,7 +138,7 @@ public static class PlayerPackets
         .ToArray();
 
     public static byte[] AddPlayer(PlayerInfo p, float x, float y, float z, float pitch, float yaw, int gameMode, bool showName = true, string? nameTag = null,
-        long actionFlags = 0, bool hideArmour = false, bool crawling = false) =>
+        long actionFlags = 0, bool hideArmour = false, bool crawling = false, long flagsTwo = 0) =>
         new BedrockWriter().VarUInt32(PacketId.AddPlayer)
             .Uuid(p.Uuid)
             .String(p.Name)
@@ -148,7 +149,7 @@ public static class PlayerPackets
             .Float32(pitch).Float32(yaw).Float32(yaw)
             .Int16(0).UInt16(0).VarUInt32(0).Bool(false).VarUInt32(0).VarUInt32(0) // held item: air
             .VarInt32(gameMode)
-            .PlayerMetadata(nameTag ?? p.Name, showName, actionFlags: actionFlags, hideArmour: hideArmour, crawling: crawling)
+            .PlayerMetadata(nameTag ?? p.Name, showName, actionFlags: actionFlags, hideArmour: hideArmour, crawling: crawling, flagsTwo: flagsTwo)
             .VarUInt32(0).VarUInt32(0) // entity properties (int, float)
             .Int64(p.EntityId).Byte(1).Byte(0).VarUInt32(0) // abilities: member, normal commands, no layers
             .VarUInt32(0) // entity links
