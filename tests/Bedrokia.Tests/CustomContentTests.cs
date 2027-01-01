@@ -117,6 +117,46 @@ public class CustomContentTests
     }
 
     [Fact]
+    public void Custom_items_of_a_group_unfold_together_in_the_creative_inventory()
+    {
+        foreach (var (id, group) in new[] { ("group_a", "My gems"), ("group_b", "My gems"), ("group_c", "itemGroup.name.sword"), ("group_d", "") })
+            CustomItemBuilder.Create("custom:" + id).SetDisplayName(id).SetIcon(id).SetCreativeInfo(CreativeCategory.Equipment, group).Register();
+
+        // Read like a client: the groups, then the items with the number of theirs.
+        var r = new BedrockReader(Items.CreativeContentPacket);
+        r.VarUInt32();
+        var groups = new List<(byte Tab, string Name, int Icon)>();
+        for (var left = r.VarUInt32(); left > 0; left--)
+            groups.Add((r.Byte(), r.String(), Stack(ref r)));
+        var groupOf = new Dictionary<int, int>();
+        for (var left = r.VarUInt32(); left > 0; left--)
+        {
+            r.VarUInt32();
+            var item = Stack(ref r);
+            groupOf[item] = (int)r.VarUInt32();
+        }
+        Assert.Equal(0, r.Remaining);
+
+        int Id(string name) => Items.ByName("custom:" + name)!.RuntimeId;
+        var gems = Assert.Single(groups, g => g.Name == "My gems");
+        Assert.Equal(((byte)3, Id("group_a")), (gems.Tab, gems.Icon));
+        Assert.Equal(groups.IndexOf(gems), groupOf[Id("group_a")]);
+        Assert.Equal(groups.IndexOf(gems), groupOf[Id("group_b")]);
+        Assert.Equal("itemGroup.name.sword", groups[groupOf[Id("group_c")]].Name);
+        Assert.Equal("", groups[groupOf[Id("group_d")]].Name);
+
+        static int Stack(ref BedrockReader r)
+        {
+            var id = r.VarInt32();
+            r.Bytes(2);
+            r.VarUInt32();
+            r.VarInt32();
+            r.Bytes((int)r.VarUInt32());
+            return id;
+        }
+    }
+
+    [Fact]
     public void Custom_item_registration_updates_runtime_id_and_packets()
     {
         var initialItemCount = Items.Count;

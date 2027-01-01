@@ -40,7 +40,7 @@ public sealed partial class BedrockConnection
             var interactEv = new PlayerInteractBlockEvent(this, new BlockPos(x, y, z), block, face);
             if (!_server.Events.OnPlayerInteractBlock(interactEv))
             {
-                Send(Packets.UpdateBlock(x, y, z, block.NetworkId));
+                Send(Packets.UpdateBlock(x, y, z, (World.GetBlock(x, y, z) ?? block).NetworkId)); // the plugin may have changed it
                 return true;
             }
         }

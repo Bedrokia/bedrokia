@@ -111,7 +111,7 @@ public static class Items
             if (CustomCreativeEntries[i].Stack.Type.Name == name)
             {
                 var old = CustomCreativeEntries[i].Stack;
-                CustomCreativeEntries[i] = (new ItemStack(old.Type, old.Count, old.Meta, old.BlockRuntimeId, CopyNbt(nbt)), CustomCreativeEntries[i].Category);
+                CustomCreativeEntries[i] = (new ItemStack(old.Type, old.Count, old.Meta, old.BlockRuntimeId, CopyNbt(nbt)), CustomCreativeEntries[i].Category, CustomCreativeEntries[i].Group);
             }
         _creativePacket = null;
     }
@@ -122,7 +122,7 @@ public static class Items
     private static OrderedDictionary<string, object> CopyNbt(OrderedDictionary<string, object> nbt) =>
         Nbt.ReadAll(Nbt.Write(nbt, network: false), network: false)[0];
 
-    private static readonly List<(ItemStack Stack, int Category)> CustomCreativeEntries = [];
+    private static readonly List<(ItemStack Stack, int Category, string Group)> CustomCreativeEntries = [];
 
     internal static short ShieldRuntimeId { get; }
 
@@ -137,7 +137,11 @@ public static class Items
         (uint)runtimeId < (uint)_denseItems.Length ? _denseItems[runtimeId] : ByRuntimeIdMap.GetValueOrDefault(runtimeId);
 
     /// <param name="creativeCategory">Creative tab: 1 construction, 2 nature, 3 equipment, 4 items.</param>
-    public static void RegisterCustomItem(ItemType item, bool isCreative = true, int creativeCategory = 4)
+    /// <param name="creativeGroup">
+    /// The group that unfolds in that tab: a vanilla one ("itemGroup.name.sword", in its own tab) or a new one, whose name is a
+    /// translation key or the text itself and whose icon is its first item. Empty: the item stands alone.
+    /// </param>
+    public static void RegisterCustomItem(ItemType item, bool isCreative = true, int creativeCategory = 4, string creativeGroup = "")
     {
         ByNameMap[item.Name] = item;
         ByRuntimeIdMap[item.RuntimeId] = item;
@@ -147,7 +151,7 @@ public static class Items
         if (isCreative)
         {
             var template = new ItemStack(item, 1, 0, Blocks.ByName(item.Name)?.NetworkId ?? 0, DefaultNbtOf(item.Name));
-            CustomCreativeEntries.Add((template, creativeCategory));
+            CustomCreativeEntries.Add((template, creativeCategory, creativeGroup));
             _creativePacket = null;
         }
     }
@@ -169,12 +173,18 @@ public static class Items
         var groups = ((NbtList)root["groups"]).Values.Cast<OrderedDictionary<string, object>>().ToList();
         var items = ((NbtList)root["items"]).Values.Cast<OrderedDictionary<string, object>>().ToList();
 
-        var w = new BedrockWriter(512 * 1024).VarUInt32(PacketId.CreativeContent).VarUInt32((uint)groups.Count);
+        static string NameOf(OrderedDictionary<string, object> group) => group.TryGetValue("name", out var n) ? (string)n : "";
+        var newGroups = CustomCreativeEntries.Where(e => e.Group.Length > 0).DistinctBy(e => e.Group)
+            .Where(e => !groups.Exists(g => NameOf(g) == e.Group)).ToList();
+
+        var w = new BedrockWriter(512 * 1024).VarUInt32(PacketId.CreativeContent).VarUInt32((uint)(groups.Count + newGroups.Count));
         foreach (var group in groups)
         {
-            w.Byte((byte)(int)group["category"]).String(group.TryGetValue("name", out var n) ? (string)n : "");
+            w.Byte((byte)(int)group["category"]).String(NameOf(group));
             WriteStack(w, group.TryGetValue("icon", out var icon) ? (OrderedDictionary<string, object>)icon : [], out _);
         }
+        foreach (var (stack, category, name) in newGroups)
+            WriteCustom(w.Byte((byte)category).String(name), stack);
 
         var body = new BedrockWriter(512 * 1024);
         itemCount = 0;
@@ -189,15 +199,15 @@ public static class Items
             body.VarUInt32((uint)itemCount).Bytes(stack.ToArray()).VarUInt32((uint)groupIndex);
         }
 
-        foreach (var (stack, category) in CustomCreativeEntries)
+        foreach (var (stack, category, group) in CustomCreativeEntries)
         {
             itemCount++;
             _creativeTemplates.Add(stack);
             var stackWriter = new BedrockWriter();
-            stackWriter.VarInt32(stack.Type.RuntimeId).UInt16((ushort)stack.Count).VarUInt32((ushort)stack.Meta).VarInt32(unchecked((int)stack.BlockRuntimeId));
-            WriteUserData(stackWriter, stack.Nbt, stack.Type.RuntimeId == ShieldRuntimeId);
-            // Like Dragonfly session/player.go creativeContent: a group of the item's own tab (an anonymous one if possible).
-            var groupIndex = groups.FindIndex(g => (int)g["category"] == category && (g.TryGetValue("name", out var n) ? (string)n : "") == "");
+            WriteCustom(stackWriter, stack);
+            // Without a group, like Dragonfly session/player.go creativeContent: a group of the item's own tab (an anonymous one if possible).
+            var groupIndex = group.Length == 0 ? groups.FindIndex(g => (int)g["category"] == category && NameOf(g) == "")
+                : newGroups.FindIndex(e => e.Group == group) is >= 0 and var added ? groups.Count + added : groups.FindIndex(g => NameOf(g) == group);
             if (groupIndex < 0)
                 groupIndex = Math.Max(0, groups.FindIndex(g => (int)g["category"] == category));
             body.VarUInt32((uint)itemCount).Bytes(stackWriter.ToArray()).VarUInt32((uint)groupIndex);
@@ -205,6 +215,12 @@ public static class Items
 
         w.VarUInt32((uint)itemCount).Bytes(body.ToArray());
         return w.ToArray();
+
+        static void WriteCustom(BedrockWriter w, ItemStack stack)
+        {
+            w.VarInt32(stack.Type.RuntimeId).UInt16((ushort)stack.Count).VarUInt32((ushort)stack.Meta).VarInt32(unchecked((int)stack.BlockRuntimeId));
+            WriteUserData(w, stack.Nbt, stack.Type.RuntimeId == ShieldRuntimeId);
+        }
     }
 
     /// <summary>

@@ -35,7 +35,8 @@ public static class CustomItemRegistry
         Bedrokia.Server.Game.Items.RegisterCustomItem(
             item.ToItemType(),
             isCreative: !item.Creative.IsHidden,
-            creativeCategory: item.Creative.Category == Custom.CreativeCategory.None ? 4 : (int)item.Creative.Category);
+            creativeCategory: item.Creative.Category == Custom.CreativeCategory.None ? 4 : (int)item.Creative.Category,
+            creativeGroup: item.Creative.Group);
 
         return item;
     }
